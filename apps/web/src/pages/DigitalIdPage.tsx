@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useAction } from '../api';
 import { type Card, CardWithActions } from '../components/IdCard';
+import { Headline } from '../components/ui';
 import { useSettings } from '../session';
 import { t } from '../strings';
 import { PublicLayout } from './PublicLayout';
@@ -34,7 +35,7 @@ export function DigitalIdPage() {
 export function HomePage() {
   return (
     <PublicLayout>
-      <h1>{t.home}</h1>
+      <Headline>{t.home}</Headline>
       <Link className="button" to="/events">
         {t.homeStaff}
       </Link>

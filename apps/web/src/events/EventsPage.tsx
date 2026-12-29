@@ -2,8 +2,8 @@ import type { ChurchEvent } from '@church/api-contract';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useApi } from '../api';
-import { Loaded, Status } from '../components/ui';
-import { longDate, time } from '../lib';
+import { Headline, Loaded, Status } from '../components/ui';
+import { dayOf, longDate, monthOf, time } from '../lib';
 import { useCan } from '../session';
 
 export function EventsPage() {
@@ -13,7 +13,7 @@ export function EventsPage() {
   return (
     <>
       <div className="title-row">
-        <h1>Events</h1>
+        <Headline>Church events</Headline>
         {can('event.manage') && (
           <Link className="button primary" to="/events/new">
             New event
@@ -33,6 +33,10 @@ export function EventsPage() {
             <ul className="event-list">
               {list.map((e) => (
                 <li key={e.id}>
+                  <p className="date-tile" aria-hidden="true">
+                    {monthOf(e.startsAt)}
+                    <em>{dayOf(e.startsAt)}</em>
+                  </p>
                   <div>
                     <h2>
                       <Link to={`/events/${e.id}`}>{e.name}</Link>

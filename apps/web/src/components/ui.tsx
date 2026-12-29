@@ -114,3 +114,14 @@ export function Status({ value }: { value: string }) {
     }[value] ?? 'plain';
   return <span className={`status ${tone}`}>{value[0]!.toUpperCase() + value.slice(1)}</span>;
 }
+
+/** The house headline style: the last word set in gold italic serif. */
+export function Headline({ children }: { children: string }) {
+  const words = children.trim().split(/\s+/);
+  const last = words.pop();
+  return (
+    <h1 className="headline">
+      {words.join(' ')} <em>{last}</em>
+    </h1>
+  );
+}

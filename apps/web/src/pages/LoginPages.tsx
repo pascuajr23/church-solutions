@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { queryClient, useAction } from '../api';
-import { Banner, Dialog, ErrorBanner, Field } from '../components/ui';
+import { Banner, Dialog, ErrorBanner, Field, Headline } from '../components/ui';
 import { fieldText } from '../lib';
 import { useMe } from '../session';
 
@@ -32,7 +32,7 @@ export function LoginPage() {
   };
   return (
     <main className="narrow">
-      <h1>Staff sign-in</h1>
+      <Headline>Staff sign-in</Headline>
       <form onSubmit={submit}>
         <Field label="Email" name="email" type="email" required autoComplete="username" autoFocus />
         <Field label="Password" name="password" type="password" required autoComplete="current-password" />
@@ -83,7 +83,7 @@ export function SetPasswordPage() {
     );
   return (
     <main className="narrow">
-      <h1>Choose your password</h1>
+      <Headline>Choose your password</Headline>
       <form onSubmit={submit}>
         <Field
           label="New password"

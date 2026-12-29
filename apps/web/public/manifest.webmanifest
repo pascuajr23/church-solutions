@@ -3,7 +3,7 @@
   "short_name": "Check-in",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#1d2352",
+  "background_color": "#f5f2ec",
+  "theme_color": "#f5f2ec",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }

@@ -14,7 +14,7 @@ export function OverviewTab({ event }: { event: ChurchEvent }) {
     <>
       {event.assigned && can('report.export') && <Totals event={event} />}
       <div className="columns">
-        <section>
+        <section className="panel">
           <h2>Details</h2>
           {event.description && <p className="prose">{event.description}</p>}
           <dl>
@@ -61,19 +61,26 @@ function Totals({ event }: { event: ChurchEvent }) {
     <Loaded of={totals}>
       {(d) => (
         <section className="turnout" aria-label="Turnout">
-          <p className="turnout-line">
-            <strong>{d.attendedRegistered}</strong> of <strong>{d.registered}</strong> registered people have
-            checked in ({d.attendancePercent}%)
-          </p>
-          <div className="meter" aria-hidden="true">
-            <span style={{ width: `${d.attendancePercent}%` }} />
-          </div>
-          <p>
-            {event.assigned && (
-              <Link to={`/events/${event.id}/registrations?show=missing`}>{d.notAttended} not here yet</Link>
-            )}
-            {d.attendedUnregistered > 0 && `, plus ${d.attendedUnregistered} admitted without registration`}
-          </p>
+          <dl className="stats">
+            <div className="sand">
+              <dt>registered</dt>
+              <dd>{d.registered}</dd>
+            </div>
+            <div className="sage">
+              <dt>of them checked in ({d.attendancePercent}%)</dt>
+              <dd>{d.attendedRegistered}</dd>
+            </div>
+            <div className="rose">
+              <dt>
+                <Link to={`/events/${event.id}/registrations?show=missing`}>not here yet</Link>
+              </dt>
+              <dd>{d.notAttended}</dd>
+            </div>
+            <div className="sky">
+              <dt>admitted without registration</dt>
+              <dd>{d.attendedUnregistered}</dd>
+            </div>
+          </dl>
           {d.pendingRequests > 0 && (
             <Banner tone="warn">
               <Link to={`/events/${event.id}/approvals`}>
@@ -97,7 +104,7 @@ function Share({ event }: { event: ChurchEvent }) {
       download: `register-${event.eventCode}.png`,
     }).click();
   return (
-    <section>
+    <section className="panel">
       <h2>Registration link</h2>
       <div className="poster">
         <QrImage text={link} label={`QR code that opens registration for ${event.name}`} size={220} />

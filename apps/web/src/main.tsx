@@ -1,4 +1,6 @@
-import '@fontsource-variable/atkinson-hyperlegible-next/wght.css';
+import '@fontsource-variable/inter-tight/index.css';
+import '@fontsource-variable/manrope/index.css';
+import '@fontsource/instrument-serif/400-italic.css';
 import './styles.css';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { lazy, StrictMode, Suspense } from 'react';

@@ -5,7 +5,7 @@ export const t = {
   loading: 'Loading',
   pageMissing: "We couldn't find this event.",
   pageMissingHint: 'Check the link, or scan the QR code on the event poster again.',
-  home: 'Scan the QR code on an event poster to register.',
+  home: 'Scan an event poster to register',
   homeStaff: 'Staff sign-in',
   opensOn: (when: string) => `Registration opens ${when}.`,
   availability: {

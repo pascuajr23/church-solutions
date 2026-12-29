@@ -5,7 +5,7 @@ import { type ApiError, useAction, useApi } from '../api';
 import { type Card, CardWithActions } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
 import { Scanner } from '../components/Scanner';
-import { Banner, ErrorBanner, Field } from '../components/ui';
+import { Banner, ErrorBanner, Field, Headline } from '../components/ui';
 import { dateTime, fieldText, longDate, readPerson, time } from '../lib';
 import { useSettings } from '../session';
 import { t } from '../strings';
@@ -57,11 +57,11 @@ export function RegisterPage() {
   else
     body = (
       <div className="choices">
-        <button className="choice primary" onClick={() => setStep('returning')}>
+        <button className="choice sage" onClick={() => setStep('returning')}>
           <strong>{t.haveId}</strong>
           <span>{t.haveIdHint}</span>
         </button>
-        <button className="choice" onClick={() => setStep('new')}>
+        <button className="choice sand" onClick={() => setStep('new')}>
           <strong>{t.newHere}</strong>
           <span>{t.newHereHint}</span>
         </button>
@@ -70,16 +70,19 @@ export function RegisterPage() {
 
   return (
     <PublicLayout>
-      <header className="event-head no-print">
-        <h1>{e.name}</h1>
-        <p>
-          {longDate(e.startsAt)}, {time(e.startsAt)} to{' '}
-          {longDate(e.endsAt) === longDate(e.startsAt) ? time(e.endsAt) : dateTime(e.endsAt)}
-        </p>
-        {e.locationText && <p>{e.locationText}</p>}
-        {step === 'start' && !done && e.description && <p className="description">{e.description}</p>}
-      </header>
-      {body}
+      <div className="public-grid">
+        <header className="event-head no-print">
+          <p className="pill">{t.availability[e.availability]}</p>
+          <Headline>{e.name}</Headline>
+          <p>
+            {longDate(e.startsAt)}, {time(e.startsAt)} to{' '}
+            {longDate(e.endsAt) === longDate(e.startsAt) ? time(e.endsAt) : dateTime(e.endsAt)}
+          </p>
+          {e.locationText && <p>{e.locationText}</p>}
+          {step === 'start' && !done && e.description && <p className="description">{e.description}</p>}
+        </header>
+        <div className={step === 'start' && !done && e.availability === 'open' ? '' : 'panel'}>{body}</div>
+      </div>
     </PublicLayout>
   );
 }

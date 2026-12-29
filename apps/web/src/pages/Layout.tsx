@@ -25,8 +25,8 @@ export function Layout() {
     <div className="shell">
       <nav aria-label="Main" className="no-print">
         <p className="brand">
-          <img src="/icon.svg" alt="" width={28} height={28} />
-          {churchName}
+          <img src="/icon.svg" alt="" width={26} height={26} />
+          <span>{churchName}</span>
         </p>
         {LINKS.filter(([, , needs]) => can(...needs)).map(([to, label]) => (
           <NavLink key={to} to={to}>

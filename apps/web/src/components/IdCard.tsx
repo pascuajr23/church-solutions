@@ -97,10 +97,10 @@ export async function savePicture(card: Card, churchName: string) {
   const qr = document.createElement('canvas');
   await QRCode.toCanvas(qr, card.token, { width: 620, margin: 2 });
   g.drawImage(qr, 90, 300);
-  g.fillStyle = '#1d2352';
+  g.fillStyle = '#0d0d0e';
   g.textAlign = 'center';
   const line = (text: string, y: number, weight: number, size: number) => {
-    g.font = `${weight} ${size}px "Atkinson Hyperlegible Next Variable", sans-serif`;
+    g.font = `${weight} ${size}px "Manrope Variable", sans-serif`;
     g.fillText(text, 400, y, 720);
   };
   line(churchName, 175, 400, 32);
