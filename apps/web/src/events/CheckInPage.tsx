@@ -1,0 +1,316 @@
+import type { Body, CheckInMatch, ChurchEvent } from '@church/api-contract';
+import { type FormEvent, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { ApiError, call, queryClient, useAction, useApi } from '../api';
+import { Scanner } from '../components/Scanner';
+import { Dialog, Loaded, Reason } from '../components/ui';
+import { dateTime, fieldText, time } from '../lib';
+import { useCan } from '../session';
+
+type Scan = Body<'checkIn'>;
+interface Result {
+  tone: 'good' | 'warn' | 'bad';
+  title: string;
+  name?: string;
+  detail?: string;
+  attendeeId?: string;
+  retry?: { scan: Scan; key: string };
+}
+const STATION = 'stationLabel';
+const readStation = () => localStorage.getItem(STATION) ?? '';
+
+function refusal(e: ApiError, scan: Scan, key: string): Result {
+  const { displayName: name, checkedInAt, attendeeId } = e.problem;
+  if (e.code === 'DUPLICATE_CHECKIN')
+    return {
+      tone: 'warn',
+      title: 'Already checked in',
+      name,
+      detail: checkedInAt && `First checked in ${dateTime(checkedInAt)}`,
+    };
+  if (e.code === 'NOT_REGISTERED') return { tone: 'bad', title: 'Not registered', name, attendeeId };
+  if (e.code === 'ID_NOT_FOUND')
+    return { tone: 'bad', title: 'ID not recognized', detail: 'Scan again, or search by name.' };
+  if (e.code === 'NETWORK' || e.code === 'INTERNAL')
+    return {
+      tone: 'bad',
+      title: 'Not saved',
+      detail: 'Check the connection and try again.',
+      retry: { scan, key },
+    };
+  return { tone: 'bad', title: e.message };
+}
+
+export function CheckInPage() {
+  const { id = '' } = useParams();
+  return <Loaded of={useApi<ChurchEvent>('getEvent', { id })}>{(event) => <Kiosk event={event} />}</Loaded>;
+}
+
+function Kiosk({ event }: { event: ChurchEvent }) {
+  const params = { id: event.id };
+  const can = useCan();
+  const input = useRef<HTMLInputElement>(null);
+  const [mode, setMode] = useState<'scan' | 'camera' | 'search'>('scan');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<Result | null>(null);
+  const [asking, setAsking] = useState<Result | null>(null);
+  const [station, setStation] = useState(readStation);
+  const totals = useApi<ChurchEvent>('getEvent', params, undefined, 15_000).data ?? event;
+  const working = useRef(false);
+
+  const send = useCallback(
+    async (scan: Scan, key: string = crypto.randomUUID()) => {
+      if (working.current) return;
+      working.current = true;
+      setBusy(true);
+      try {
+        const done = await call<{ displayName: string; checkedInAt: string }, 'checkIn'>('checkIn', {
+          params: { id: event.id },
+          body: { ...scan, stationLabel: readStation() || undefined },
+          idempotencyKey: key,
+        });
+        setResult({
+          tone: 'good',
+          title: 'Checked in',
+          name: done.displayName,
+          detail: time(done.checkedInAt),
+        });
+        void queryClient.invalidateQueries({ queryKey: ['getEvent'] });
+      } catch (e) {
+        const error = e instanceof ApiError ? e : new ApiError({});
+        if (error.code === 'UNAUTHENTICATED') void queryClient.invalidateQueries({ queryKey: ['me'] });
+        setResult(refusal(error, scan, key));
+      } finally {
+        working.current = false;
+        setBusy(false);
+      }
+    },
+    [event.id],
+  );
+
+  // Success and duplicates clear themselves. Anything that needs a decision stays until someone acts.
+  useEffect(() => {
+    if (!result || result.tone === 'bad') return;
+    const timer = setTimeout(() => setResult(null), result.tone === 'good' ? 1500 : 2500);
+    return () => clearTimeout(timer);
+  }, [result]);
+
+  // Barcode scanners type like a keyboard, so the box takes focus back whenever nothing else needs it.
+  useEffect(() => {
+    if (mode === 'scan' && !result && !asking && !busy) input.current?.focus();
+  }, [mode, result, asking, busy]);
+
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const credential = input.current!.value.trim();
+    input.current!.value = '';
+    if (credential) void send({ method: credential.startsWith('CHV1:') ? 'qr' : 'barcode', credential });
+  };
+
+  return (
+    <main className="kiosk">
+      <header>
+        <div>
+          <h1>{event.name}</h1>
+          <p>
+            {totals.checkedInCount} checked in, {totals.registeredCount} registered
+          </p>
+        </div>
+        <Link className="button" to={`/events/${event.id}`}>
+          Close scanner
+        </Link>
+      </header>
+
+      <div className="tabs" role="group" aria-label="How to check in">
+        {(
+          [
+            ['scan', 'Scanner or typing'],
+            ['camera', 'Camera'],
+            ['search', 'Search by name'],
+          ] as const
+        ).map(([m, label]) => (
+          <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {mode === 'scan' && (
+        <form onSubmit={submit} className="scan-box">
+          <label htmlFor="credential">Scan or type a Church ID</label>
+          <input
+            id="credential"
+            ref={input}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            placeholder="Ready to scan"
+          />
+          <button className="primary big" disabled={busy}>
+            Check in
+          </button>
+        </form>
+      )}
+      {mode === 'camera' && (
+        <Scanner
+          onScan={(credential, isQr) =>
+            !result && !asking && void send({ method: isQr ? 'qr' : 'barcode', credential })
+          }
+        />
+      )}
+      {mode === 'search' && (
+        <NameSearch eventId={event.id} onPick={(attendeeId) => void send({ method: 'manual', attendeeId })} />
+      )}
+
+      <label className="station">
+        Station name (optional)
+        <input
+          value={station}
+          maxLength={60}
+          placeholder="Main entrance"
+          onChange={(e) => {
+            setStation(e.target.value);
+            localStorage.setItem(STATION, e.target.value.trim());
+          }}
+        />
+      </label>
+
+      <div aria-live="assertive">
+        {result && (
+          <div className={`result ${result.tone}`}>
+            <span className="result-icon" aria-hidden="true">
+              {{ good: '✓', warn: '!', bad: '✕' }[result.tone]}
+            </span>
+            <p className="result-title">{result.title}</p>
+            {result.name && <p className="result-name">{result.name}</p>}
+            {result.detail && <p>{result.detail}</p>}
+            <div className="actions">
+              {result.retry && (
+                <button
+                  autoFocus
+                  onClick={() => {
+                    const { scan, key } = result.retry!;
+                    setResult(null);
+                    void send(scan, key);
+                  }}
+                >
+                  Try again
+                </button>
+              )}
+              {result.attendeeId && (
+                <button
+                  onClick={() => {
+                    setAsking(result);
+                    setResult(null);
+                  }}
+                >
+                  {can('attendance.override') ? 'Admit with a reason' : 'Ask for approval'}
+                </button>
+              )}
+              {result.tone === 'bad' && <button onClick={() => setResult(null)}>Next person</button>}
+            </div>
+          </div>
+        )}
+      </div>
+      {asking && (
+        <Admit
+          eventId={event.id}
+          person={asking}
+          direct={can('attendance.override')}
+          onClose={() => setAsking(null)}
+          onDone={setResult}
+        />
+      )}
+    </main>
+  );
+}
+
+function Admit({
+  eventId,
+  person,
+  direct,
+  onClose,
+  onDone,
+}: {
+  eventId: string;
+  person: Result;
+  direct: boolean;
+  onClose: () => void;
+  onDone: (r: Result) => void;
+}) {
+  const attendeeId = person.attendeeId!;
+  const params = { id: eventId };
+  const finish = (title: string, tone: Result['tone'], detail?: string) => () => {
+    onClose();
+    onDone({ tone, title, name: person.name, detail });
+  };
+  const admit = useAction('checkIn', finish('Checked in', 'good'));
+  const ask = useAction(
+    'requestCheckIn',
+    finish('Waiting for approval', 'warn', 'The ministry head has been asked.'),
+  );
+  const action = direct ? admit : ask;
+  const submit = (form: FormData) => {
+    const reason = fieldText(form, 'reason');
+    if (direct) admit.mutate({ params, body: { method: 'manual', attendeeId, overrideReason: reason } });
+    else ask.mutate({ params, body: { attendeeId, reason } });
+  };
+  return (
+    <Dialog
+      title={direct ? `Admit ${person.name}` : `Ask approval for ${person.name}`}
+      confirm={direct ? 'Admit' : 'Send request'}
+      busy={action.isPending}
+      error={action.error}
+      onClose={onClose}
+      onConfirm={submit}
+    >
+      <p>
+        {direct
+          ? 'They are not registered for this event. Your reason is saved with the record.'
+          : 'They are not registered. The ministry head decides if they count as attending.'}
+      </p>
+      <Reason />
+    </Dialog>
+  );
+}
+
+function NameSearch({ eventId, onPick }: { eventId: string; onPick: (attendeeId: string) => void }) {
+  const [term, setTerm] = useState('');
+  const q = useDeferredValue(term);
+  const matches = useApi<CheckInMatch[]>('checkInSearch', { id: eventId }, { q });
+  return (
+    <section>
+      <label className="search">
+        Name
+        <input
+          type="search"
+          autoFocus
+          autoComplete="off"
+          value={term}
+          onChange={(e) => setTerm(e.target.value)}
+        />
+      </label>
+      {q.trim().length > 1 && matches.data?.length === 0 && (
+        <p>Nobody registered for this event has that name.</p>
+      )}
+      <ul className="pick">
+        {matches.data?.map((m) => (
+          <li key={m.attendeeId}>
+            <button
+              onClick={() => {
+                onPick(m.attendeeId);
+                setTerm('');
+              }}
+            >
+              <strong>{m.displayName}</strong>
+              <span>
+                ID ends in {m.idEnding}
+                {m.checkedInAt && `, already in at ${time(m.checkedInAt)}`}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

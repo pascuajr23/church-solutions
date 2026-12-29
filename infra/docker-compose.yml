@@ -1,0 +1,77 @@
+# Copy .env.example to infra/.env, fill it in, then: docker compose up -d
+name: church-checkin
+
+x-limits: &limits
+  restart: unless-stopped
+  security_opt: ['no-new-privileges:true']
+  logging: { driver: json-file, options: { max-size: '10m', max-file: '5' } }
+  # Releases are deliberate, never automatic: opt out of image auto-updaters.
+  labels: { wud.watch: 'false', com.centurylinklabs.watchtower.enable: 'false' }
+
+services:
+  migrate:
+    image: church-checkin:${VERSION:?set VERSION to the git commit}
+    build: { context: .., dockerfile: infra/Dockerfile }
+    command: ['node', 'dist/src/migrate.js']
+    environment:
+      MIGRATE_DATABASE_URL: postgresql://church:${POSTGRES_PASSWORD:?}@db:5432/church
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+    depends_on: { db: { condition: service_healthy } }
+    networks: [internal]
+
+  app:
+    <<: *limits
+    image: church-checkin:${VERSION}
+    environment:
+      DATABASE_URL: postgresql://church_app:${APP_DB_PASSWORD}@db:5432/church
+      APP_SECRET: ${APP_SECRET:?}
+      APP_ORIGIN: ${APP_ORIGIN:?}
+    # Published ports bypass host firewalls such as UFW, so bind to a private address only.
+    ports: ['${BIND_ADDRESS:-127.0.0.1}:${PORT:-3025}:3000']
+    volumes: ['${EXPORT_PATH:-exports}:/exports']
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3000/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 30s
+      start_period: 20s
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 512m
+    networks: [internal]
+
+  db:
+    <<: *limits
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: church
+      POSTGRES_DB: church
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ['db:/var/lib/postgresql/data']
+    healthcheck:
+      { test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U church -d church'], interval: 5s, retries: 20 }
+    mem_limit: 512m
+    networks: [internal]
+
+  backup:
+    <<: *limits
+    image: postgres:17-alpine
+    entrypoint: ['sh', '/backup.sh']
+    environment: { PGHOST: db, PGUSER: church, PGDATABASE: church, PGPASSWORD: '${POSTGRES_PASSWORD}' }
+    volumes: ['./backup.sh:/backup.sh:ro', '${BACKUP_PATH:-./backups}:/backups']
+    depends_on: { db: { condition: service_healthy } }
+    mem_limit: 128m
+    networks: [internal]
+
+volumes:
+  db:
+  exports:
+
+networks:
+  internal:
+    ipam: { config: [{ subnet: '${SUBNET:-10.251.21.0/24}' }] }

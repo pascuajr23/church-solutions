@@ -1,0 +1,46 @@
+import { Body, Controller, Inject, Param, Query } from '@nestjs/common';
+import type { Parsed } from '@church/api-contract';
+import { Context, type Ctx, Route } from '../lib/route.js';
+import { AttendeesService } from './attendees.service.js';
+
+@Controller()
+export class AttendeesController {
+  constructor(@Inject(AttendeesService) private readonly attendees: AttendeesService) {}
+
+  @Route('listAttendees')
+  list(@Query('q') q?: string, @Query('cursor') cursor?: string) {
+    return this.attendees.list(q?.toString(), cursor?.toString());
+  }
+
+  @Route('lookupAttendees')
+  lookup(@Query('q') q?: string) {
+    return this.attendees.lookup(q?.toString());
+  }
+
+  @Route('createAttendee')
+  create(@Context() ctx: Ctx, @Body() body: Parsed<'createAttendee'>) {
+    return this.attendees.create(ctx, body);
+  }
+
+  @Route('getAttendee')
+  get(@Param('id') id: string) {
+    return this.attendees.get(id);
+  }
+
+  @Route('updateAttendee')
+  async update(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'updateAttendee'>) {
+    await this.attendees.update(ctx, id, body);
+    return {};
+  }
+
+  @Route('rotateQr')
+  rotate(@Context() ctx: Ctx, @Param('id') id: string) {
+    return this.attendees.rotateQr(ctx, id);
+  }
+
+  @Route('verifyGuardian')
+  async verify(@Context() ctx: Ctx, @Param('id') id: string) {
+    await this.attendees.verifyGuardian(ctx, id);
+    return {};
+  }
+}

@@ -1,0 +1,42 @@
+// shortcut: every event is entered and shown in Manila time, store a zone per event when a satellite is abroad
+export const TIME_ZONE = 'Asia/Manila';
+
+const format = (options: Intl.DateTimeFormatOptions) => {
+  const f = new Intl.DateTimeFormat('en-PH', { timeZone: TIME_ZONE, ...options });
+  return (iso: string) => f.format(new Date(iso));
+};
+export const longDate = format({ weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+export const shortDate = format({ month: 'short', day: 'numeric', year: 'numeric' });
+export const time = format({ hour: 'numeric', minute: '2-digit' });
+export const dateTime = format({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+export const toInput = (iso: string) =>
+  new Date(iso).toLocaleString('sv-SE', { timeZone: TIME_ZONE }).slice(0, 16).replace(' ', 'T');
+export const fromInput = (value: string) => (value ? new Date(`${value}:00+08:00`).toISOString() : '');
+
+export function isMinor(birthDate: string) {
+  if (!birthDate) return false;
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: TIME_ZONE });
+  return `${Number(birthDate.slice(0, 4)) + 18}${birthDate.slice(4)}` > today;
+}
+
+export const fieldText = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
+
+/** Reads the shared person fields. The server checks every value again. */
+export function readPerson(form: FormData) {
+  const birthDate = fieldText(form, 'birthDate');
+  return {
+    firstName: fieldText(form, 'firstName'),
+    lastName: fieldText(form, 'lastName'),
+    birthDate,
+    phone: fieldText(form, 'phone'),
+    email: fieldText(form, 'email'),
+    guardian: isMinor(birthDate)
+      ? {
+          name: fieldText(form, 'guardian.name'),
+          phone: fieldText(form, 'guardian.phone'),
+          consent: (form.get('guardian.consent') === 'on') as true,
+        }
+      : null,
+  };
+}

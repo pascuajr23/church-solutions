@@ -1,0 +1,233 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type {
+  AttendanceRecord,
+  CheckInMatch,
+  CheckInRequest,
+  CheckInResult,
+  EventStatus,
+  Parsed,
+} from '@church/api-contract';
+import { AttendeesService } from '../attendees/attendees.service.js';
+import { audit } from '../lib/audit.js';
+import { Db, type Query, uuidv7 } from '../lib/db.js';
+import { AppError } from '../lib/errors.js';
+import type { Ctx } from '../lib/route.js';
+
+interface EventWindow {
+  status: EventStatus;
+  inWindow: boolean;
+}
+interface NewRecord {
+  registrationId: string | null;
+  method: AttendanceRecord['method'];
+  userId: string;
+  at?: Date;
+  station?: string;
+  reason?: string;
+  key?: string;
+}
+
+@Injectable()
+export class AttendanceService {
+  constructor(
+    @Inject(Db) private readonly db: Db,
+    @Inject(AttendeesService) private readonly attendees: AttendeesService,
+  ) {}
+
+  /** FOR SHARE: many stations can check in at once, but not while the event is being cancelled. */
+  private async assertCheckInOpen(q: Query, eventId: string, ignoreWindow: boolean) {
+    const [event] = await q<EventWindow>(
+      `SELECT status, now() BETWEEN starts_at - make_interval(mins => checkin_opens_minutes_before)
+                            AND ends_at + make_interval(mins => checkin_closes_minutes_after) AS in_window
+       FROM events WHERE id = $1 FOR SHARE`,
+      [eventId],
+    );
+    if (!event) throw new AppError('NOT_FOUND');
+    if (event.status === 'cancelled') throw new AppError('EVENT_CANCELLED');
+    if (event.status !== 'published' && event.status !== 'closed') throw new AppError('CHECKIN_NOT_OPEN');
+    if (!event.inWindow && !ignoreWindow) throw new AppError('CHECKIN_NOT_OPEN');
+  }
+
+  private async person(q: Query, id: string) {
+    const [row] = await q<{ displayName: string }>(
+      `SELECT first_name || ' ' || last_name AS display_name FROM attendees WHERE id = $1 AND status = 'active'`,
+      [id],
+    );
+    if (!row) throw new AppError('ID_NOT_FOUND');
+    return row.displayName;
+  }
+
+  /** The partial unique index decides races between stations; the loser gets the winner's record back. */
+  private async insert(q: Query, eventId: string, attendeeId: string, r: NewRecord) {
+    const id = uuidv7();
+    const [created] = await q<{ checkedInAt: Date }>(
+      `INSERT INTO attendance_records (id, event_id, attendee_id, event_registration_id, method, checked_in_by, checked_in_at, station_label, override_reason, idempotency_key)
+       VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, now()), $8, $9, $10)
+       ON CONFLICT (event_id, attendee_id) WHERE status = 'valid' DO NOTHING RETURNING checked_in_at`,
+      [
+        id,
+        eventId,
+        attendeeId,
+        r.registrationId,
+        r.method,
+        r.userId,
+        r.at ?? null,
+        r.station || null,
+        r.reason ?? null,
+        r.key ?? null,
+      ],
+    );
+    if (created) return { id, checkedInAt: created.checkedInAt, repeated: false };
+    const [first] = await q<{ id: string; checkedInAt: Date; idempotencyKey: string | null }>(
+      `SELECT id, checked_in_at, idempotency_key FROM attendance_records WHERE event_id = $1 AND attendee_id = $2 AND status = 'valid'`,
+      [eventId, attendeeId],
+    );
+    if (!first) throw new AppError('CONFLICT');
+    return {
+      id: first.id,
+      checkedInAt: first.checkedInAt,
+      repeated: !r.key || first.idempotencyKey !== r.key,
+    };
+  }
+
+  checkIn(ctx: Ctx, eventId: string, body: Parsed<'checkIn'>, key?: string): Promise<CheckInResult> {
+    if (body.overrideReason && !ctx.actor.permissions.has('attendance.override'))
+      throw new AppError('FORBIDDEN');
+    return this.db.tx(async (q) => {
+      await this.assertCheckInOpen(q, eventId, !!body.overrideReason);
+      const attendeeId = body.attendeeId ?? (await this.attendees.resolve(q, body.credential ?? '')).id;
+      const displayName = await this.person(q, attendeeId);
+      const [registration] = await q<{ id: string }>(
+        `SELECT id FROM event_registrations WHERE event_id = $1 AND attendee_id = $2 AND status = 'registered' FOR UPDATE`,
+        [eventId, attendeeId],
+      );
+      if (!registration && !body.overrideReason) {
+        const [admitted] = await q<{ checkedInAt: string }>(
+          `SELECT checked_in_at FROM attendance_records WHERE event_id = $1 AND attendee_id = $2 AND status = 'valid'`,
+          [eventId, attendeeId],
+        );
+        if (admitted)
+          throw new AppError('DUPLICATE_CHECKIN', { displayName, checkedInAt: admitted.checkedInAt });
+        throw new AppError('NOT_REGISTERED', { displayName, attendeeId });
+      }
+      const record = await this.insert(q, eventId, attendeeId, {
+        registrationId: registration?.id ?? null,
+        method: registration ? (body.method === 'manual' ? 'manual_search' : body.method) : 'staff_override',
+        userId: ctx.actor.id,
+        station: body.stationLabel,
+        reason: body.overrideReason,
+        key: key?.slice(0, 100),
+      });
+      const checkedInAt = record.checkedInAt.toISOString();
+      if (record.repeated) throw new AppError('DUPLICATE_CHECKIN', { displayName, checkedInAt });
+      if (body.overrideReason)
+        await audit(q, ctx, 'attendance.override', 'attendance', record.id, { reason: body.overrideReason });
+      return { status: 'CHECKED_IN', displayName, checkedInAt };
+    });
+  }
+
+  async search(eventId: string, term = ''): Promise<CheckInMatch[]> {
+    if (term.trim().length < 2) return [];
+    return this.db.query<CheckInMatch>(
+      `SELECT a.id AS attendee_id, a.first_name || ' ' || a.last_name AS display_name, right(a.church_id, 7) AS id_ending, t.checked_in_at
+       FROM event_registrations r JOIN attendees a ON a.id = r.attendee_id
+       LEFT JOIN attendance_records t ON t.event_id = r.event_id AND t.attendee_id = a.id AND t.status = 'valid'
+       WHERE r.event_id = $1 AND r.status = 'registered' AND position(lower($2) IN lower(a.first_name || ' ' || a.last_name)) > 0
+       ORDER BY 2 LIMIT 20`,
+      [eventId, term.trim()],
+    );
+  }
+
+  request(ctx: Ctx, eventId: string, body: Parsed<'checkInRequest'>) {
+    return this.db.tx(async (q) => {
+      await this.assertCheckInOpen(q, eventId, false);
+      const displayName = await this.person(q, body.attendeeId);
+      const [present] = await q<{ checkedInAt: string }>(
+        `SELECT checked_in_at FROM attendance_records WHERE event_id = $1 AND attendee_id = $2 AND status = 'valid'`,
+        [eventId, body.attendeeId],
+      );
+      if (present) throw new AppError('DUPLICATE_CHECKIN', { displayName, checkedInAt: present.checkedInAt });
+      const id = uuidv7();
+      await q(
+        'INSERT INTO check_in_requests (id, event_id, attendee_id, reason, requested_by) VALUES ($1, $2, $3, $4, $5)',
+        [id, eventId, body.attendeeId, body.reason, ctx.actor.id],
+      );
+      return { id };
+    });
+  }
+
+  requests(eventId: string) {
+    return this.db.query<CheckInRequest>(
+      `SELECT c.id, c.attendee_id, a.first_name || ' ' || a.last_name AS display_name, c.reason, u.full_name AS requested_by, c.requested_at, c.status, d.full_name AS decided_by
+       FROM check_in_requests c JOIN attendees a ON a.id = c.attendee_id JOIN users u ON u.id = c.requested_by LEFT JOIN users d ON d.id = c.decided_by
+       WHERE c.event_id = $1 ORDER BY (c.status = 'pending') DESC, c.id DESC LIMIT 200`,
+      [eventId],
+    );
+  }
+
+  decide(ctx: Ctx, eventId: string, id: string, approve: boolean) {
+    return this.db.tx(async (q) => {
+      const [event] = await q<{ status: EventStatus }>('SELECT status FROM events WHERE id = $1 FOR SHARE', [
+        eventId,
+      ]);
+      if (event?.status === 'cancelled') throw new AppError('EVENT_CANCELLED');
+      const [request] = await q<{
+        attendeeId: string;
+        reason: string;
+        requestedBy: string;
+        requestedAt: Date;
+        status: string;
+      }>(
+        'SELECT attendee_id, reason, requested_by, requested_at, status FROM check_in_requests WHERE id = $1 AND event_id = $2 FOR UPDATE',
+        [id, eventId],
+      );
+      if (!request) throw new AppError('NOT_FOUND');
+      if (request.status !== 'pending') throw new AppError('ALREADY_DECIDED');
+      await q('UPDATE check_in_requests SET status = $2, decided_by = $3, decided_at = now() WHERE id = $1', [
+        id,
+        approve ? 'approved' : 'rejected',
+        ctx.actor.id,
+      ]);
+      // Counted from when the person arrived, not from when someone had time to approve.
+      // If they were registered and checked in while this waited, that earlier record simply stands.
+      if (approve)
+        await this.insert(q, eventId, request.attendeeId, {
+          registrationId: null,
+          method: 'staff_override',
+          userId: request.requestedBy,
+          at: request.requestedAt,
+          reason: request.reason,
+        });
+      await audit(q, ctx, approve ? 'attendance.approved' : 'attendance.declined', 'check_in_request', id, {
+        reason: request.reason,
+      });
+    });
+  }
+
+  list(eventId: string) {
+    return this.db.query<AttendanceRecord>(
+      `SELECT t.id, t.attendee_id, a.church_id, a.first_name, a.last_name, t.checked_in_at, t.method, t.station_label, u.full_name AS checked_in_by,
+         t.override_reason, t.status, t.void_reason, v.full_name AS voided_by, t.voided_at
+       FROM attendance_records t JOIN attendees a ON a.id = t.attendee_id
+       LEFT JOIN users u ON u.id = t.checked_in_by LEFT JOIN users v ON v.id = t.voided_by
+       WHERE t.event_id = $1 ORDER BY t.checked_in_at DESC`,
+      [eventId],
+    );
+  }
+
+  void(ctx: Ctx, eventId: string, id: string, reason: string) {
+    return this.db.tx(async (q) => {
+      const [before] = await q<{ status: string }>(
+        'SELECT status, attendee_id, checked_in_at, method FROM attendance_records WHERE id = $1 AND event_id = $2 FOR UPDATE',
+        [id, eventId],
+      );
+      if (!before) throw new AppError('NOT_FOUND');
+      if (before.status === 'voided') throw new AppError('CONFLICT');
+      await q(
+        `UPDATE attendance_records SET status = 'voided', void_reason = $2, voided_by = $3, voided_at = now() WHERE id = $1`,
+        [id, reason, ctx.actor.id],
+      );
+      await audit(q, ctx, 'attendance.voided', 'attendance', id, { before, reason });
+    });
+  }
+}

@@ -1,0 +1,281 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { ReportsService } from '../src/reports/reports.service.js';
+import { createWorld, expectError, guardian, inHours, ok, person, type World } from './harness.js';
+
+let w: World;
+before(async () => void (w = await createWorld()));
+after(() => w.close());
+
+test('register once, reuse the ID, check in, and get an accurate report', async () => {
+  const minister = await w.staff('Minister Head');
+  const first = await w.event(minister.client);
+  const anon = w.anon();
+  assert.equal(ok(await anon.get(`/public/events/${first.code}`)).availability, 'open');
+
+  const p = person({ lastName: 'Dela Cruz' });
+  const { issued } = ok(await anon.post(`/public/events/${first.code}/registrations/new`, p));
+  assert.match(issued.churchId, /^CH-[0-9A-Z]{5}-[0-9A-Z]{5}-[0-9A-Z]$/);
+  assert.match(issued.token, /^CHV1:/);
+  assert.equal(ok(await anon.post('/public/digital-id', { token: issued.token })).churchId, issued.churchId);
+  expectError(await anon.post('/public/digital-id', { token: issued.churchId }), 'ID_NOT_FOUND');
+
+  const second = await w.event(minister.client, { name: 'Sunday Service' });
+  const path = `/public/events/${second.code}/registrations/returning`;
+  const look = ok(await anon.post(path, { credential: issued.churchId, confirm: false }));
+  assert.equal(look.status, 'confirm');
+  assert.doesNotMatch(look.displayName, /Dela|Test/);
+  assert.equal(ok(await anon.post(path, { credential: issued.token, confirm: true })).status, 'registered');
+  expectError(await anon.post(path, { credential: issued.churchId, confirm: true }), 'ALREADY_REGISTERED');
+
+  const absent = ok(await anon.post(`/public/events/${second.code}/registrations/new`, person())).issued;
+  const done = ok(
+    await minister.client.post(`/events/${second.id}/check-ins`, { method: 'qr', credential: issued.token }),
+  );
+  assert.equal(done.status, 'CHECKED_IN');
+  assert.deepEqual(Object.keys(done).sort(), ['checkedInAt', 'displayName', 'status']);
+  const again = await minister.client.post(`/events/${second.id}/check-ins`, {
+    method: 'barcode',
+    credential: issued.churchId,
+  });
+  expectError(again, 'DUPLICATE_CHECKIN');
+  assert.equal(again.body.checkedInAt, done.checkedInAt);
+
+  const totals = ok(await minister.client.get(`/events/${second.id}/dashboard`));
+  assert.deepEqual(totals, {
+    registered: 2,
+    attendedRegistered: 1,
+    notAttended: 1,
+    attendedUnregistered: 0,
+    attendancePercent: 50,
+    pendingRequests: 0,
+  });
+  const missing = ok(await minister.client.get(`/events/${second.id}/registrations?show=missing`)).items;
+  assert.deepEqual(
+    missing.map((m: { churchId: string }) => m.churchId),
+    [absent.churchId],
+  );
+  const csv = await minister.client.get(`/events/${second.id}/reports/attendance.csv`);
+  assert.equal(csv.text.trim().split('\r\n').length, 3);
+  assert.match(csv.text, new RegExp(`${issued.churchId},Dela Cruz,.*,Yes,.*,Yes,`));
+  const profile = ok(await w.admin.get(`/attendees/${issued.id}`));
+  assert.equal(profile.history.length, 2);
+});
+
+test('duplicate people are offered a match instead of a second record', async () => {
+  const { code } = await w.event(w.admin);
+  const next = await w.event(w.admin);
+  const anon = w.anon();
+  const p = person();
+  ok(await anon.post(`/public/events/${code}/registrations/new`, p));
+
+  const same = await anon.post(`/public/events/${next.code}/registrations/new`, {
+    ...p,
+    firstName: p.firstName.toUpperCase(),
+    notMe: true,
+  });
+  expectError(same, 'DUPLICATE_ATTENDEE_CANDIDATES');
+  assert.equal(same.body.canCreate, false);
+  assert.doesNotMatch(same.text, /Person|CH-|"id"/);
+  const claim = same.body.candidates[0].claim;
+  expectError(await anon.post(`/public/events/${code}/registrations/claim`, { claim }), 'LINK_EXPIRED');
+  expectError(
+    await anon.post(`/public/events/${next.code}/registrations/claim`, { claim: claim.slice(0, -2) + 'AA' }),
+    'LINK_EXPIRED',
+  );
+  const claimed = ok(await anon.post(`/public/events/${next.code}/registrations/claim`, { claim }));
+  assert.equal(claimed.status, 'registered');
+  assert.equal(claimed.issued, undefined);
+
+  const sibling = person({ phone: p.phone });
+  const shared = await anon.post(`/public/events/${next.code}/registrations/new`, sibling);
+  expectError(shared, 'DUPLICATE_ATTENDEE_CANDIDATES');
+  assert.equal(shared.body.canCreate, true);
+  ok(await anon.post(`/public/events/${next.code}/registrations/new`, { ...sibling, notMe: true }));
+
+  expectError(await w.admin.post('/attendees', p), 'DUPLICATE_ATTENDEE_CANDIDATES');
+  ok(await w.admin.post('/attendees', { ...p, forceReason: 'Twins with the same name' }));
+});
+
+test('minors need a consenting guardian, and stay unnamed in public', async () => {
+  const { id, code } = await w.event(w.admin);
+  const anon = w.anon();
+  const child = person({ birthDate: '2015-01-01' });
+  const path = `/public/events/${code}/registrations`;
+  expectError(await anon.post(`${path}/new`, child), 'GUARDIAN_REQUIRED');
+  expectError(
+    await anon.post(`${path}/new`, { ...child, guardian: { ...guardian, consent: false } }),
+    'VALIDATION_FAILED',
+  );
+  const { issued } = ok(await anon.post(`${path}/new`, { ...child, guardian }));
+  const saved = ok(await w.admin.get(`/attendees/${issued.id}`));
+  assert.equal(saved.guardian.consentBy, 'self_declared');
+  assert.equal(saved.guardian.verifiedAt, null);
+  ok(await w.admin.post(`/attendees/${issued.id}/guardian-consent/verify`));
+  assert.ok(ok(await w.admin.get(`/attendees/${issued.id}`)).guardian.verifiedAt);
+
+  const other = await w.event(w.admin);
+  const look = ok(
+    await anon.post(`/public/events/${other.code}/registrations/returning`, {
+      credential: issued.churchId,
+      confirm: false,
+    }),
+  );
+  assert.equal(look.displayName, null);
+
+  const leader = await w.staff('D-group Leader');
+  expectError(
+    await leader.client.post('/attendees', person({ birthDate: '2014-01-01' })),
+    'GUARDIAN_REQUIRED',
+  );
+  const kid = ok(
+    await leader.client.post('/attendees', person({ birthDate: '2014-01-01', phone: null, guardian })),
+  );
+  ok(await leader.client.post(`/events/${id}/registrations`, { attendeeId: kid.id }));
+  assert.equal(ok(await w.admin.get(`/attendees/${kid.id}`)).guardian.consentBy, 'staff');
+  expectError(await leader.client.get(`/attendees/${kid.id}`), 'FORBIDDEN');
+});
+
+test('someone not registered is admitted only after the ministry head approves', async () => {
+  const minister = await w.staff('Minister Head');
+  const scanner = await w.staff('Check-in Personnel');
+  const { id } = await w.event(minister.client);
+  ok(await minister.client.send('PUT', `/events/${id}/staff`, { userIds: [minister.id, scanner.id] }));
+  const visitor = ok(await w.admin.post('/attendees', person()));
+
+  const scan = await scanner.client.post(`/events/${id}/check-ins`, {
+    method: 'qr',
+    credential: visitor.token,
+  });
+  expectError(scan, 'NOT_REGISTERED');
+  assert.equal(scan.body.attendeeId, visitor.id);
+  expectError(
+    await scanner.client.post(`/events/${id}/check-ins`, {
+      method: 'qr',
+      credential: visitor.token,
+      overrideReason: 'let me in',
+    }),
+    'FORBIDDEN',
+  );
+  const request = ok(
+    await scanner.client.post(`/events/${id}/check-in-requests`, {
+      attendeeId: visitor.id,
+      reason: 'Guest of a member',
+    }),
+  );
+  expectError(
+    await scanner.client.post(`/events/${id}/check-in-requests`, { attendeeId: visitor.id, reason: 'again' }),
+    'REQUEST_PENDING',
+  );
+  assert.equal(ok(await minister.client.get(`/events/${id}/dashboard`)).attendedUnregistered, 0);
+  expectError(
+    await scanner.client.post(`/events/${id}/check-in-requests/${request.id}/decision`, { approve: true }),
+    'FORBIDDEN',
+  );
+  ok(await minister.client.post(`/events/${id}/check-in-requests/${request.id}/decision`, { approve: true }));
+  expectError(
+    await minister.client.post(`/events/${id}/check-in-requests/${request.id}/decision`, { approve: false }),
+    'ALREADY_DECIDED',
+  );
+  const totals = ok(await minister.client.get(`/events/${id}/dashboard`));
+  assert.equal(totals.attendedUnregistered, 1);
+  assert.equal(totals.attendancePercent, 0);
+  expectError(
+    await scanner.client.post(`/events/${id}/check-ins`, { method: 'qr', credential: visitor.token }),
+    'DUPLICATE_CHECKIN',
+  );
+});
+
+test('check-in window follows the default and only some roles can move it', async () => {
+  const minister = await w.staff('Minister Head');
+  const later = { startsAt: inHours(48), endsAt: inHours(50), regClosesAt: inHours(47) };
+  const { id } = await w.event(minister.client, later);
+  const p = ok(await w.admin.post('/attendees', person()));
+  ok(await w.admin.post(`/events/${id}/registrations`, { attendeeId: p.id }));
+  expectError(
+    await minister.client.post(`/events/${id}/check-ins`, { method: 'qr', credential: p.token }),
+    'CHECKIN_NOT_OPEN',
+  );
+
+  const event = ok(await minister.client.get(`/events/${id}`));
+  assert.equal(event.checkinOpensMinutesBefore, 1440);
+  assert.equal(event.checkinClosesMinutesAfter, 120);
+  const change = { ...event, checkinOpensMinutesBefore: 4320 };
+  expectError(await minister.client.send('PATCH', `/events/${id}`, change), 'FORBIDDEN');
+  ok(await w.admin.send('PATCH', `/events/${id}`, change));
+  expectError(await w.admin.send('PATCH', `/events/${id}`, change), 'CONFLICT');
+  ok(await minister.client.post(`/events/${id}/check-ins`, { method: 'qr', credential: p.token }));
+});
+
+test('closed and full events refuse the public but staff can override with a reason', async () => {
+  const { id, code } = await w.event(w.admin, { capacity: 1 });
+  const anon = w.anon();
+  ok(await anon.post(`/public/events/${code}/registrations/new`, person()));
+  const late = person();
+  expectError(await anon.post(`/public/events/${code}/registrations/new`, late), 'EVENT_FULL');
+  const left = await w.owner.query('SELECT 1 FROM attendees WHERE first_name = $1', [late.firstName]);
+  assert.equal(left.rowCount, 0, 'a refused registration leaves no attendee record behind');
+  const helper = await w.staff('Registration Personnel');
+  const p = ok(await helper.client.post('/attendees', late));
+  expectError(await helper.client.post(`/events/${id}/registrations`, { attendeeId: p.id }), 'EVENT_FULL');
+  expectError(
+    await helper.client.post(`/events/${id}/registrations`, { attendeeId: p.id, overrideReason: 'please' }),
+    'FORBIDDEN',
+  );
+  ok(await w.admin.post(`/events/${id}/registrations`, { attendeeId: p.id, overrideReason: 'Speaker' }));
+  const event = ok(await w.admin.get(`/events/${id}`));
+  expectError(await w.admin.send('PATCH', `/events/${id}`, event), 'CAPACITY_TOO_LOW');
+  expectError(await w.admin.post(`/events/${id}/actions`, { action: 'archive' }), 'INVALID_TRANSITION');
+  ok(await w.admin.post(`/events/${id}/actions`, { action: 'cancel' }));
+  expectError(
+    await w.admin.post(`/events/${id}/check-ins`, { method: 'qr', credential: p.token }),
+    'EVENT_CANCELLED',
+  );
+});
+
+test('voiding keeps the original record and its reason, then allows a new check-in', async () => {
+  const { id } = await w.event(w.admin);
+  const p = ok(await w.admin.post('/attendees', person()));
+  const { id: registrationId } = ok(await w.admin.post(`/events/${id}/registrations`, { attendeeId: p.id }));
+  ok(await w.admin.post(`/events/${id}/check-ins`, { method: 'manual', attendeeId: p.id }));
+  expectError(await w.admin.post(`/events/${id}/registrations/${registrationId}/cancel`), 'CONFLICT');
+  const [record] = ok(await w.admin.get(`/events/${id}/attendance`));
+  expectError(
+    await w.admin.post(`/events/${id}/attendance/${record.id}/void`, { reason: ' ' }),
+    'VALIDATION_FAILED',
+  );
+  ok(await w.admin.post(`/events/${id}/attendance/${record.id}/void`, { reason: 'Wrong person' }));
+  ok(await w.admin.post(`/events/${id}/check-ins`, { method: 'manual', attendeeId: p.id }));
+  const all = ok(await w.admin.get(`/events/${id}/attendance`));
+  assert.deepEqual(all.map((a: { status: string }) => a.status).sort(), ['valid', 'voided']);
+  assert.equal(ok(await w.admin.get(`/audit-logs?action=attendance.voided`)).items[0].reason, 'Wrong person');
+});
+
+test('a finished event is archived once, stays in the database, and can be downloaded', async () => {
+  const { id, code } = await w.event(w.admin);
+  ok(await w.anon().post(`/public/events/${code}/registrations/new`, person()));
+  await w.owner.query(
+    `UPDATE events SET reg_opens_at = now() - interval '9 days', reg_closes_at = now() - interval '8 days', starts_at = now() - interval '8 days', ends_at = now() - interval '7 days' WHERE id = $1`,
+    [id],
+  );
+  const reports = w.app.get(ReportsService);
+  await reports.archiveFinishedEvents();
+  await reports.archiveFinishedEvents();
+  const archives = ok(await w.admin.get(`/events/${id}/archives`));
+  assert.equal(archives.length, 1);
+  assert.equal(archives[0].automatic, true);
+  const file = await w.admin.get(`/events/${id}/archives/${archives[0].id}`);
+  assert.match(file.headers.get('content-disposition') ?? '', new RegExp(`${code}-.*csv`));
+  assert.match(file.text, /Person/);
+  assert.equal(ok(await w.admin.get(`/events/${id}/registrations`)).items.length, 1);
+});
+
+test('satellites get their own Church ID prefix', async () => {
+  const { id: branchId } = ok(await w.admin.post('/branches', { name: 'North satellite', code: 'chn' }));
+  expectError(await w.admin.post('/branches', { name: 'Another', code: 'CHN' }), 'CODE_TAKEN');
+  const p = ok(await w.admin.post('/attendees', person({ branchId })));
+  assert.match(p.churchId, /^CHN-/);
+  const { code } = await w.event(w.admin, { branchId });
+  const { issued } = ok(await w.anon().post(`/public/events/${code}/registrations/new`, person()));
+  assert.match(issued.churchId, /^CHN-/);
+});

@@ -1,0 +1,69 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { AuditEntry, Branch, Parsed, PublicSettings } from '@church/api-contract';
+import { audit } from '../lib/audit.js';
+import { Db, PAGE_SIZE, toPage, uuidv7 } from '../lib/db.js';
+import { AppError } from '../lib/errors.js';
+import type { Ctx } from '../lib/route.js';
+
+@Injectable()
+export class SettingsService {
+  constructor(@Inject(Db) private readonly db: Db) {}
+
+  async settings(): Promise<PublicSettings> {
+    return (
+      await this.db.query<PublicSettings>('SELECT church_name, privacy_notice, privacy_contact FROM settings')
+    )[0]!;
+  }
+
+  async updateSettings(ctx: Ctx, body: Parsed<'settings'>) {
+    const before = await this.settings();
+    await this.db.tx(async (q) => {
+      await q('UPDATE settings SET church_name = $1, privacy_notice = $2, privacy_contact = $3', [
+        body.churchName,
+        body.privacyNotice,
+        body.privacyContact,
+      ]);
+      await audit(q, ctx, 'settings.updated', 'settings', null, { before, after: body });
+    });
+  }
+
+  branches() {
+    return this.db.query<Branch>('SELECT id, code, name, is_active FROM branches ORDER BY created_at');
+  }
+
+  createBranch(ctx: Ctx, body: Parsed<'createBranch'>) {
+    return this.db.tx(async (q) => {
+      const id = uuidv7();
+      await q('INSERT INTO branches (id, code, name) VALUES ($1, $2, $3)', [id, body.code, body.name]);
+      await audit(q, ctx, 'branch.created', 'branch', id, { after: body });
+      return { id };
+    });
+  }
+
+  updateBranch(ctx: Ctx, id: string, body: Parsed<'updateBranch'>) {
+    return this.db.tx(async (q) => {
+      const rows = await q('UPDATE branches SET name = $2, is_active = $3 WHERE id = $1 RETURNING id', [
+        id,
+        body.name,
+        body.isActive,
+      ]);
+      if (!rows.length) throw new AppError('NOT_FOUND');
+      await audit(q, ctx, 'branch.updated', 'branch', id, { after: body });
+    });
+  }
+
+  async auditLog(filter: { entityId?: string; action?: string; cursor?: string }) {
+    const rows = await this.db.query<AuditEntry>(
+      `SELECT a.id, a.created_at, u.full_name AS actor_name, action, entity_type, entity_id, reason, before_json AS before, after_json AS after
+       FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id
+       WHERE ($1::text IS NULL OR entity_id = $1) AND ($2::text IS NULL OR action LIKE $2 || '%') AND ($3::bigint IS NULL OR a.id < $3)
+       ORDER BY a.id DESC LIMIT ${PAGE_SIZE + 1}`,
+      [
+        filter.entityId || null,
+        filter.action || null,
+        /^\d{1,18}$/.test(filter.cursor ?? '') ? filter.cursor : null,
+      ],
+    );
+    return toPage(rows);
+  }
+}

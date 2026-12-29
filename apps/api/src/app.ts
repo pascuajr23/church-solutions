@@ -1,0 +1,128 @@
+import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { type DynamicModule, Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import express, { type NextFunction, type Response } from 'express';
+import { AdminController } from './admin/admin.controller.js';
+import { SettingsService } from './admin/settings.service.js';
+import { UsersService } from './admin/users.service.js';
+import { AttendanceController } from './attendance/attendance.controller.js';
+import { AttendanceService } from './attendance/attendance.service.js';
+import { AttendeesController } from './attendees/attendees.controller.js';
+import { AttendeesService } from './attendees/attendees.service.js';
+import { AuthController } from './auth/auth.controller.js';
+import { AuthService } from './auth/auth.service.js';
+import { EventsController } from './events/events.controller.js';
+import { EventsService } from './events/events.service.js';
+import { RegistrationsService } from './events/registrations.service.js';
+import { CONFIG, type Config } from './lib/config.js';
+import { Db } from './lib/db.js';
+import { ProblemFilter } from './lib/errors.js';
+import { AccessGuard } from './lib/guard.js';
+import { clientIp } from './lib/rate-limit.js';
+import type { AppRequest } from './lib/route.js';
+import { PublicController } from './public/public.controller.js';
+import { PublicService } from './public/public.service.js';
+import { ReportsController } from './reports/reports.controller.js';
+import { ReportsService } from './reports/reports.service.js';
+
+@Module({})
+class AppModule {
+  static with(config: Config): DynamicModule {
+    return {
+      module: AppModule,
+      controllers: [
+        AuthController,
+        AdminController,
+        AttendeesController,
+        EventsController,
+        AttendanceController,
+        ReportsController,
+        PublicController,
+      ],
+      providers: [
+        { provide: CONFIG, useValue: config },
+        { provide: Db, useFactory: () => new Db(config.databaseUrl) },
+        AuthService,
+        UsersService,
+        SettingsService,
+        AttendeesService,
+        EventsService,
+        RegistrationsService,
+        AttendanceService,
+        ReportsService,
+        PublicService,
+        { provide: APP_GUARD, useClass: AccessGuard },
+        { provide: APP_FILTER, useClass: ProblemFilter },
+      ],
+    };
+  }
+}
+
+const SECURITY_HEADERS = {
+  'Content-Security-Policy':
+    "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
+  'Strict-Transport-Security': 'max-age=15552000',
+};
+
+function requestLog(req: AppRequest, res: Response, next: NextFunction) {
+  const started = performance.now();
+  req.requestId = randomUUID();
+  req.clientIp = clientIp(req);
+  res.set(SECURITY_HEADERS);
+  if (req.path.startsWith('/api')) {
+    res.set('Cache-Control', 'no-store');
+    // The query string is left out: it can hold names typed into a search box.
+    res.on('finish', () =>
+      console.log(
+        JSON.stringify({
+          level: 'info',
+          event: 'request',
+          requestId: req.requestId,
+          method: req.method,
+          path: req.path,
+          status: res.statusCode,
+          ms: Math.round(performance.now() - started),
+        }),
+      ),
+    );
+  }
+  next();
+}
+
+export async function createApp(config: Config): Promise<NestExpressApplication> {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.with(config), {
+    logger: ['error', 'warn'],
+  });
+  app.disable('x-powered-by');
+  app.use(requestLog);
+  const db = app.get(Db);
+  app.use('/health/ready', (_: unknown, res: Response) =>
+    db.query('SELECT 1').then(
+      () => res.json({ status: 'ok' }),
+      () => res.status(503).json({ status: 'database unavailable' }),
+    ),
+  );
+  app.use('/health', (_: unknown, res: Response) => res.json({ status: 'ok' }));
+  if (config.webDir) {
+    const webDir = config.webDir;
+    app.use(
+      '/assets',
+      express.static(join(webDir, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }),
+    );
+    app.use(express.static(webDir, { index: false }));
+    app.use((req: AppRequest, res: Response, next: NextFunction) =>
+      req.method === 'GET' && !req.path.startsWith('/api')
+        ? res.set('Cache-Control', 'no-cache').sendFile(join(webDir, 'index.html'))
+        : next(),
+    );
+  }
+  app.setGlobalPrefix('api/v1');
+  app.enableShutdownHooks();
+  return app;
+}

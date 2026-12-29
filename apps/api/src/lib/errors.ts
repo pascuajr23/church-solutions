@@ -1,0 +1,66 @@
+import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException } from '@nestjs/common';
+import { ERRORS, type ErrorCode, type Problem } from '@church/api-contract';
+import type { Response } from 'express';
+import type { AppRequest } from './route.js';
+
+export class AppError extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    readonly extra: Partial<Problem> = {},
+  ) {
+    super(code);
+  }
+}
+
+/** Unique indexes are the last line of defence when two requests race. */
+const CONSTRAINTS: Record<string, ErrorCode> = {
+  one_registration: 'ALREADY_REGISTERED',
+  one_check_in: 'DUPLICATE_CHECKIN',
+  one_pending_request: 'REQUEST_PENDING',
+  users_email_key: 'EMAIL_TAKEN',
+  branches_code_key: 'CODE_TAKEN',
+  roles_name_key: 'CODE_TAKEN',
+};
+
+function toAppError(e: unknown): AppError {
+  if (e instanceof AppError) return e;
+  if (e instanceof HttpException)
+    return new AppError(e.getStatus() === 404 ? 'NOT_FOUND' : 'VALIDATION_FAILED');
+  const status = (e as { status?: number })?.status; // body-parser: malformed or oversized JSON
+  if (status && status >= 400 && status < 500) return new AppError('VALIDATION_FAILED');
+  const constraint = (e as { constraint?: string })?.constraint;
+  return new AppError((constraint && CONSTRAINTS[constraint]) || 'INTERNAL');
+}
+
+@Catch()
+export class ProblemFilter implements ExceptionFilter {
+  catch(e: unknown, host: ArgumentsHost) {
+    const req = host.switchToHttp().getRequest<AppRequest>();
+    const res = host.switchToHttp().getResponse<Response>();
+    const { code, extra } = toAppError(e);
+    const [status, title] = ERRORS[code];
+    if (code === 'INTERNAL') {
+      // Database errors can quote row values, so only the stack's code locations are logged.
+      const at =
+        e instanceof Error
+          ? e.stack
+              ?.split('\n')
+              .filter((l) => /^\s+at /.test(l))
+              .slice(0, 6)
+          : [];
+      const pgCode = (e as { code?: string })?.code;
+      console.error(
+        JSON.stringify({
+          level: 'error',
+          event: 'unhandled',
+          requestId: req.requestId,
+          name: (e as Error)?.name,
+          pgCode,
+          at,
+        }),
+      );
+    }
+    const problem: Problem = { type: 'about:blank', title, status, code, requestId: req.requestId, ...extra };
+    res.status(status).type('application/problem+json').send(JSON.stringify(problem));
+  }
+}

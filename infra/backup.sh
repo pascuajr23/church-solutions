@@ -1,0 +1,19 @@
+#!/bin/sh
+# Hourly database copies: the last 48 hours, plus one a day for 30 days. "once" makes a single copy and exits.
+umask 077
+backup() {
+  file=/backups/church-$(date -u +%Y%m%d-%H%M).dump
+  if pg_dump -Fc -f "$file.part" && pg_restore -l "$file.part" >/dev/null; then
+    mv "$file.part" "$file"
+    echo "{\"level\":\"info\",\"event\":\"backup_saved\",\"file\":\"$file\"}"
+    [ -f "/backups/daily-$(date -u +%Y%m%d).dump" ] || cp "$file" "/backups/daily-$(date -u +%Y%m%d).dump"
+    find /backups -name 'church-*.dump' -mmin +2880 -delete
+    find /backups -name 'daily-*.dump' -mtime +30 -delete
+  else
+    rm -f "$file.part"
+    echo '{"level":"error","event":"backup_failed"}'
+    return 1
+  fi
+}
+[ "$1" = once ] && { backup; exit; }
+while true; do backup; sleep 3600; done

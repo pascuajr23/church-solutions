@@ -1,0 +1,122 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { Candidate, IssuedId, Parsed, PublicEvent, PublicRegistration } from '@church/api-contract';
+import { AttendeesService, type Match, QR_PREFIX } from '../attendees/attendees.service.js';
+import { availability, type OpenEvent, RegistrationsService } from '../events/registrations.service.js';
+import { audit } from '../lib/audit.js';
+import { CONFIG, type Config } from '../lib/config.js';
+import { seal, unseal } from '../lib/crypto.js';
+import { Db } from '../lib/db.js';
+import { AppError } from '../lib/errors.js';
+import { isMinor, mask } from '../lib/people.js';
+import { rateLimit } from '../lib/rate-limit.js';
+
+/** Public callers see a masked name for adults and no name at all for minors. */
+const publicName = (p: { firstName: string; lastName: string; birthDate: string }) =>
+  isMinor(p.birthDate) ? null : mask(`${p.firstName} ${p.lastName}`);
+
+@Injectable()
+export class PublicService {
+  constructor(
+    @Inject(Db) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: Config,
+    @Inject(AttendeesService) private readonly attendees: AttendeesService,
+    @Inject(RegistrationsService) private readonly registrations: RegistrationsService,
+  ) {}
+
+  async event(code: string): Promise<PublicEvent> {
+    const [row] = await this.db.query<OpenEvent & Omit<PublicEvent, 'availability' | 'regOpensAt'>>(
+      `SELECT id, event_code, name, description, location_text, starts_at, ends_at, timezone, reg_opens_at, reg_closes_at, capacity, status, branch_id,
+         (SELECT count(*)::int FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered') AS registered_count
+       FROM events e WHERE event_code = $1 AND status <> 'draft'`,
+      [code.toLowerCase()],
+    );
+    if (!row) throw new AppError('NOT_FOUND');
+    const { eventCode, name, description, locationText, startsAt, endsAt, timezone, regOpensAt } = row;
+    return {
+      eventCode,
+      name,
+      description,
+      locationText,
+      startsAt,
+      endsAt,
+      timezone,
+      regOpensAt: regOpensAt.toISOString(),
+      availability: availability(row),
+    };
+  }
+
+  private claimFor(match: Match, event: OpenEvent): Candidate {
+    const claim = JSON.stringify({ a: match.id, e: event.id, x: Date.now() + 15 * 60_000 });
+    return { displayName: publicName(match), claim: seal(this.config.appSecret, claim) };
+  }
+
+  registerNew(code: string, body: Parsed<'publicNew'>, ip: string): Promise<PublicRegistration> {
+    return this.db.tx(async (q) => {
+      const event = await this.registrations.lockEvent(q, { code });
+      this.registrations.assertOpen(event);
+      await this.attendees.lockPerson(q, body);
+      const matches = await this.attendees.findMatches(q, body);
+      const samePerson = matches.some((m) => m.samePerson);
+      // Families often share one phone, so a contact match may be a different person. Same name and birth date may not.
+      if (matches.length && (samePerson || !body.notMe)) {
+        rateLimit('candidates', ip, 60, 600);
+        throw new AppError('DUPLICATE_ATTENDEE_CANDIDATES', {
+          candidates: matches.filter((m) => !samePerson || m.samePerson).map((m) => this.claimFor(m, event)),
+          canCreate: !samePerson,
+        });
+      }
+      const issued: IssuedId = await this.attendees.insert(q, body, {
+        userId: null,
+        branchId: event.branchId,
+      });
+      await this.registrations.insert(q, event.id, issued.id, 'self', null);
+      await audit(q, { ip }, 'attendee.self_registered', 'attendee', issued.id);
+      return { status: 'registered', displayName: body.firstName, issued };
+    });
+  }
+
+  registerReturning(code: string, body: Parsed<'publicReturning'>): Promise<PublicRegistration> {
+    return this.db.tx(async (q) => {
+      const event = await this.registrations.lockEvent(q, { code });
+      const person = await this.attendees.resolve(q, body.credential);
+      return this.finish(q, event, person, body.confirm);
+    });
+  }
+
+  registerClaim(code: string, claim: string): Promise<PublicRegistration> {
+    const opened = unseal(this.config.appSecret, claim);
+    const { a: attendeeId, e: eventId, x: expires } = opened ? JSON.parse(opened) : {};
+    if (!opened || !(expires > Date.now())) throw new AppError('LINK_EXPIRED');
+    return this.db.tx(async (q) => {
+      const event = await this.registrations.lockEvent(q, { code });
+      if (event.id !== eventId) throw new AppError('LINK_EXPIRED');
+      const [person] = await q<Match>(
+        `SELECT id, church_id, first_name, last_name, birth_date FROM attendees WHERE id = $1 AND status = 'active'`,
+        [attendeeId],
+      );
+      if (!person) throw new AppError('ID_NOT_FOUND');
+      return this.finish(q, event, person, true);
+    });
+  }
+
+  private async finish(
+    q: Parameters<RegistrationsService['insert']>[0],
+    event: OpenEvent,
+    person: Omit<Match, 'samePerson'>,
+    confirm: boolean,
+  ): Promise<PublicRegistration> {
+    const displayName = publicName(person);
+    await this.registrations.assertNotRegistered(q, event.id, person.id);
+    this.registrations.assertOpen(event);
+    if (!confirm) return { status: 'confirm', displayName };
+    await this.registrations.insert(q, event.id, person.id, 'returning_id', null);
+    return { status: 'registered', displayName };
+  }
+
+  /** The token itself is the key to the card, so its holder sees the full name. */
+  async digitalId(token: string): Promise<Omit<IssuedId, 'id'>> {
+    if (!token.startsWith(QR_PREFIX)) throw new AppError('ID_NOT_FOUND');
+    const person = await this.attendees.resolve(this.db.query, token);
+    return { churchId: person.churchId, displayName: `${person.firstName} ${person.lastName}`, token };
+  }
+}

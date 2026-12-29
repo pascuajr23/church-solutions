@@ -1,0 +1,81 @@
+import { type Permission, PERMISSIONS } from '@church/api-contract';
+import type pg from 'pg';
+import { uuidv7 } from './lib/db.js';
+
+export const SYSTEM_ADMIN = 'System Administrator';
+const ROLES: Record<string, Permission[]> = {
+  'Church Administrator': [
+    'attendee.read',
+    'attendee.create',
+    'attendee.write',
+    'attendee.search_limited',
+    'event.read',
+    'event.manage',
+    'event.all',
+    'event.checkin_window',
+    'registration.manage',
+    'registration.override',
+    'checkin.perform',
+    'attendance.override',
+    'attendance.correct',
+    'report.export',
+    'audit.read',
+  ],
+  'Minister Head': [
+    'attendee.search_limited',
+    'attendee.create',
+    'event.read',
+    'event.manage',
+    'registration.manage',
+    'registration.override',
+    'checkin.perform',
+    'attendance.override',
+    'report.export',
+  ],
+  'Registration Personnel': [
+    'attendee.read',
+    'attendee.create',
+    'attendee.write',
+    'attendee.search_limited',
+    'event.read',
+    'registration.manage',
+  ],
+  'D-group Leader': ['attendee.search_limited', 'attendee.create', 'event.read', 'registration.manage'],
+  'Check-in Personnel': ['attendee.search_limited', 'event.read', 'checkin.perform'],
+};
+
+const PRIVACY_NOTICE = `We collect your name, birth date and contact details so we can register you for church events, check you in, and keep an accurate record of attendance.
+
+Your birth date tells us your age, so that we can ask a parent or guardian to agree when someone is under 18.
+
+Only authorized church staff can see your details. We do not sell or share them. Your QR code does not contain any personal information.
+
+You can ask us at any time to see, correct or remove your information.`;
+
+/** Safe to run on every deploy: it only fills in what is missing. */
+export async function seed(client: pg.Client) {
+  await client.query(
+    `INSERT INTO branches (id, code, name) SELECT $1, 'CH', 'Main church' WHERE NOT EXISTS (SELECT 1 FROM branches)`,
+    [uuidv7()],
+  );
+  await client.query(
+    `INSERT INTO settings (church_name, privacy_notice, privacy_contact) VALUES ('Our Church', $1, 'the church office') ON CONFLICT DO NOTHING`,
+    [PRIVACY_NOTICE],
+  );
+
+  const { rowCount } = await client.query('SELECT 1 FROM roles');
+  const addRole = async (name: string, permissions: string[], isSystem: boolean) => {
+    const id = uuidv7();
+    await client.query('INSERT INTO roles (id, name, is_system) VALUES ($1, $2, $3)', [id, name, isSystem]);
+    await client.query('INSERT INTO role_permissions SELECT $1, unnest($2::text[])', [id, permissions]);
+  };
+  if (!rowCount) {
+    await addRole(SYSTEM_ADMIN, [], true);
+    for (const [name, permissions] of Object.entries(ROLES)) await addRole(name, permissions, false);
+  }
+  // The system administrator always holds every permission, including ones added by later versions.
+  await client.query(
+    'INSERT INTO role_permissions SELECT r.id, p FROM roles r, unnest($1::text[]) p WHERE r.is_system ON CONFLICT DO NOTHING',
+    [Object.keys(PERMISSIONS)],
+  );
+}

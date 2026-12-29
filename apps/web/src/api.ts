@@ -1,0 +1,108 @@
+import {
+  type Body,
+  type ErrorCode,
+  type Problem,
+  type RouteDef,
+  type RouteName,
+  routes,
+  type SchemaName,
+} from '@church/api-contract';
+import { MutationCache, QueryCache, QueryClient, useMutation, useQuery } from '@tanstack/react-query';
+
+export class ApiError extends Error {
+  readonly code: ErrorCode | 'NETWORK';
+  constructor(readonly problem: Partial<Problem>) {
+    super(problem.title ?? 'Not saved. Check the connection and try again.');
+    this.code = (problem.code as ErrorCode | undefined) ?? 'NETWORK';
+  }
+}
+
+type BodyOf<N extends RouteName> = (typeof routes)[N] extends { body: infer S extends SchemaName }
+  ? Body<S>
+  : undefined;
+interface Options<N extends RouteName> {
+  params?: Record<string, string>;
+  query?: Record<string, string | undefined>;
+  body?: BodyOf<N>;
+  idempotencyKey?: string;
+}
+
+let csrfToken = '';
+export const setCsrfToken = (token: string) => (csrfToken = token);
+
+export function urlFor(
+  name: RouteName,
+  params: Record<string, string> = {},
+  query: Record<string, string | undefined> = {},
+) {
+  const path = routes[name].path.replace(/:(\w+)/g, (_, key: string) =>
+    encodeURIComponent(params[key] ?? ''),
+  );
+  const search = new URLSearchParams(
+    Object.entries(query).filter((e): e is [string, string] => !!e[1]),
+  ).toString();
+  return `/api/v1${path}${search && '?' + search}`;
+}
+
+export async function call<T, N extends RouteName = RouteName>(
+  name: N,
+  options: Options<N> = {},
+): Promise<T> {
+  const route: RouteDef = routes[name];
+  let res: Response;
+  try {
+    res = await fetch(urlFor(name, options.params, options.query), {
+      method: route.method,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+        ...(options.idempotencyKey && { 'Idempotency-Key': options.idempotencyKey }),
+      },
+      body: route.method === 'GET' ? undefined : JSON.stringify(options.body ?? {}),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new ApiError({});
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data);
+  return data as T;
+}
+
+/** When a session ends, checking who is signed in again sends the person to the sign-in page. */
+const onError = (e: Error, key?: unknown) => {
+  if (e instanceof ApiError && e.code === 'UNAUTHENTICATED' && key !== 'me')
+    void queryClient.invalidateQueries({ queryKey: ['me'] });
+};
+
+export const queryClient: QueryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: (e, query) => onError(e, query.queryKey[0]) }),
+  mutationCache: new MutationCache({ onError: (e) => onError(e) }),
+  defaultOptions: {
+    queries: { staleTime: 10_000, retry: (n, e) => n < 2 && e instanceof ApiError && e.code === 'NETWORK' },
+  },
+});
+
+export function useApi<T>(
+  name: RouteName,
+  params?: Record<string, string>,
+  query?: Record<string, string | undefined>,
+  refetchInterval?: number,
+) {
+  return useQuery<T, ApiError>({
+    queryKey: [name, params, query],
+    queryFn: () => call<T>(name, { params, query }),
+    refetchInterval,
+  });
+}
+
+/** A change to the server. Everything on screen is refreshed afterwards. */
+export function useAction<N extends RouteName, T = unknown>(name: N, onDone?: (result: T) => void) {
+  return useMutation<T, ApiError, Options<N>>({
+    mutationFn: (options) => call<T, N>(name, options),
+    onSuccess: async (result) => {
+      onDone?.(result);
+      await queryClient.invalidateQueries();
+    },
+  });
+}
