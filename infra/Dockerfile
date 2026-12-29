@@ -1,4 +1,4 @@
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
@@ -10,7 +10,7 @@ COPY packages packages
 COPY apps apps
 RUN pnpm build && pnpm --filter @church/api deploy --prod --legacy /out
 
-FROM node:24-alpine
+FROM node:26-alpine
 WORKDIR /app
 ENV NODE_ENV=production WEB_DIR=/app/web EXPORT_DIR=/exports
 RUN mkdir /exports && chown node:node /exports
