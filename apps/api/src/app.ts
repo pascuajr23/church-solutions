@@ -117,7 +117,7 @@ export async function createApp(config: Config): Promise<NestExpressApplication>
     );
     app.use(express.static(webDir, { index: false }));
     app.use((req: AppRequest, res: Response, next: NextFunction) =>
-      req.method === 'GET' && !req.path.startsWith('/api')
+      (req.method === 'GET' || req.method === 'HEAD') && !req.path.startsWith('/api')
         ? res.set('Cache-Control', 'no-cache').sendFile(join(webDir, 'index.html'))
         : next(),
     );
