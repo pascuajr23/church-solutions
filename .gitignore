@@ -5,3 +5,7 @@ dist
 .DS_Store
 exports
 backups
+r2.env
+infra/r2-copy.lock
+infra/r2-copy.failed
+infra/r2-copy.log

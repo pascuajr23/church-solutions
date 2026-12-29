@@ -29,6 +29,16 @@ This replaces everything recorded since the backup. Copy the current state first
 2. `docker compose exec backup pg_restore --clean --if-exists --single-transaction -d church /backups/FILE.dump`
 3. `docker compose up -d`
 
+## Off-site backups (Cloudflare R2)
+
+`infra/r2-copy.sh` runs from cron on the host and copies the newest database backup to R2, then reads it back to check it. It is separate from the containers, so the website and the local backups keep working when R2 is down.
+
+- First setup: create a private bucket with a 30-day lock rule and a 35-day delete rule, and an Object Read & Write token for that bucket only. Then run `bash r2-setup.sh`.
+- Schedule: `5 * * * * ALERT_ENV=/path/to/telegram.env bash /path/to/infra/r2-copy.sh >> /path/to/infra/r2-copy.log 2>&1`
+- See what is there: `bash r2-copy.sh list`
+- Get one back: `bash r2-copy.sh get db/FILE.dump > /tmp/FILE.dump`, then `docker compose cp /tmp/FILE.dump backup:/backups/FILE.dump`, delete the `/tmp` copy, and follow "Restore a backup".
+- Keep `APP_SECRET` from `.env` in a password manager. It is not in the backups, and without it staff must set up two-step sign-in again.
+
 ## Reverse proxy
 
 Send the public domain to `BIND_ADDRESS:PORT` over HTTPS. The camera only works over HTTPS. The proxy must set `X-Forwarded-For`, which Caddy does by default.

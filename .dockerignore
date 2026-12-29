@@ -4,3 +4,4 @@
 .env
 infra
 docs
+**/r2.env
