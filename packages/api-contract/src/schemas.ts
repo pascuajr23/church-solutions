@@ -72,6 +72,7 @@ export const schemas = {
     branchId: z.uuid().optional(),
     forceReason: reason.optional(),
   }),
+  eraseAttendee: z.object({ churchId: text(40), reason }),
   updateAttendee: person.extend({ status: z.enum(['active', 'inactive']), branchId: z.uuid() }),
 
   saveEvent: z

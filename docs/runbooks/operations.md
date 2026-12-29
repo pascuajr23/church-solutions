@@ -29,6 +29,8 @@ This replaces everything recorded since the backup. Copy the current state first
 2. `docker compose exec backup pg_restore --clean --if-exists --single-transaction -d church /backups/FILE.dump`
 3. `docker compose up -d`
 
+A restore also brings back anyone whose details were erased after that backup was made. Before restoring, list them with `docker compose exec backup psql -d church -c "SELECT church_id, updated_at FROM attendees WHERE status = 'erased'"`, and erase them again afterwards.
+
 ## Off-site backups (Cloudflare R2)
 
 `infra/r2-copy.sh` runs from cron on the host and copies the newest database backup to R2, then reads it back to check it. It is separate from the containers, so the website and the local backups keep working when R2 is down.

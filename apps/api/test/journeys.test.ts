@@ -279,3 +279,98 @@ test('satellites get their own Church ID prefix', async () => {
   const { issued } = ok(await w.anon().post(`/public/events/${code}/registrations/new`, person()));
   assert.match(issued.churchId, /^CHN-/);
 });
+
+test('erasing a person removes their details everywhere but keeps event totals', async () => {
+  const past = await w.event(w.admin);
+  const next = await w.event(w.admin, { capacity: 1 });
+  const p = person({
+    firstName: 'Zyxwen "Zed"',
+    lastName: 'Quillfeather, Jr',
+    email: 'zyxwen@example.test',
+    phone: '09995550123',
+    birthDate: '2015-02-03',
+    guardian: { ...guardian, name: 'Guardian Quillfeather' },
+  });
+  const anon = w.anon();
+  const { issued } = ok(await anon.post(`/public/events/${past.code}/registrations/new`, p));
+  const other = ok(await anon.post(`/public/events/${past.code}/registrations/new`, person())).issued;
+  ok(await w.admin.post(`/events/${next.id}/registrations`, { attendeeId: issued.id }));
+  const { consent, ...edit } = p as Record<string, unknown>;
+  void consent;
+  const { branchId } = ok(await w.admin.get(`/attendees/${issued.id}`));
+  ok(await w.admin.send('PATCH', `/attendees/${issued.id}`, { ...edit, status: 'active', branchId }));
+
+  // Checked in, voided, then admitted without a registration, each with a reason that names the person.
+  const enter = (extra: object) =>
+    w.admin.post(`/events/${past.id}/check-ins`, { method: 'qr', credential: issued.token, ...extra });
+  ok(await enter({}));
+  ok(await w.admin.post(`/events/${past.id}/check-ins`, { method: 'qr', credential: other.token }));
+  const seen = ok(await w.admin.get(`/events/${past.id}/attendance`));
+  const record = (seen.items ?? seen).find((r: { attendeeId: string }) => r.attendeeId === issued.id);
+  ok(await w.admin.post(`/events/${past.id}/attendance/${record.id}/void`, { reason: 'Not Quillfeather' }));
+  const [reg] = (
+    await w.owner.query('SELECT id FROM event_registrations WHERE event_id = $1 AND attendee_id = $2', [
+      past.id,
+      issued.id,
+    ])
+  ).rows;
+  await w.owner.query(`UPDATE event_registrations SET status = 'cancelled' WHERE id = $1`, [reg.id]);
+  ok(await enter({ overrideReason: 'Quillfeather, "late",\nwith family' }));
+  await w.owner.query(
+    `UPDATE events SET starts_at = now() - interval '1 hour', reg_closes_at = now() - interval '2 hours' WHERE id = $1`,
+    [past.id],
+  );
+  ok(await w.admin.post(`/events/${past.id}/archives`));
+
+  const totals = () => w.admin.get(`/events/${past.id}/dashboard`).then(ok);
+  const saved = async () =>
+    (await w.owner.query('SELECT content FROM event_archives WHERE event_id = $1', [past.id])).rows[0]
+      .content as string;
+  const before = await totals();
+  const report = await saved();
+  assert.match(report, /Quillfeather/);
+  const everything = async () => {
+    let text = '';
+    const { rows } = await w.owner.query(
+      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
+    );
+    for (const { table_name } of rows)
+      text += JSON.stringify((await w.owner.query(`SELECT * FROM "${table_name}"`)).rows);
+    return text;
+  };
+  const traces = /Zyxwen|Quillfeather|9995550123|2015-02-0/i;
+  assert.match(await everything(), traces);
+
+  const path = `/attendees/${issued.id}/erase`;
+  const registrar = await w.staff('Registration Personnel');
+  expectError(await registrar.client.post(path, { churchId: issued.churchId, reason: 'x' }), 'FORBIDDEN');
+  expectError(await w.admin.post(path, { churchId: other.churchId, reason: 'x' }), 'VALIDATION_FAILED');
+  assert.match(await everything(), traces);
+  ok(await w.admin.post(path, { churchId: issued.churchId, reason: 'Asked by the family' }));
+
+  assert.doesNotMatch(await everything(), traces);
+  assert.deepEqual(await totals(), before);
+  // Only this person's line changed, and only the name and reason in it.
+  const line = report.slice(report.indexOf(issued.churchId), report.indexOf('\r\n', report.indexOf('late')));
+  const cleaned = await saved();
+  assert.match(cleaned, new RegExp(`\n${issued.churchId},person,Removed,No,,Yes,[^,]+,staff override,\r\n`));
+  assert.equal(
+    cleaned.replace(new RegExp(`${issued.churchId}[^\r]*`), () => line),
+    report,
+  );
+
+  expectError(await w.admin.post(path, { churchId: issued.churchId, reason: 'x' }), 'NOT_FOUND');
+  expectError(await w.admin.post(`/attendees/${issued.id}/qr/rotate`), 'NOT_FOUND');
+  expectError(
+    await w.admin.send('PATCH', `/attendees/${issued.id}`, { ...edit, status: 'active', branchId }),
+    'NOT_FOUND',
+  );
+  expectError(await anon.post('/public/digital-id', { token: issued.token }), 'ID_NOT_FOUND');
+  assert.equal(ok(await w.admin.get('/attendees?q=Removed')).items.length, 0);
+  assert.equal(ok(await w.admin.get(`/attendees?q=${issued.churchId}`)).items[0].status, 'erased');
+  const log = await w.owner.query(`SELECT reason FROM audit_logs WHERE action = 'attendee.erased'`);
+  assert.deepEqual(log.rows, [{ reason: 'Asked by the family' }]);
+  // Their place at the full upcoming event is free, and they can start again as a new person.
+  const again = ok(await anon.post(`/public/events/${next.code}/registrations/new`, p));
+  assert.notEqual(again.issued.churchId, issued.churchId);
+});

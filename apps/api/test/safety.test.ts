@@ -176,6 +176,7 @@ test('the running app cannot rewrite history in the database', async () => {
   for (const sql of [
     'UPDATE audit_logs SET reason = NULL',
     'DELETE FROM audit_logs',
+    "UPDATE event_archives SET content = ''",
     'DELETE FROM attendees',
     'DELETE FROM attendance_records',
     'DROP TABLE events',

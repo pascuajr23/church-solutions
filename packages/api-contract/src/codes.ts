@@ -2,6 +2,7 @@ export const PERMISSIONS = {
   'attendee.read': 'View full attendee profiles',
   'attendee.create': 'Register new attendees',
   'attendee.write': 'Edit attendee profiles and issue new QR codes',
+  'attendee.erase': 'Permanently erase personal details',
   'attendee.search_limited': 'Search attendees by name (no contact details)',
   'event.read': 'View events',
   'event.manage': 'Create and manage own events',

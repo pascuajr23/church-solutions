@@ -1,3 +1,5 @@
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   Attendee,
@@ -10,6 +12,7 @@ import type {
 } from '@church/api-contract';
 import { audit } from '../lib/audit.js';
 import { newIdBody, parseChurchId } from '../lib/church-id.js';
+import { CONFIG, type Config } from '../lib/config.js';
 import { hashToken, newToken } from '../lib/crypto.js';
 import { Db, PAGE_SIZE, type Query, toPage, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -76,13 +79,16 @@ function searchClause(term: string, first: number): { sql: string; params: unkno
 
 @Injectable()
 export class AttendeesService {
-  constructor(@Inject(Db) private readonly db: Db) {}
+  constructor(
+    @Inject(Db) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: Config,
+  ) {}
 
   async list(q = '', cursor?: string) {
     const search = searchClause(q, 2);
     const rows = await this.db.query<Row>(
       `SELECT ${COLUMNS} FROM attendees a JOIN branches b ON b.id = a.branch_id
-       WHERE ($1::uuid IS NULL OR a.id < $1) AND ${search.sql} ORDER BY a.id DESC LIMIT ${PAGE_SIZE + 1}`,
+       WHERE ($1::uuid IS NULL OR a.id < $1) AND (a.status <> 'erased' OR a.id_body = $3) AND ${search.sql} ORDER BY a.id DESC LIMIT ${PAGE_SIZE + 1}`,
       [cursor && UUID.test(cursor) ? cursor : null, ...search.params],
     );
     return toPage(rows.map(present));
@@ -221,7 +227,7 @@ export class AttendeesService {
     if (isMinor(body.birthDate) && !guardian) throw new AppError('GUARDIAN_REQUIRED');
     return this.db.tx(async (q) => {
       const [row] = await q<Row>(
-        `SELECT ${COLUMNS} FROM attendees a JOIN branches b ON b.id = a.branch_id WHERE a.id = $1 FOR UPDATE OF a`,
+        `SELECT ${COLUMNS} FROM attendees a JOIN branches b ON b.id = a.branch_id WHERE a.id = $1 AND a.status <> 'erased' FOR UPDATE OF a`,
         [id],
       );
       if (!row) throw new AppError('NOT_FOUND');
@@ -258,7 +264,7 @@ export class AttendeesService {
   rotateQr(ctx: Ctx, id: string): Promise<IssuedId> {
     return this.db.tx(async (q) => {
       const [row] = await q<{ churchId: string; firstName: string; lastName: string }>(
-        'SELECT church_id, first_name, last_name FROM attendees WHERE id = $1 FOR UPDATE',
+        `SELECT church_id, first_name, last_name FROM attendees WHERE id = $1 AND status <> 'erased' FOR UPDATE`,
         [id],
       );
       if (!row) throw new AppError('NOT_FOUND');
@@ -273,6 +279,27 @@ export class AttendeesService {
         displayName: `${row.firstName} ${row.lastName}`,
         token: await this.issueToken(q, id),
       };
+    });
+  }
+
+  /** Cannot be undone. Attendance stays, under "Removed person", so event totals do not change. */
+  erase(ctx: Ctx, id: string, body: Parsed<'eraseAttendee'>) {
+    return this.db.tx(async (q) => {
+      const [row] = await q<{ idBody: string }>(
+        `SELECT id_body FROM attendees WHERE id = $1 AND status <> 'erased' FOR UPDATE`,
+        [id],
+      );
+      if (!row) throw new AppError('NOT_FOUND');
+      if (parseChurchId(body.churchId) !== row.idBody)
+        throw new AppError('VALIDATION_FAILED', { fields: { churchId: 'This is not the Church ID shown.' } });
+      const files = await q<{ filename: string }>('SELECT erase_attendee($1, $2) AS filename', [
+        id,
+        ctx.actor.id,
+      ]);
+      await audit(q, ctx, 'attendee.erased', 'attendee', id, { reason: body.reason });
+      // The report job writes missing files again within minutes, from the cleaned copy.
+      if (this.config.exportDir)
+        for (const { filename } of files) await rm(join(this.config.exportDir, filename), { force: true });
     });
   }
 

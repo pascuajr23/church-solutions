@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router';
 import { useAction, useApi } from '../api';
 import { CardWithActions, Window } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
-import { Banner, Dialog, ErrorBanner, Loaded, Status } from '../components/ui';
+import { Banner, Dialog, ErrorBanner, Field, Loaded, Status } from '../components/ui';
 import { dateTime, fieldText, readPerson, shortDate } from '../lib';
 import { useCan, useSettings } from '../session';
 
@@ -21,13 +21,15 @@ function Profile({ person }: { person: AttendeeDetail }) {
   const params = { id: person.id };
   const can = useCan();
   const { churchName } = useSettings();
-  const [mode, setMode] = useState<'view' | 'edit' | 'rotate'>('view');
+  const [mode, setMode] = useState<'view' | 'edit' | 'rotate' | 'erase'>('view');
   const [card, setCard] = useState<IssuedId | null>(null);
   const rotate = useAction<'rotateQr', IssuedId>('rotateQr', (issued) => {
     setCard(issued);
     setMode('view');
   });
   const verify = useAction('verifyGuardian');
+  const erase = useAction('eraseAttendee', () => setMode('view'));
+  const erased = person.status === 'erased';
   const { guardian } = person;
 
   if (card)
@@ -46,13 +48,25 @@ function Profile({ person }: { person: AttendeeDetail }) {
         <h1>
           {person.firstName} {person.lastName}
         </h1>
-        {can('attendee.write') && (
+        {!erased && (
           <div className="actions">
-            <button onClick={() => setMode('edit')}>Edit details</button>
-            <button onClick={() => setMode('rotate')}>Issue new QR code</button>
+            {can('attendee.write') && (
+              <>
+                <button onClick={() => setMode('edit')}>Edit details</button>
+                <button onClick={() => setMode('rotate')}>Issue new QR code</button>
+              </>
+            )}
+            {can('attendee.erase') && (
+              <button onClick={() => setMode('erase')}>Erase personal details</button>
+            )}
           </div>
         )}
       </div>
+      {erased && (
+        <Banner tone="info">
+          Personal details were permanently erased. Attendance is kept so event totals stay correct.
+        </Banner>
+      )}
       <div className="id-strip">
         <Window churchId={person.churchId} />
       </div>
@@ -67,20 +81,24 @@ function Profile({ person }: { person: AttendeeDetail }) {
             <Status value={person.status} />
           </dd>
         </div>
-        <div>
-          <dt>Birth date</dt>
-          <dd>
-            {shortDate(person.birthDate)} (age {person.age})
-          </dd>
-        </div>
-        <div>
-          <dt>Phone</dt>
-          <dd>{person.phone ?? 'None'}</dd>
-        </div>
-        <div>
-          <dt>Email</dt>
-          <dd>{person.email ?? 'None'}</dd>
-        </div>
+        {!erased && (
+          <>
+            <div>
+              <dt>Birth date</dt>
+              <dd>
+                {shortDate(person.birthDate)} (age {person.age})
+              </dd>
+            </div>
+            <div>
+              <dt>Phone</dt>
+              <dd>{person.phone ?? 'None'}</dd>
+            </div>
+            <div>
+              <dt>Email</dt>
+              <dd>{person.email ?? 'None'}</dd>
+            </div>
+          </>
+        )}
         <div>
           <dt>Satellite</dt>
           <dd>{person.branchName}</dd>
@@ -149,6 +167,45 @@ function Profile({ person }: { person: AttendeeDetail }) {
           onConfirm={() => rotate.mutate({ params })}
         >
           <p>The old QR code stops working right away. The Church ID stays the same.</p>
+        </Dialog>
+      )}
+      {mode === 'erase' && (
+        <Dialog
+          title={`Erase ${person.firstName} ${person.lastName}'s details?`}
+          confirm="Erase permanently"
+          danger
+          busy={erase.isPending}
+          error={erase.error}
+          onClose={() => setMode('view')}
+          onConfirm={(form) =>
+            erase.mutate({
+              params,
+              body: { churchId: fieldText(form, 'churchId'), reason: fieldText(form, 'reason') },
+            })
+          }
+        >
+          <p>
+            This cannot be undone. Their name, birth date, contact and guardian details are removed here, in
+            the audit log and in saved reports. Their ID stops working and upcoming registrations are
+            cancelled.
+          </p>
+          <p>Past attendance stays under "Removed person", so event totals do not change.</p>
+          <Field
+            label={`Type ${person.churchId} to confirm`}
+            name="churchId"
+            required
+            autoComplete="off"
+            autoFocus
+            error={erase.error}
+          />
+          <Field
+            label="Reason"
+            name="reason"
+            required
+            maxLength={500}
+            hint="Kept in the audit log. Do not write the person's name."
+            error={erase.error}
+          />
         </Dialog>
       )}
     </>

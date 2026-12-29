@@ -188,6 +188,14 @@ export const routes = {
     access: 'attendee.write',
     errors: ['NOT_FOUND'],
   },
+  eraseAttendee: {
+    method: 'POST',
+    path: '/attendees/:id/erase',
+    summary: 'Permanently erase personal details but keep attendance totals',
+    access: 'attendee.erase',
+    body: 'eraseAttendee',
+    errors: ['NOT_FOUND'],
+  },
 
   listEvents: { method: 'GET', path: '/events', summary: 'List events', access: 'event.read' },
   createEvent: {

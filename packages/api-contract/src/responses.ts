@@ -61,7 +61,7 @@ export interface AttendeeSummary {
   churchId: string;
   firstName: string;
   lastName: string;
-  status: 'active' | 'inactive' | 'merged';
+  status: 'active' | 'inactive' | 'merged' | 'erased';
   isMinor: boolean;
 }
 export interface Guardian {
