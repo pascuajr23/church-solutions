@@ -9,6 +9,7 @@ import type {
   Guardian,
   IssuedId,
   Parsed,
+  Permission,
 } from '@church/api-contract';
 import { assertBelow } from '../admin/users.service.js';
 import { lockDgroups } from '../dgroups/dgroups.service.js';
@@ -18,7 +19,16 @@ import { CONFIG, type Config } from '../lib/config.js';
 import { hashToken, newToken, seal, unseal } from '../lib/crypto.js';
 import { Db, PAGE_SIZE, type Query, toPage, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
-import { ageOn, isMinor, normalizePhone } from '../lib/people.js';
+import {
+  ageOn,
+  dgroupLate,
+  glcRecords,
+  isMinor,
+  lastDgroup,
+  mask,
+  normalizePhone,
+  searchClause,
+} from '../lib/people.js';
 import type { Ctx } from '../lib/route.js';
 
 export const QR_PREFIX = 'CHV1:';
@@ -48,8 +58,20 @@ const COLUMNS = `a.id, a.church_id, a.first_name, a.last_name, a.status, a.birth
   COALESCE((SELECT json_agg(json_build_object('id', m.id, 'name', m.name, 'roles', mm.roles, 'isHead', mm.is_head) ORDER BY lower(m.name))
             FROM ministry_members mm JOIN ministries m ON m.id = mm.ministry_id WHERE mm.attendee_id = a.id), '[]') AS ministries,
   (SELECT json_build_object('id', g.id, 'name', g.name) FROM dgroup_members m JOIN dgroups g ON g.id = m.dgroup_id WHERE m.attendee_id = a.id) AS dgroup,
-  (SELECT ARRAY(SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id ORDER BY 1)
+  ${lastDgroup('a')} AS last_dgroup_at, ${dgroupLate('a')} AS dgroup_late,
+  (SELECT ARRAY(SELECT DISTINCT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id ORDER BY 1)
    FROM users u WHERE u.attendee_id = a.id AND u.status = 'active') AS staff_roles`;
+/** Whoever holds one of these at a place may find its people by name. */
+const SEARCH: Permission[] = [
+  'attendee.search_limited',
+  'attendee.read',
+  'user.manage',
+  'dgroup.manage',
+  'ministry.manage',
+  'event.manage',
+  'volunteer.manage',
+  'glc.manage',
+];
 const SHOW: Record<string, string> = {
   staff: `EXISTS (SELECT 1 FROM users u WHERE u.attendee_id = a.id AND u.status = 'active')`,
   volunteers: `(EXISTS (SELECT 1 FROM ministry_members m WHERE m.attendee_id = a.id) OR EXISTS (SELECT 1 FROM session_volunteers v WHERE v.attendee_id = a.id))`,
@@ -75,20 +97,6 @@ function present(row: Row): Attendee {
   };
 }
 
-/** Matches every word against names, or the whole text against a Church ID or phone number. */
-function searchClause(term: string, first: number): { sql: string; params: unknown[] } {
-  const words = term
-    .trim()
-    .slice(0, 100)
-    .split(/\s+/)
-    .map((w) => '%' + w.replace(/[\\%_]/g, '\\$&') + '%');
-  const digits = term.replace(/\D/g, '');
-  return {
-    sql: `(((a.first_name || ' ' || a.last_name) ILIKE ALL ($${first}::text[])) OR a.id_body = $${first + 1} OR a.phone_normalized = $${first + 2})`,
-    params: [words, parseChurchId(term), digits.length >= 7 ? normalizePhone(term) : null],
-  };
-}
-
 @Injectable()
 export class AttendeesService {
   constructor(
@@ -96,43 +104,54 @@ export class AttendeesService {
     @Inject(CONFIG) private readonly config: Config,
   ) {}
 
-  async list(q = '', cursor?: string, show = '') {
-    const search = searchClause(q, 2);
+  async list(ctx: Ctx, q = '', cursor?: string, show = '') {
+    const idBody = parseChurchId(q);
+    const params: unknown[] = [
+      ctx.actor.access.units('attendee.read'),
+      cursor && UUID.test(cursor) ? cursor : null,
+      idBody,
+    ];
     const rows = await this.db.query<Row>(
       `SELECT ${COLUMNS} FROM attendees a JOIN branches b ON b.id = a.branch_id
-       WHERE ($1::uuid IS NULL OR a.id < $1) AND (a.status <> 'erased' OR a.id_body = $3) AND ${search.sql}
-         AND ${Object.hasOwn(SHOW, show) ? SHOW[show] : 'true'} ORDER BY a.id DESC LIMIT ${PAGE_SIZE + 1}`,
-      [cursor && UUID.test(cursor) ? cursor : null, ...search.params],
+       WHERE a.branch_id = ANY($1) AND ($2::uuid IS NULL OR a.id < $2) AND (a.status <> 'erased' OR a.id_body = $3)
+         AND ${searchClause(q, params)} AND ${Object.hasOwn(SHOW, show) ? SHOW[show] : 'true'}
+       ORDER BY a.id DESC LIMIT ${PAGE_SIZE + 1}`,
+      params,
     );
     return toPage(rows.map(present));
   }
 
-  /** No contact details, for helpers who only need to pick the right person. */
-  async lookup(ctx: Ctx, term = ''): Promise<AttendeeSummary[]> {
+  /**
+   * No contact details, for helpers who only need to pick the right person. People of the actor's own places come first.
+   * Anyone else is only found by their whole Church ID, which they gave the actor, or with volunteer.cross.
+   */
+  async lookup(ctx: Ctx, term = '', elsewhere = false): Promise<AttendeeSummary[]> {
     if (term.trim().length < 2) return [];
-    const search = this.maySearchNames(ctx)
-      ? searchClause(term, 1)
-      : { sql: 'a.id_body = $1', params: [parseChurchId(term)] };
-    const rows = await this.db.query<Omit<AttendeeSummary, 'isMinor'> & { birthDate: string }>(
-      `SELECT a.id, church_id, first_name, last_name, status, birth_date FROM attendees a
-       WHERE status = 'active' AND ${search.sql} ORDER BY last_name, first_name LIMIT 20`,
-      search.params,
+    const { access, permissions, homeBranchId } = ctx.actor;
+    const everyone = elsewhere && permissions.has('volunteer.cross');
+    const idBody = parseChurchId(term);
+    const params: unknown[] = [access.units(...SEARCH), idBody];
+    const rows = await this.db.query<
+      Omit<AttendeeSummary, 'isMinor'> & { birthDate: string; branchId: string; branchName: string }
+    >(
+      `SELECT a.id, a.church_id, a.first_name, a.last_name, a.status, a.birth_date, a.branch_id, b.name AS branch_name,
+         ${lastDgroup('a')} AS last_dgroup_at, ${dgroupLate('a')} AS dgroup_late
+       FROM attendees a JOIN branches b ON b.id = a.branch_id
+       WHERE a.status = 'active' AND (a.id_body = $2 OR ${everyone ? 'true' : 'a.branch_id = ANY($1)'} AND ${searchClause(term, params)})
+       ORDER BY a.branch_id = ANY($1) DESC, a.last_name, a.first_name LIMIT 20`,
+      params,
     );
-    return rows.map(({ birthDate, ...r }) => ({ ...r, isMinor: isMinor(birthDate) }));
+    const own = access.places().add(homeBranchId);
+    return rows.map(({ birthDate, branchId, branchName, lastDgroupAt, dgroupLate: late, ...r }) => ({
+      ...r,
+      isMinor: isMinor(birthDate),
+      ...(!own.has(branchId) && { otherSatellite: branchName }),
+      ...((everyone || this.maySearch(ctx, branchId)) && { lastDgroupAt, dgroupLate: late }),
+    }));
   }
 
-  /** Other signed-in people can only find someone who gave them their Church ID, so nobody can browse the church. */
-  private maySearchNames({ actor }: Ctx) {
-    const any = [
-      'attendee.search_limited',
-      'attendee.read',
-      'user.manage',
-      'dgroup.manage',
-      'ministry.manage',
-      'event.manage',
-      'volunteer.manage',
-    ] as const;
-    return any.some((p) => actor.permissions.has(p));
+  private maySearch({ actor }: Ctx, branchId: string) {
+    return SEARCH.some((p) => actor.access.can(p, branchId));
   }
 
   async get(id: string): Promise<AttendeeDetail> {
@@ -142,12 +161,12 @@ export class AttendeesService {
     );
     if (!row) throw new AppError('NOT_FOUND');
     const history = await this.db.query<AttendeeDetail['history'][number]>(
-      `SELECT e.id AS event_id, e.name AS event_name, e.starts_at, r.id IS NOT NULL AS registered, t.checked_in_at
-       FROM events e
-       LEFT JOIN event_registrations r ON r.event_id = e.id AND r.attendee_id = $1 AND r.status = 'registered'
-       LEFT JOIN (SELECT event_id, min(checked_in_at) AS checked_in_at FROM attendance_records
-                  WHERE attendee_id = $1 AND status = 'valid' GROUP BY event_id) t ON t.event_id = e.id
-       WHERE r.id IS NOT NULL OR t.event_id IS NOT NULL ORDER BY e.starts_at DESC`,
+      `SELECT e.id AS event_id, e.name AS event_name, e.starts_at, bool_or(x.registered) AS registered, min(x.at) AS checked_in_at
+       FROM (SELECT event_id, true AS registered, NULL::timestamptz AS at FROM event_registrations
+             WHERE attendee_id = $1 AND status = 'registered'
+             UNION ALL
+             SELECT event_id, false, checked_in_at FROM attendance_records WHERE attendee_id = $1 AND status = 'valid') x
+       JOIN events e ON e.id = x.event_id GROUP BY e.id ORDER BY e.starts_at DESC`,
       [id],
     );
     const volunteering = await this.db.query<AttendeeDetail['volunteering'][number]>(
@@ -165,17 +184,17 @@ export class AttendeesService {
       history,
       volunteering,
       leads,
+      glc: await glcRecords(this.db.query, id),
     };
   }
 
+  /** From every satellite, because one person has one record in the whole church. */
   findMatches(q: Query, p: Person) {
-    return q<Match>(
-      `SELECT * FROM (
-         SELECT id, church_id, first_name, last_name, birth_date,
-           (lower(first_name) = lower($1) AND lower(last_name) = lower($2) AND birth_date = $3) AS same_person,
-           phone_normalized = $4 OR lower(email) = $5 AS same_contact
-         FROM attendees WHERE status = 'active') m
-       WHERE same_person OR same_contact ORDER BY same_person DESC LIMIT 5`,
+    const same = `(lower(last_name) = lower($2) AND lower(first_name) = lower($1) AND birth_date = $3)`;
+    return q<Match & { branchId: string }>(
+      `SELECT id, church_id, first_name, last_name, birth_date, branch_id, ${same} IS TRUE AS same_person
+       FROM attendees WHERE status = 'active' AND (${same} OR phone_normalized = $4 OR lower(email) = $5)
+       ORDER BY same_person DESC LIMIT 5`,
       [p.firstName, p.lastName, p.birthDate, normalizePhone(p.phone), p.email ?? null],
     );
   }
@@ -187,26 +206,26 @@ export class AttendeesService {
     ]);
   }
 
-  async insert(q: Query, p: Person, by: { userId: string | null; branchId?: string }): Promise<IssuedId> {
+  async insert(q: Query, p: Person, by: { userId: string | null; branchId: string }): Promise<IssuedId> {
     const minor = isMinor(p.birthDate);
     if (minor && !p.guardian) throw new AppError('GUARDIAN_REQUIRED');
     const guardian = minor ? p.guardian : null;
     const [branch] = await q<{ id: string; code: string }>(
-      'SELECT id, code FROM branches WHERE is_active AND ($1::uuid IS NULL OR id = $1) ORDER BY created_at LIMIT 1',
-      [by.branchId ?? null],
+      `SELECT id, code FROM branches WHERE id = $1 AND is_active AND kind = 'satellite'`,
+      [by.branchId],
     );
     if (!branch) throw new AppError('NOT_FOUND');
     const id = uuidv7();
     const [row] = await q<{ churchId: string }>(
       `INSERT INTO attendees (id, id_prefix, id_body, first_name, last_name, birth_date, phone, phone_normalized, email, branch_id,
          guardian_name, guardian_phone, guardian_consent_at, guardian_consent_by, guardian_verified_at, guardian_verified_by,
-         consent_recorded_at, created_by, updated_by)
+         consent_recorded_at, consent_version, created_by, updated_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
          CASE WHEN $11::text IS NULL THEN NULL ELSE now() END,
          CASE WHEN $11::text IS NULL THEN NULL WHEN $13::uuid IS NULL THEN 'self_declared' ELSE 'staff' END,
          CASE WHEN $11::text IS NULL OR $13::uuid IS NULL THEN NULL ELSE now() END,
          CASE WHEN $11::text IS NULL THEN NULL ELSE $13::uuid END,
-         now(), $13, $13)
+         now(), (SELECT notice_version FROM settings), $13, $13)
        RETURNING church_id`,
       [
         id,
@@ -242,18 +261,25 @@ export class AttendeesService {
   }
 
   create(ctx: Ctx, body: Parsed<'createAttendee'>): Promise<IssuedId> {
+    const branchId = body.branchId ?? ctx.actor.homeBranchId;
+    if (!ctx.actor.access.can('attendee.create', branchId))
+      throw body.branchId
+        ? new AppError('NOT_FOUND')
+        : new AppError('VALIDATION_FAILED', { fields: { branchId: 'Choose a satellite.' } });
     return this.db.tx(async (q) => {
       await this.lockPerson(q, body);
       const matches = await this.findMatches(q, body);
       if (matches.length && !body.forceReason) {
-        const candidates: Candidate[] = matches.map((m) => ({
-          id: m.id,
-          churchId: m.churchId,
-          displayName: `${m.firstName} ${m.lastName}`,
-        }));
+        // Someone from elsewhere has to show their ID card, so staff learn no more than that there is a record.
+        const candidates: Candidate[] = matches.map((m) => {
+          const displayName = `${m.firstName} ${m.lastName}`;
+          return this.maySearch(ctx, m.branchId)
+            ? { id: m.id, churchId: m.churchId, displayName }
+            : { displayName: isMinor(m.birthDate) ? null : mask(displayName) };
+        });
         throw new AppError('DUPLICATE_ATTENDEE_CANDIDATES', { candidates, canCreate: true });
       }
-      const issued = await this.insert(q, body, { userId: ctx.actor.id, branchId: body.branchId });
+      const issued = await this.insert(q, body, { userId: ctx.actor.id, branchId });
       await audit(
         q,
         ctx,
@@ -276,11 +302,19 @@ export class AttendeesService {
       );
       if (!row) throw new AppError('NOT_FOUND');
       if (body.branchId !== row.branchId) {
-        const branch = await q('SELECT 1 FROM branches WHERE id = $1', [body.branchId]);
-        if (!branch.length) throw new AppError('NOT_FOUND');
+        const { access } = ctx.actor;
+        const branch = await q(`SELECT 1 FROM branches WHERE id = $1 AND is_active AND kind = 'satellite'`, [
+          body.branchId,
+        ]);
+        if (
+          !branch.length ||
+          !access.can('attendee.write', row.branchId) ||
+          !access.can('attendee.write', body.branchId)
+        )
+          throw new AppError('NOT_FOUND');
       }
       // The D-group's name may contain its leader's name, which erasing them could not find here.
-      const { dgroup: _, ministries: __, ...before } = present(row);
+      const { dgroup: _, ministries: __, lastDgroupAt: ___, dgroupLate: ____, ...before } = present(row);
       const sameGuardian =
         guardian?.name === before.guardian?.name && guardian?.phone === before.guardian?.phone;
       await q(
@@ -365,8 +399,8 @@ export class AttendeesService {
   /** Cannot be undone. Attendance stays, under "Removed person", so event totals do not change. */
   async erase(ctx: Ctx, id: string, body: Parsed<'eraseAttendee'>) {
     const files = await this.db.tx(async (q) => {
-      const [row] = await q<{ idBody: string }>(
-        `SELECT id_body FROM attendees WHERE id = $1 AND status <> 'erased' FOR UPDATE`,
+      const [row] = await q<{ idBody: string; branchId: string }>(
+        `SELECT id_body, branch_id FROM attendees WHERE id = $1 AND status <> 'erased' FOR UPDATE`,
         [id],
       );
       if (!row) throw new AppError('NOT_FOUND');
@@ -375,7 +409,7 @@ export class AttendeesService {
       const [account] = await q<{ id: string }>('SELECT id FROM users WHERE attendee_id = $1 FOR UPDATE', [
         id,
       ]);
-      if (account) await this.assertMayRemove(q, ctx, account.id);
+      if (account) await this.assertMayRemove(q, ctx, account.id, row.branchId);
       const erasedFiles = await q<{ filename: string }>('SELECT erase_attendee($1, $2) AS filename', [
         id,
         ctx.actor.id,
@@ -390,20 +424,34 @@ export class AttendeesService {
   async merge(ctx: Ctx, id: string, duplicateId: string) {
     const files = await this.db.tx(async (q) => {
       await lockDgroups(q);
-      const people = await q<{ id: string; churchId: string; status: string; userId: string | null }>(
-        `SELECT a.id, a.church_id, a.status, (SELECT u.id FROM users u WHERE u.attendee_id = a.id) AS user_id
+      const people = await q<{
+        id: string;
+        churchId: string;
+        branchId: string;
+        status: string;
+        userId: string | null;
+      }>(
+        `SELECT a.id, a.church_id, a.branch_id, a.status, (SELECT u.id FROM users u WHERE u.attendee_id = a.id) AS user_id
          FROM attendees a WHERE a.id IN ($1, $2) AND a.status <> 'erased' ORDER BY a.id FOR UPDATE`,
         [id, duplicateId],
       );
       const kept = people.find((p) => p.id === id);
       const duplicate = people.find((p) => p.id === duplicateId);
-      if (!kept || !duplicate) throw new AppError('NOT_FOUND');
+      const { access } = ctx.actor;
+      if (
+        !kept ||
+        !duplicate ||
+        !access.can('attendee.erase', kept.branchId) ||
+        !access.can('attendee.erase', duplicate.branchId)
+      )
+        throw new AppError('NOT_FOUND');
       if (kept === duplicate) throw new AppError('CONFLICT', { title: 'Choose a different person.' });
       if (kept.status !== 'active')
         throw new AppError('CONFLICT', { title: 'This person is not active. Make them active first.' });
       if (duplicate.userId) {
-        if (kept.userId) await this.assertMayRemove(q, ctx, duplicate.userId);
-        else if (!ctx.actor.permissions.has('user.manage')) throw new AppError('FORBIDDEN');
+        if (kept.userId) await this.assertMayRemove(q, ctx, duplicate.userId, duplicate.branchId);
+        else if (!access.can('user.manage', kept.branchId) || !access.can('user.manage', duplicate.branchId))
+          throw new AppError('FORBIDDEN');
       }
       const changed = await q<{ filename: string }>('SELECT merge_attendee($1, $2, $3) AS filename', [
         id,
@@ -432,12 +480,12 @@ export class AttendeesService {
   }
 
   /** Removing a person removes their sign-in too, so the rules for managing accounts apply. */
-  private async assertMayRemove(q: Query, ctx: Ctx, userId: string) {
+  private async assertMayRemove(q: Query, ctx: Ctx, userId: string, branchId: string) {
     if (userId === ctx.actor.id)
       throw new AppError('CONFLICT', {
         title: 'You are signed in as this person, so you cannot remove them.',
       });
-    if (!ctx.actor.permissions.has('user.manage')) throw new AppError('FORBIDDEN');
+    if (!ctx.actor.access.can('user.manage', branchId)) throw new AppError('FORBIDDEN');
     await assertBelow(q, ctx, userId);
   }
 
@@ -477,5 +525,11 @@ export class AttendeesService {
     );
     if (!row) throw new AppError('ID_NOT_FOUND');
     return row;
+  }
+
+  /** Only the QR code, so nobody acts for someone else by typing their Church ID. */
+  async resolveScanned(q: Query, credential: string) {
+    if (!credential.startsWith(QR_PREFIX)) throw new AppError('SCAN_REQUIRED');
+    return this.resolve(q, credential);
   }
 }

@@ -4,18 +4,22 @@ import { assertHolds } from '../admin/users.service.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
+import { dgroupLate, lastDgroup } from '../lib/people.js';
 import type { Ctx } from '../lib/route.js';
 import { isAway, ITS_REQUESTS, VolunteersService, WAITING } from '../volunteers/volunteers.service.js';
 
-/** $1: may manage every ministry. $2: the signed-in user, who otherwise manages the ones they head. */
-const SELECT = `SELECT m.id, m.name, ARRAY(SELECT name FROM ministry_roles WHERE ministry_id = m.id ORDER BY position) AS roles,
+/** $1: places where the user manages every ministry. $2: the signed-in user, who otherwise manages the ones they head. */
+const SELECT = `SELECT m.id, m.name, m.branch_id, b.name AS branch_name, ARRAY(SELECT name FROM ministry_roles WHERE ministry_id = m.id ORDER BY position) AS roles,
   ARRAY(SELECT a.first_name || ' ' || a.last_name FROM ministry_members mm JOIN attendees a ON a.id = mm.attendee_id
         WHERE mm.ministry_id = m.id AND mm.is_head ORDER BY 1) AS heads,
   (SELECT count(*)::int FROM ministry_members mm WHERE mm.ministry_id = m.id) AS member_count,
   c.can_edit, CASE WHEN c.can_edit THEN ${WAITING} ELSE 0 END AS pending
-  FROM ministries m CROSS JOIN LATERAL (SELECT $1 OR EXISTS (
+  FROM ministries m JOIN branches b ON b.id = m.branch_id CROSS JOIN LATERAL (SELECT m.branch_id = ANY($1) OR EXISTS (
     SELECT 1 FROM ministry_members h JOIN users u USING (attendee_id) JOIN attendees a ON a.id = h.attendee_id AND a.status = 'active'
     WHERE h.ministry_id = m.id AND h.is_head AND u.id = $2) AS can_edit) c`;
+/** Ministries of their own satellite ($3), and where they serve or are the head. */
+const THEIRS = `(m.branch_id = $3 OR EXISTS (
+  SELECT 1 FROM ministry_members t JOIN users u USING (attendee_id) WHERE t.ministry_id = m.id AND u.id = $2))`;
 
 @Injectable()
 export class MinistriesService {
@@ -24,20 +28,24 @@ export class MinistriesService {
     @Inject(VolunteersService) private readonly volunteers: VolunteersService,
   ) {}
 
-  private manages = (ctx: Ctx) => ctx.actor.permissions.has('ministry.manage');
+  private manages = (ctx: Ctx, { branchId }: MinistrySummary) =>
+    ctx.actor.access.can('ministry.manage', branchId);
+
+  private scope({ actor: { access, id, homeBranchId } }: Ctx) {
+    return [[...access.places()].filter((p) => access.can('ministry.manage', p)), id, homeBranchId];
+  }
 
   list(ctx: Ctx) {
-    return this.db.query<MinistrySummary>(`${SELECT} ORDER BY lower(m.name)`, [
-      this.manages(ctx),
-      ctx.actor.id,
-    ]);
+    return this.db.query<MinistrySummary>(
+      `${SELECT} WHERE m.branch_id = ANY($4) OR ${THEIRS} ORDER BY lower(m.name), lower(b.name)`,
+      [...this.scope(ctx), ctx.actor.access.units('ministry.manage')],
+    );
   }
 
   /** The ministry, for someone who may change it. */
   private async own(q: Query, ctx: Ctx, id: string) {
-    const [ministry] = await q<MinistrySummary>(`${SELECT} WHERE m.id = $3`, [
-      this.manages(ctx),
-      ctx.actor.id,
+    const [ministry] = await q<MinistrySummary>(`${SELECT} WHERE m.id = $4 AND (c.can_edit OR ${THEIRS})`, [
+      ...this.scope(ctx),
       id,
     ]);
     if (!ministry) throw new AppError('NOT_FOUND');
@@ -49,6 +57,7 @@ export class MinistriesService {
     const ministry = await this.own(this.db.query, ctx, id);
     const members = await this.db.query<Ministry['members'][number]>(
       `SELECT a.id AS attendee_id, a.church_id, a.first_name || ' ' || a.last_name AS display_name, mm.roles, mm.is_head,
+         ${lastDgroup('a')} AS last_dgroup_at, ${dgroupLate('a')} AS dgroup_late,
          EXISTS (SELECT 1 FROM users u WHERE u.attendee_id = a.id AND u.status = 'active') AS has_account
        FROM ministry_members mm JOIN attendees a ON a.id = mm.attendee_id
        WHERE mm.ministry_id = $1 ORDER BY mm.is_head DESC, lower(a.last_name), lower(a.first_name)`,
@@ -62,19 +71,33 @@ export class MinistriesService {
   }
 
   /** Without its ministry, a role at an upcoming event would have no head to decide about it. */
-  private async assertUnused(q: Query, roles: string[]) {
+  private async assertUnused(q: Query, branchId: string, roles: string[]) {
     const used = await q(
       `SELECT 1 FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id JOIN events e ON e.id = s.event_id
-       WHERE lower(v.role) = ANY($1) AND s.ends_at > now() AND e.status IN ('draft', 'published', 'closed')
+       WHERE lower(v.role) = ANY($1) AND e.branch_id = $2 AND s.ends_at > now() AND e.status IN ('draft', 'published', 'closed')
        UNION ALL
        SELECT 1 FROM volunteer_needs n JOIN events e ON e.id = n.event_id
-       WHERE lower(n.role) = ANY($1) AND (e.recurring OR e.ends_at > now()) AND e.status IN ('draft', 'published', 'closed') LIMIT 1`,
-      [roles.map((r) => r.toLowerCase())],
+       WHERE lower(n.role) = ANY($1) AND e.branch_id = $2 AND (e.recurring OR e.ends_at > now()) AND e.status IN ('draft', 'published', 'closed') LIMIT 1`,
+      [roles.map((r) => r.toLowerCase()), branchId],
     );
     if (used.length) throw new AppError('ROLE_IN_USE');
   }
 
-  save(ctx: Ctx, id: string | null, { name, roles }: Parsed<'saveMinistry'>) {
+  /** Serving as Registration or Check-in opens an event's lists (event_duties), so a head cannot hand those out alone. */
+  private async assertMayGive(q: Query, ctx: Ctx, branchId: string, roles: string[]) {
+    if (ctx.actor.access.can('ministry.manage', branchId)) return;
+    // Compared in SQL, exactly as the view does.
+    const duties = await q(
+      `SELECT 1 FROM unnest($1::text[]) r WHERE lower(r) IN ('registration', 'check-in')`,
+      [roles],
+    );
+    if (duties.length)
+      throw new AppError('FORBIDDEN', {
+        title: 'Only someone who manages every ministry can give the roles Registration and Check-in.',
+      });
+  }
+
+  save(ctx: Ctx, id: string | null, { name, roles, branchId }: Parsed<'saveMinistry'>) {
     return this.db.tx(async (q) => {
       const ministryId = id ?? uuidv7();
       let before: MinistrySummary | undefined;
@@ -83,7 +106,14 @@ export class MinistriesService {
         before = await this.own(q, ctx, id);
         const kept = roles.map((r) => r.toLowerCase());
         const gone = before.roles.filter((r) => !kept.includes(r.toLowerCase()));
-        if (gone.length) await this.assertUnused(q, gone);
+        if (gone.length) await this.assertUnused(q, before.branchId, gone);
+        const old = before.roles.map((r) => r.toLowerCase());
+        await this.assertMayGive(
+          q,
+          ctx,
+          before.branchId,
+          roles.filter((r) => !old.includes(r.toLowerCase())),
+        );
         await q('UPDATE ministries SET name = $2 WHERE id = $1', [id, name]);
         await q('DELETE FROM ministry_roles WHERE ministry_id = $1', [id]);
         await q(
@@ -91,10 +121,20 @@ export class MinistriesService {
            WHERE ministry_id = $1`,
           [id, roles],
         );
-      } else await q('INSERT INTO ministries (id, name) VALUES ($1, $2)', [ministryId, name]);
+      } else {
+        if (!branchId)
+          throw new AppError('VALIDATION_FAILED', { fields: { branchId: 'Choose a satellite.' } });
+        if (!ctx.actor.access.can('ministry.manage', branchId)) throw new AppError('NOT_FOUND');
+        await q('INSERT INTO ministries (id, name, branch_id) VALUES ($1, $2, $3)', [
+          ministryId,
+          name,
+          branchId,
+        ]);
+      }
       await q(
-        'INSERT INTO ministry_roles (ministry_id, name, position) SELECT $1, * FROM unnest($2::text[]) WITH ORDINALITY',
-        [ministryId, roles],
+        `INSERT INTO ministry_roles (ministry_id, name, position, branch_id)
+         SELECT $1, r, n, $3 FROM unnest($2::text[]) WITH ORDINALITY x(r, n)`,
+        [ministryId, roles, before?.branchId ?? branchId],
       );
       await audit(q, ctx, id ? 'ministry.updated' : 'ministry.created', 'ministry', ministryId, {
         before: before && { name: before.name, roles: before.roles },
@@ -107,13 +147,14 @@ export class MinistriesService {
   delete(ctx: Ctx, id: string) {
     return this.db.tx(async (q) => {
       await this.lock(q, id);
-      const { name, roles } = await this.own(q, ctx, id);
-      await this.assertUnused(q, roles);
+      const { name, roles, branchId } = await this.own(q, ctx, id);
+      await this.assertUnused(q, branchId, roles);
       await q('DELETE FROM ministries WHERE id = $1', [id]);
       await audit(q, ctx, 'ministry.deleted', 'ministry', id, { before: { name, roles } });
     });
   }
 
+  /** The id of someone from elsewhere is only known to people who may look them up: by volunteer.cross or the whole Church ID. */
   setMember(ctx: Ctx, id: string, { attendeeId, roles, isHead }: Parsed<'ministryMember'>) {
     return this.db.tx(async (q) => {
       await this.lock(q, id);
@@ -133,7 +174,14 @@ export class MinistriesService {
         [id, attendeeId],
       );
       const head = isHead ?? before?.isHead ?? false;
-      if (head !== (before?.isHead ?? false) && !this.manages(ctx)) throw new AppError('FORBIDDEN');
+      if (head !== (before?.isHead ?? false) && !this.manages(ctx, ministry)) throw new AppError('FORBIDDEN');
+      const kept = before?.roles.map((r) => r.toLowerCase()) ?? [];
+      await this.assertMayGive(
+        q,
+        ctx,
+        ministry.branchId,
+        chosen.filter((r) => !kept.includes(r.toLowerCase())),
+      );
       await q(
         `INSERT INTO ministry_members (ministry_id, attendee_id, roles, is_head) VALUES ($1, $2, $3, $4)
          ON CONFLICT (ministry_id, attendee_id) DO UPDATE SET roles = $3, is_head = $4`,
@@ -141,12 +189,14 @@ export class MinistriesService {
       );
       if (head && !before?.isHead) {
         // Leading adds event rights. With "every event" they reach other people's events, so only someone who holds them may do that.
-        const held = await q<{ permission: Permission }>(
-          'SELECT permission FROM user_permissions JOIN users u ON u.id = user_id WHERE u.attendee_id = $1',
-          [attendeeId],
+        const held = await q<{ permission: Permission; branchId: string }>(
+          `SELECT DISTINCT p.permission, t.descendant_id AS branch_id FROM user_permissions p JOIN users u ON u.id = p.user_id
+           JOIN branch_tree t ON (t.ancestor_id = p.branch_id AND t.descendant_id = $2) OR (t.ancestor_id = $2 AND t.descendant_id = p.branch_id)
+           WHERE u.attendee_id = $1`,
+          [attendeeId, ministry.branchId],
         );
-        const permissions = held.map((h) => h.permission);
-        if (permissions.includes('event.all')) assertHolds(ctx, permissions);
+        if (held.some((h) => h.permission === 'event.all'))
+          for (const h of held) assertHolds(ctx, [h.permission], h.branchId);
       }
       await audit(q, ctx, 'ministry.member_saved', 'ministry', id, {
         before,
@@ -158,26 +208,28 @@ export class MinistriesService {
   removeMember(ctx: Ctx, id: string, attendeeId: string) {
     return this.db.tx(async (q) => {
       await this.lock(q, id);
-      await this.own(q, ctx, id);
+      const ministry = await this.own(q, ctx, id);
       const [gone] = await q<{ roles: string[]; isHead: boolean }>(
         'DELETE FROM ministry_members WHERE ministry_id = $1 AND attendee_id = $2 RETURNING roles, is_head',
         [id, attendeeId],
       );
       if (!gone) throw new AppError('NOT_FOUND');
-      if (gone.isHead && !this.manages(ctx)) throw new AppError('FORBIDDEN');
+      if (gone.isHead && !this.manages(ctx, ministry)) throw new AppError('FORBIDDEN');
       await audit(q, ctx, 'ministry.member_removed', 'ministry', id, { before: { attendeeId, ...gone } });
     });
   }
 
   async schedule(ctx: Ctx, id: string, month = ''): Promise<MinistrySchedule> {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new AppError('VALIDATION_FAILED');
-    await this.own(this.db.query, ctx, id);
+    const { branchId } = await this.own(this.db.query, ctx, id);
     const its = (role: string) =>
       `EXISTS (SELECT 1 FROM ministry_roles mr WHERE mr.ministry_id = $1 AND lower(mr.name) = lower(${role}))`;
     const sessions = await this.db.query<MinistrySchedule['sessions'][number]>(
       `SELECT e.id AS event_id, e.name AS event_name, e.location_text, s.id AS session_id, s.name AS session_name, s.starts_at, s.ends_at,
-         COALESCE((SELECT json_agg(json_build_object('role', n.role, 'needed', n.needed) ORDER BY lower(n.role))
-                   FROM volunteer_needs n WHERE n.event_id = e.id AND ${its('n.role')}), '[]') AS needs,
+         COALESCE((SELECT json_agg(json_build_object('role', n.role, 'needed', n.needed, 'sessionIds', '[]'::json) ORDER BY lower(n.role))
+                   FROM (SELECT min(role) AS role, sum(needed)::int AS needed FROM volunteer_needs
+                         WHERE event_id = e.id AND (session_id IS NULL OR session_id = s.id) GROUP BY lower(role)) n
+                   WHERE ${its('n.role')}), '[]') AS needs,
          COALESCE((SELECT json_agg(json_build_object('attendeeId', a.id, 'displayName', a.first_name || ' ' || a.last_name, 'role', v.role)
                                    ORDER BY lower(v.role), lower(a.last_name))
                    FROM session_volunteers v JOIN attendees a ON a.id = v.attendee_id
@@ -188,10 +240,10 @@ export class MinistriesService {
                WHERE mm.ministry_id = $1 AND o.id <> s.id AND o.starts_at < s.ends_at AND o.ends_at > s.starts_at
                  AND oe.status IN ('published', 'closed')) AS busy
        FROM event_sessions s JOIN events e ON e.id = s.event_id
-       WHERE e.status IN ('published', 'closed') AND s.ends_at > now()
+       WHERE e.branch_id = $3 AND e.status IN ('published', 'closed') AND s.ends_at > now()
          AND to_char(s.starts_at AT TIME ZONE e.timezone, 'YYYY-MM') = $2
        ORDER BY s.starts_at, lower(e.name), s.id`,
-      [id, month],
+      [id, month, branchId],
     );
     const requests = await this.db.query<MinistrySchedule['requests'][number]>(
       `SELECT x.*, a.first_name || ' ' || a.last_name AS display_name, t.starts_at AS to_starts_at
@@ -214,20 +266,22 @@ export class MinistriesService {
 
   assign(ctx: Ctx, id: string, body: Parsed<'assignVolunteer'>) {
     return this.db.tx(async (q) => {
-      const role = this.assertRole(await this.own(q, ctx, id), body.role);
-      const member = await q('SELECT 1 FROM ministry_members WHERE ministry_id = $1 AND attendee_id = $2', [
-        id,
-        body.attendeeId,
-      ]);
-      if (!member.length) throw new AppError('NOT_FOUND');
+      const ministry = await this.own(q, ctx, id);
+      const role = this.assertRole(ministry, body.role);
+      const [member] = await q<{ roles: string[] }>(
+        'SELECT roles FROM ministry_members WHERE ministry_id = $1 AND attendee_id = $2',
+        [id, body.attendeeId],
+      );
+      if (!member) throw new AppError('NOT_FOUND');
+      if (!member.roles.some((r) => r.toLowerCase() === role.toLowerCase()))
+        await this.assertMayGive(q, ctx, ministry.branchId, [role]);
       const sessions = await q<{ id: string; eventId: string; role: string | null }>(
         `SELECT s.id, s.event_id, v.role FROM event_sessions s JOIN events e ON e.id = s.event_id
          LEFT JOIN session_volunteers v ON v.session_id = s.id AND v.attendee_id = $2
-         WHERE s.id = ANY($1) AND s.ends_at > now() AND e.status IN ('published', 'closed')`,
-        [body.sessionIds, body.attendeeId],
+         WHERE s.id = ANY($1) AND e.branch_id = $3 AND s.ends_at > now() AND e.status IN ('published', 'closed')`,
+        [body.sessionIds, body.attendeeId, ministry.branchId],
       );
       if (sessions.length !== new Set(body.sessionIds).size) throw new AppError('NOT_FOUND');
-      const ministry = await this.own(q, ctx, id);
       // A head may not take someone away from another ministry.
       if (
         sessions.some((s) => s.role && !ministry.roles.some((r) => r.toLowerCase() === s.role!.toLowerCase()))
@@ -247,9 +301,9 @@ export class MinistriesService {
     return this.db.tx(async (q) => {
       const ministry = await this.own(q, ctx, id);
       const [slot] = await q<{ eventId: string; role: string }>(
-        `SELECT s.event_id, v.role FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id
-         WHERE v.session_id = $1 AND v.attendee_id = $2`,
-        [body.sessionId, body.attendeeId],
+        `SELECT s.event_id, v.role FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id JOIN events e ON e.id = s.event_id
+         WHERE v.session_id = $1 AND v.attendee_id = $2 AND e.branch_id = $3`,
+        [body.sessionId, body.attendeeId, ministry.branchId],
       );
       if (!slot) throw new AppError('NOT_FOUND');
       this.assertRole(ministry, slot.role);

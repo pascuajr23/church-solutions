@@ -401,6 +401,8 @@ export interface Ministry extends MinistrySummary {
     roles: string[];
     isHead: boolean;
     hasAccount: boolean;
+    lastDgroupAt: string | null;
+    dgroupLate: boolean;
   }[];
 }
 /** Upcoming sessions of every running event in one month, as one ministry sees them. */

@@ -8,13 +8,18 @@ export class AttendeesController {
   constructor(@Inject(AttendeesService) private readonly attendees: AttendeesService) {}
 
   @Route('listAttendees')
-  list(@Query('q') q?: string, @Query('cursor') cursor?: string, @Query('show') show?: string) {
-    return this.attendees.list(q?.toString(), cursor?.toString(), show?.toString());
+  list(
+    @Context() ctx: Ctx,
+    @Query('q') q?: string,
+    @Query('cursor') cursor?: string,
+    @Query('show') show?: string,
+  ) {
+    return this.attendees.list(ctx, q?.toString(), cursor?.toString(), show?.toString());
   }
 
   @Route('lookupAttendees')
-  lookup(@Context() ctx: Ctx, @Query('q') q?: string) {
-    return this.attendees.lookup(ctx, q?.toString());
+  lookup(@Context() ctx: Ctx, @Query('q') q?: string, @Query('elsewhere') elsewhere?: string) {
+    return this.attendees.lookup(ctx, q?.toString(), elsewhere === '1');
   }
 
   @Route('createAttendee')
