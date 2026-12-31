@@ -24,5 +24,23 @@ jobs:
       - run: pnpm test
       - run: pnpm audit --prod --audit-level high
       - run: docker build -f infra/Dockerfile .
+        if: github.event_name == 'pull_request'
       - name: Scan for secrets
         run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest git /repo --redact --verbose
+
+  # Every push to main that passes the checks becomes an image, tagged with its commit, for the server to pull.
+  image:
+    needs: check
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Build and push
+        env: { TOKEN: '${{ github.token }}' }
+        run: |
+          image="ghcr.io/$GITHUB_REPOSITORY:${GITHUB_SHA::7}"
+          docker build -f infra/Dockerfile --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$image" .
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$image"

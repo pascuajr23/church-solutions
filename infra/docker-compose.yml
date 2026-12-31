@@ -10,8 +10,7 @@ x-limits: &limits
 
 services:
   migrate:
-    image: church-checkin:${VERSION:?set VERSION to the git commit}
-    build: { context: .., dockerfile: infra/Dockerfile }
+    image: ghcr.io/pascuajr23/church-solutions:${VERSION:?set VERSION to the first 7 characters of the git commit}
     command: ['node', 'dist/src/migrate.js']
     environment:
       MIGRATE_DATABASE_URL: postgresql://church:${POSTGRES_PASSWORD:?}@db:5432/church
@@ -21,7 +20,7 @@ services:
 
   app:
     <<: *limits
-    image: church-checkin:${VERSION}
+    image: ghcr.io/pascuajr23/church-solutions:${VERSION}
     environment:
       DATABASE_URL: postgresql://church_app:${APP_DB_PASSWORD}@db:5432/church
       APP_SECRET: ${APP_SECRET:?}

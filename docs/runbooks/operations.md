@@ -4,11 +4,14 @@ Run these on the server, in the `infra` folder of the checkout. Settings live in
 
 ## Deploy
 
-1. Set `VERSION` in `.env` to the new git commit, then `docker compose build migrate`.
-2. `docker compose stop app`, so nothing is saved after the backup (skip on the first install).
-3. `docker compose exec backup sh /backup.sh once` (skip on the first install)
-4. `docker compose up -d`
-5. `curl http://BIND_ADDRESS:PORT/health/ready` should answer `{"status":"ok"}`.
+Every push to `main` that passes the checks is built on GitHub and stored as `ghcr.io/pascuajr23/church-solutions:COMMIT`. The server only pulls it.
+
+1. Wait for the push's checks on GitHub to finish. If anything in `infra` changed, copy that folder to the server too: `git archive COMMIT infra | ssh SERVER 'tar -x -C CHECKOUT'`.
+2. Set `VERSION` in `.env` to the first 7 characters of the new git commit, then `docker compose pull migrate app`.
+3. `docker compose stop app`, so nothing is saved after the backup (skip on the first install).
+4. `docker compose exec backup sh /backup.sh once` (skip on the first install)
+5. `docker compose up -d`
+6. `curl http://BIND_ADDRESS:PORT/health/ready` should answer `{"status":"ok"}`.
 
 Do not deploy from 24 hours before an event until 2 hours after it.
 
