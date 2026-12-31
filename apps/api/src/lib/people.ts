@@ -30,7 +30,7 @@ export const isMinor = (birthDate: string | null) => birthDate !== null && ageOn
 
 /** SQL: when person `a` last came to a D-group meeting, or null when nobody ever wrote that down. */
 export const lastDgroup = (a: string) => `(SELECT max(dm.met_at) FROM dgroup_meeting_people dp
-  JOIN dgroup_meetings dm ON dm.id = dp.meeting_id WHERE dp.attendee_id = ${a}.id)`;
+  JOIN dgroup_meetings dm ON dm.id = dp.meeting_id WHERE dp.attendee_id = ${a}.id AND dm.met_at <= now())`;
 /** SQL: person `a` has not come to a D-group for as many months as their own satellite allows. Never counts too. */
 export const dgroupLate = (a: string) => `COALESCE(${lastDgroup(a)} < now() - make_interval(months =>
   (SELECT db.dgroup_warning_months FROM branches db WHERE db.id = ${a}.branch_id)), true)`;

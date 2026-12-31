@@ -25,6 +25,10 @@ export interface Place {
   name: string;
   kind: BranchKind;
   parentId: string | null;
+  /** They may make events here. */
+  makesEvents: boolean;
+  /** They may give accounts and roles here. */
+  managesAccounts: boolean;
 }
 export interface Role {
   id: string;
@@ -313,6 +317,8 @@ export interface Volunteer {
   lastDgroupAt?: string | null;
   /** They have not been to a D-group for as many months as their satellite allows. */
   dgroupLate?: boolean;
+  /** Set only for people from outside the event's place. */
+  otherSatellite?: string | null;
 }
 export interface VolunteerNeed {
   role: string;

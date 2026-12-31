@@ -15,6 +15,7 @@ import { placesFor } from '../events/registrations.service.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
+import { dgroupLate, lastDgroup } from '../lib/people.js';
 import type { Ctx } from '../lib/route.js';
 
 type Slot = Parsed<'takeSlot'>;
@@ -48,13 +49,6 @@ const mayServe = (role: string, attendee: string) => `(
 export const NEEDS = `volunteer_needs n JOIN events e ON e.id = n.event_id JOIN event_sessions s ON s.event_id = e.id AND (
   n.session_id = s.id OR (n.session_id IS NULL AND NOT EXISTS (
     SELECT 1 FROM volunteer_needs d WHERE d.session_id = s.id AND lower(d.role) = lower(n.role))))`;
-export const lastDgroup = (attendee: string) => `(SELECT max(dm.met_at) FROM dgroup_meeting_people dp
-  JOIN dgroup_meetings dm ON dm.id = dp.meeting_id WHERE dp.attendee_id = ${attendee} AND dm.met_at <= now())`;
-/** Not at a D-group for as many months as their own satellite allows, or never. */
-export const dgroupLate = (
-  attendee: string,
-) => `COALESCE(${lastDgroup(attendee)} < now() - make_interval(months => (
-  SELECT b.dgroup_warning_months FROM attendees x JOIN branches b ON b.id = x.branch_id WHERE x.id = ${attendee})), true)`;
 /** What someone with these roles may do at the event, from the event_duties view. */
 const DUTIES: Record<string, Permission[]> = {
   registration: ['registration.manage', 'checkin.perform'],
@@ -70,7 +64,9 @@ export class VolunteersService {
     return this.db.query<Volunteer>(
       `SELECT v.session_id, v.attendee_id, a.church_id, a.first_name || ' ' || a.last_name AS display_name, v.role,
          EXISTS (SELECT 1 FROM users u WHERE u.attendee_id = a.id AND u.status = 'active') AS has_account,
-         ${lastDgroup('a.id')} AS last_dgroup_at, ${dgroupLate('a.id')} AS dgroup_late
+         ${lastDgroup('a')} AS last_dgroup_at, ${dgroupLate('a')} AS dgroup_late,
+         (SELECT b.name FROM branches b WHERE b.id = a.branch_id AND NOT EXISTS (
+           SELECT 1 FROM branch_tree t WHERE t.ancestor_id = e.branch_id AND t.descendant_id = b.id)) AS other_satellite
        FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id
        JOIN events e ON e.id = s.event_id JOIN attendees a ON a.id = v.attendee_id
        WHERE e.id = $1 AND (NOT e.recurring OR s.ends_at > now() - interval '30 days')
@@ -244,7 +240,7 @@ export class VolunteersService {
     return this.db.query<VolunteerRequest>(
       `SELECT r.id, r.attendee_id, a.first_name || ' ' || a.last_name AS display_name, r.session_id, v.role,
          r.signup, r.to_session_id, r.to_role, r.reason, r.requested_at, r.status, d.full_name AS decided_by,
-         ${lastDgroup('a.id')} AS last_dgroup_at, ${dgroupLate('a.id')} AS dgroup_late
+         ${lastDgroup('a')} AS last_dgroup_at, ${dgroupLate('a')} AS dgroup_late
        FROM volunteer_requests r JOIN attendees a ON a.id = r.attendee_id
        LEFT JOIN session_volunteers v ON v.session_id = r.session_id AND v.attendee_id = r.attendee_id
        LEFT JOIN users d ON d.id = r.decided_by

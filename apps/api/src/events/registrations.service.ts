@@ -102,8 +102,8 @@ export class RegistrationsService {
       if (body.overrideReason && !at.may.has('registration.override')) throw new AppError('FORBIDDEN');
       const event = await this.lockEvent(q, { id: eventId });
       const attendeeId = body.attendeeId ?? (await this.attendees.resolve(q, body.credential ?? '')).id;
-      const [person] = await q<{ branchId: string }>(
-        `SELECT branch_id FROM attendees WHERE id = $1 AND status = 'active'`,
+      const [person] = await q<{ branchId: string; displayName: string }>(
+        `SELECT branch_id, first_name || ' ' || last_name AS display_name FROM attendees WHERE id = $1 AND status = 'active'`,
         [attendeeId],
       );
       if (!person) throw new AppError('ID_NOT_FOUND');
@@ -118,7 +118,7 @@ export class RegistrationsService {
       const id = await this.insert(q, eventId, attendeeId, 'assisted', ctx.actor.id);
       if (body.overrideReason)
         await audit(q, ctx, 'registration.override', 'registration', id, { reason: body.overrideReason });
-      return { id };
+      return { id, displayName: person.displayName };
     });
   }
 

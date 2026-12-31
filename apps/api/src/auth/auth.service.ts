@@ -140,7 +140,7 @@ export class AuthService {
        FROM users u WHERE id = $1`,
       [actor.id, actor.homeBranchId],
     );
-    const places = await this.db.query<Place>(
+    const places = await this.db.query<Omit<Place, 'makesEvents' | 'managesAccounts'>>(
       `SELECT id, name, kind, parent_id FROM branches WHERE id = ANY($1)
        ORDER BY (SELECT count(*) FROM branch_tree t WHERE t.descendant_id = branches.id), lower(name)`,
       [[...actor.access.places()]],
@@ -153,7 +153,11 @@ export class AuthService {
       csrfToken,
       attendeeId,
       permissions: [...actor.permissions],
-      places,
+      places: places.map((p) => ({
+        ...p,
+        makesEvents: actor.access.can('event.manage', p.id),
+        managesAccounts: actor.access.can('user.manage', p.id),
+      })),
       ...row!,
     };
   }
