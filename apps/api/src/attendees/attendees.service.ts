@@ -10,6 +10,8 @@ import type {
   IssuedId,
   Parsed,
 } from '@church/api-contract';
+import { assertBelow } from '../admin/users.service.js';
+import { lockDgroups } from '../dgroups/dgroups.service.js';
 import { audit } from '../lib/audit.js';
 import { newIdBody, parseChurchId } from '../lib/church-id.js';
 import { CONFIG, type Config } from '../lib/config.js';
@@ -370,13 +372,10 @@ export class AttendeesService {
       if (!row) throw new AppError('NOT_FOUND');
       if (parseChurchId(body.churchId) !== row.idBody)
         throw new AppError('VALIDATION_FAILED', { fields: { churchId: 'This is not the Church ID shown.' } });
-      const account = await q(`SELECT 1 FROM users WHERE attendee_id = $1 AND status = 'active' FOR UPDATE`, [
+      const [account] = await q<{ id: string }>('SELECT id FROM users WHERE attendee_id = $1 FOR UPDATE', [
         id,
       ]);
-      if (account.length)
-        throw new AppError('CONFLICT', {
-          title: 'This person has an active staff account. Deactivate it on their page first.',
-        });
+      if (account) await this.assertMayRemove(q, ctx, account.id);
       const erasedFiles = await q<{ filename: string }>('SELECT erase_attendee($1, $2) AS filename', [
         id,
         ctx.actor.id,
@@ -384,6 +383,65 @@ export class AttendeesService {
       await audit(q, ctx, 'attendee.erased', 'attendee', id, { reason: body.reason });
       return erasedFiles;
     });
+    await this.forgetFiles(files);
+  }
+
+  /** Moves everything from a duplicate to this person, then erases the duplicate. Cannot be undone. */
+  async merge(ctx: Ctx, id: string, duplicateId: string) {
+    const files = await this.db.tx(async (q) => {
+      await lockDgroups(q);
+      const people = await q<{ id: string; churchId: string; status: string; userId: string | null }>(
+        `SELECT a.id, a.church_id, a.status, (SELECT u.id FROM users u WHERE u.attendee_id = a.id) AS user_id
+         FROM attendees a WHERE a.id IN ($1, $2) AND a.status <> 'erased' ORDER BY a.id FOR UPDATE`,
+        [id, duplicateId],
+      );
+      const kept = people.find((p) => p.id === id);
+      const duplicate = people.find((p) => p.id === duplicateId);
+      if (!kept || !duplicate) throw new AppError('NOT_FOUND');
+      if (kept === duplicate) throw new AppError('CONFLICT', { title: 'Choose a different person.' });
+      if (kept.status !== 'active')
+        throw new AppError('CONFLICT', { title: 'This person is not active. Make them active first.' });
+      if (duplicate.userId) {
+        if (kept.userId) await this.assertMayRemove(q, ctx, duplicate.userId);
+        else if (!ctx.actor.permissions.has('user.manage')) throw new AppError('FORBIDDEN');
+      }
+      const changed = await q<{ filename: string }>('SELECT merge_attendee($1, $2, $3) AS filename', [
+        id,
+        duplicateId,
+        ctx.actor.id,
+      ]);
+      // They may now lead more, so the same rule applies as for giving someone a role.
+      const account = kept.userId ?? duplicate.userId;
+      if (account) await assertBelow(q, ctx, account);
+      const loop = await q(
+        `WITH RECURSIVE below AS (
+           SELECT id FROM dgroups WHERE leader_attendee_id = $1
+           UNION
+           SELECT g.id FROM below JOIN dgroup_members m ON m.dgroup_id = below.id JOIN dgroups g ON g.leader_attendee_id = m.attendee_id)
+         SELECT 1 FROM below JOIN dgroup_members m ON m.dgroup_id = below.id WHERE m.attendee_id = $1`,
+        [id],
+      );
+      if (loop.length)
+        throw new AppError('CONFLICT', {
+          title: 'One of them is in a D-group below the other. Take them out of that D-group first.',
+        });
+      await audit(q, ctx, 'attendee.merged', 'attendee', id, { after: { duplicate: duplicate.churchId } });
+      return changed;
+    });
+    await this.forgetFiles(files);
+  }
+
+  /** Removing a person removes their sign-in too, so the rules for managing accounts apply. */
+  private async assertMayRemove(q: Query, ctx: Ctx, userId: string) {
+    if (userId === ctx.actor.id)
+      throw new AppError('CONFLICT', {
+        title: 'You are signed in as this person, so you cannot remove them.',
+      });
+    if (!ctx.actor.permissions.has('user.manage')) throw new AppError('FORBIDDEN');
+    await assertBelow(q, ctx, userId);
+  }
+
+  private async forgetFiles(files: { filename: string }[]) {
     // The report job writes missing files again within minutes, from the cleaned copy.
     if (this.config.exportDir)
       for (const { filename } of files) await rm(join(this.config.exportDir, filename), { force: true });

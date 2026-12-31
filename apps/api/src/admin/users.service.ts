@@ -11,6 +11,18 @@ export function assertHolds(ctx: Ctx, permissions: Permission[]) {
   if (!permissions.every((p) => ctx.actor.permissions.has(p))) throw new AppError('FORBIDDEN');
 }
 
+/** Also counts what someone may do as a ministry head. */
+export async function assertBelow(q: Query, ctx: Ctx, userId: string) {
+  const held = await q<{ permission: Permission }>(
+    'SELECT permission FROM user_permissions WHERE user_id = $1',
+    [userId],
+  );
+  assertHolds(
+    ctx,
+    held.map((h) => h.permission),
+  );
+}
+
 @Injectable()
 export class UsersService {
   constructor(
@@ -66,20 +78,8 @@ export class UsersService {
       [id],
     );
     if (!user) throw new AppError('NOT_FOUND');
-    await this.assertBelow(q, ctx, id);
+    await assertBelow(q, ctx, id);
     return user;
-  }
-
-  /** Also counts what someone may do as a ministry head. */
-  private async assertBelow(q: Query, ctx: Ctx, id: string) {
-    const held = await q<{ permission: Permission }>(
-      'SELECT permission FROM user_permissions WHERE user_id = $1',
-      [id],
-    );
-    assertHolds(
-      ctx,
-      held.map((h) => h.permission),
-    );
   }
 
   create(ctx: Ctx, body: Parsed<'createUser'>): Promise<OneTimeLink> {
@@ -92,7 +92,7 @@ export class UsersService {
         body.attendeeId,
       ]);
       await this.setRoles(q, ctx, id, body.roleIds);
-      await this.assertBelow(q, ctx, id);
+      await assertBelow(q, ctx, id);
       await audit(q, ctx, 'user.created', 'user', id, { after: body });
       return { id, token: await this.auth.createLink(q, id) };
     });
@@ -114,7 +114,7 @@ export class UsersService {
         [id, fullName, body.status ?? null, attendeeId],
       );
       if (body.roleIds) await this.setRoles(q, ctx, id, body.roleIds);
-      if (relinked) await this.assertBelow(q, ctx, id);
+      if (relinked) await assertBelow(q, ctx, id);
       if (body.status === 'inactive') {
         await q('DELETE FROM sessions WHERE user_id = $1', [id]);
         await q('DELETE FROM password_links WHERE user_id = $1', [id]);

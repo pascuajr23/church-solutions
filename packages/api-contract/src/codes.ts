@@ -3,7 +3,7 @@ export const PERMISSIONS = {
   'attendee.create': 'Register new attendees',
   'attendee.write': 'Edit attendee profiles and issue new QR codes',
   'attendee.reprint': 'Show and reprint existing ID cards',
-  'attendee.erase': 'Permanently erase personal details',
+  'attendee.erase': 'Delete people and merge duplicates',
   'attendee.search_limited': 'Search attendees by name (no contact details)',
   'event.read': 'View events',
   'event.manage': 'Create and manage own events',

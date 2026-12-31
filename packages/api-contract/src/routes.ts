@@ -237,6 +237,14 @@ export const routes = {
     body: 'eraseAttendee',
     errors: ['NOT_FOUND', 'CONFLICT'],
   },
+  mergeAttendee: {
+    method: 'POST',
+    path: '/attendees/:id/merge',
+    summary: 'Move everything from a duplicate record to this one, then erase the duplicate',
+    access: 'attendee.erase',
+    body: 'mergeAttendee',
+    errors: ['NOT_FOUND', 'CONFLICT'],
+  },
 
   listEvents: { method: 'GET', path: '/events', summary: 'List events', access: 'event.read' },
   createEvent: {

@@ -105,6 +105,7 @@ export const schemas = {
     forceReason: reason.optional(),
   }),
   eraseAttendee: z.object({ churchId: text(40), reason }),
+  mergeAttendee: z.object({ duplicateId: z.uuid() }),
   updateAttendee: person.extend({
     status: z.enum(['active', 'inactive']),
     branchId: z.uuid(),

@@ -46,9 +46,6 @@ test('a staff account belongs to one church record and takes its name from it', 
   assert.equal((await account(id)).fullName, 'Ana Santos');
 
   const erase = { churchId: p.churchId, reason: 'Asked' };
-  const refused = await w.admin.post(`/attendees/${p.id}/erase`, erase);
-  expectError(refused, 'CONFLICT');
-  assert.match(refused.body.title, /their page/);
 
   expectError(await patchUser(w.admin, id, { attendeeId: null }), 'VALIDATION_FAILED');
   const other = await newPerson({ firstName: 'Ben', lastName: 'Cruz' });
@@ -59,16 +56,15 @@ test('a staff account belongs to one church record and takes its name from it', 
   expectError(await patchUser(w.admin, id, { attendeeId: p.id }), 'ID_NOT_FOUND');
 });
 
-test('erasing someone also clears their deactivated staff account', async () => {
+test('deleting someone also ends and clears their account', async () => {
   const s = await w.staff('Volunteer');
   const p = await newPerson({ firstName: 'Zenaida', lastName: 'Quimpo' });
   ok(await patchUser(w.admin, s.id, { attendeeId: p.id }));
   const { email } = await account(s.id);
   const group = await newGroup(p.id, "Zenaida's group");
   const erase = { churchId: p.churchId, reason: 'Asked' };
-  expectError(await w.admin.post(`/attendees/${p.id}/erase`, erase), 'CONFLICT');
-  ok(await patchUser(w.admin, s.id, { status: 'inactive' }));
   ok(await w.admin.post(`/attendees/${p.id}/erase`, erase));
+  expectError(await s.client.get('/auth/me'), 'UNAUTHENTICATED');
   assert.equal((await account(s.id)).fullName, 'Removed person');
   assert.equal(ok(await w.admin.get(`/dgroups/${group}`)).name, 'D-group without a leader');
   const { rows } = await w.owner.query(
@@ -76,6 +72,105 @@ test('erasing someone also clears their deactivated staff account', async () => 
   );
   assert.ok(!rows[0].everything.includes(email));
   assert.doesNotMatch(rows[0].everything, /Zenaida|Quimpo/);
+});
+
+test('nobody deletes themselves, or an account they could not manage', async () => {
+  const mine = await account(ok(await w.admin.get('/auth/me')).id);
+  const erase = (by: Client, p: { attendeeId: string; churchId: string }) =>
+    by.post(`/attendees/${p.attendeeId}/erase`, { churchId: p.churchId, reason: 'Asked' });
+  expectError(await erase(w.admin, mine), 'CONFLICT');
+  const { id: role } = ok(
+    await w.admin.post('/roles', {
+      name: 'Deletes people',
+      permissions: ['attendee.erase', 'attendee.read'],
+    }),
+  );
+  const s = await w.staff('Volunteer');
+  ok(await patchUser(w.admin, s.id, { roleIds: [role] }));
+  expectError(await erase(s.client, mine), 'FORBIDDEN');
+  const merge = (id: string, duplicateId: string) => s.client.post(`/attendees/${id}/merge`, { duplicateId });
+  const plain = await newPerson();
+  expectError(await merge(plain.id, mine.attendeeId), 'FORBIDDEN');
+  expectError(await merge(s.attendeeId, mine.attendeeId), 'FORBIDDEN');
+});
+
+test('merging a duplicate moves everything to the person kept, once', async () => {
+  const merge = (id: string, duplicateId: string) => w.admin.post(`/attendees/${id}/merge`, { duplicateId });
+  const [kept, extra] = [await w.staff('Volunteer'), await w.staff('Volunteer')];
+  const [a, b] = [kept.attendeeId, extra.attendeeId];
+  const both = await w.event(w.admin);
+  const only = await w.event(w.admin);
+  const register = (event: string, attendeeId: string) =>
+    w.owner.query(
+      `INSERT INTO event_registrations (id, event_id, attendee_id, channel) VALUES (gen_random_uuid(), $1, $2, 'assisted') RETURNING id`,
+      [event, attendeeId],
+    );
+  const attend = (event: string, attendeeId: string, registration: string) =>
+    w.owner.query(
+      `INSERT INTO attendance_records (id, event_id, session_id, attendee_id, event_registration_id, method)
+       SELECT gen_random_uuid(), $1, id, $2, $3, 'qr' FROM event_sessions WHERE event_id = $1`,
+      [event, attendeeId, registration],
+    );
+  for (const [event, who] of [
+    [both.id, a],
+    [both.id, b],
+    [only.id, b],
+  ] as const)
+    await attend(event, who, (await register(event, who)).rows[0].id);
+  const group = await newGroup(b, 'Merged group');
+  const { id: team } = ok(await w.admin.post('/ministries', { name: 'Greeters', roles: ['Greet', 'Seat'] }));
+  const member = (attendeeId: string, role: string, isHead: boolean) =>
+    w.admin.send('PUT', `/ministries/${team}/members`, { attendeeId, roles: [role], isHead });
+  ok(await member(a, 'Greet', false));
+  ok(await member(b, 'Seat', true));
+  const card = ok(await w.admin.post(`/attendees/${b}/qr/rotate`));
+
+  // The kept person may not end up below themselves in the D-group tree.
+  ok(await w.admin.post(`/dgroups/${group}/members`, { attendeeId: a }));
+  expectError(await merge(a, b), 'CONFLICT');
+  ok(await w.admin.post(`/dgroups/${group}/members/remove`, { attendeeId: a }));
+  expectError(await merge(a, a), 'CONFLICT');
+  assert.equal((await profile(b)).status, 'active', 'a refused merge changes nothing');
+
+  ok(await merge(a, b));
+  const p = await profile(a);
+  assert.deepEqual(
+    p.history
+      .map((h: { eventId: string; checkedInAt: string | null }) => [h.eventId, !!h.checkedInAt])
+      .sort(),
+    [
+      [both.id, true],
+      [only.id, true],
+    ].sort(),
+  );
+  const { rows } = await w.owner.query(
+    `SELECT (SELECT count(*)::int FROM attendance_records WHERE event_id = $1 AND status = 'valid') AS here,
+       (SELECT count(*)::int FROM event_registrations WHERE event_id = $1 AND status = 'registered') AS registered,
+       (SELECT merged_into_id FROM attendees WHERE id = $2) AS into`,
+    [both.id, b],
+  );
+  assert.deepEqual(rows[0], { here: 1, registered: 1, into: a });
+  assert.deepEqual([...p.ministries[0].roles].sort(), ['Greet', 'Seat']);
+  assert.equal(p.ministries[0].isHead, true);
+  assert.equal(p.leads[0].id, group);
+  ok(await w.anon().post('/public/digital-id', { token: card.token }));
+  ok(await kept.client.get('/auth/me'));
+  expectError(await extra.client.get('/auth/me'), 'UNAUTHENTICATED');
+  expectError(await merge(a, b), 'NOT_FOUND');
+});
+
+test('merging keeps the only sign-in and fills in what was missing', async () => {
+  const s = await w.staff('Volunteer');
+  const real = await newPerson({ firstName: 'Real', lastName: 'Person' });
+  ok(await w.admin.post(`/attendees/${real.id}/merge`, { duplicateId: s.attendeeId }));
+  ok(await s.client.get('/auth/me'));
+  const mine = await account(s.id);
+  assert.deepEqual([mine.attendeeId, mine.fullName], [real.id, 'Real Person']);
+
+  await w.owner.query('UPDATE attendees SET birth_date = NULL, phone = NULL WHERE id = $1', [real.id]);
+  const other = await newPerson({ birthDate: '1991-06-07' });
+  ok(await w.admin.post(`/attendees/${real.id}/merge`, { duplicateId: other.id }));
+  assert.equal((await profile(real.id)).birthDate, '1991-06-07');
 });
 
 test('someone who cannot see every D-group cannot re-link their own account', async () => {

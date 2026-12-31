@@ -1,11 +1,19 @@
-import type { AttendeeDetail, Branch, DgroupSummary, IssuedId, MinistrySummary } from '@church/api-contract';
+import type {
+  AttendeeDetail,
+  AttendeeSummary,
+  Branch,
+  DgroupSummary,
+  IssuedId,
+  MinistrySummary,
+} from '@church/api-contract';
 import { type FormEvent, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { Accounts } from '../admin/UsersPage';
 import { useQuery } from '@tanstack/react-query';
 import { type ApiError, call, useAction, useApi } from '../api';
 import { CardWithActions, Window } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
+import { PersonPicker } from '../components/PersonPicker';
 import { ReprintButton } from '../components/ReprintCard';
 import { MemberDialog } from '../ministries/MemberDialog';
 import { Banner, Dialog, ErrorBanner, Field, Loaded, Status } from '../components/ui';
@@ -26,14 +34,17 @@ function Profile({ person }: { person: AttendeeDetail }) {
   const params = { id: person.id };
   const can = useCan();
   const { churchName } = useSettings();
-  const [mode, setMode] = useState<'view' | 'edit' | 'rotate' | 'erase' | 'dgroup' | 'ministry'>('view');
+  const [mode, setMode] = useState<'view' | 'edit' | 'rotate' | 'erase' | 'merge' | 'dgroup' | 'ministry'>(
+    'view',
+  );
   const [card, setCard] = useState<IssuedId | null>(null);
   const rotate = useAction<'rotateQr', IssuedId>('rotateQr', (issued) => {
     setCard(issued);
     setMode('view');
   });
   const verify = useAction('verifyGuardian');
-  const erase = useAction('eraseAttendee', () => setMode('view'));
+  const navigate = useNavigate();
+  const erase = useAction('eraseAttendee', () => navigate('/attendees'));
   const erased = person.status === 'erased';
   const { guardian } = person;
   // System administrators see the card right away. Everyone else with the permission asks for it.
@@ -70,7 +81,12 @@ function Profile({ person }: { person: AttendeeDetail }) {
               </>
             )}
             {can('attendee.erase') && (
-              <button onClick={() => setMode('erase')}>Erase personal details</button>
+              <>
+                {person.status === 'active' && (
+                  <button onClick={() => setMode('merge')}>Merge a duplicate</button>
+                )}
+                <button onClick={() => setMode('erase')}>Delete person</button>
+              </>
             )}
           </div>
         )}
@@ -266,6 +282,7 @@ function Profile({ person }: { person: AttendeeDetail }) {
           onClose={() => setMode('view')}
         />
       )}
+      {mode === 'merge' && <Merge person={person} onClose={() => setMode('view')} />}
       {mode === 'dgroup' && <ChangeDgroup person={person} onClose={() => setMode('view')} />}
       {mode === 'rotate' && (
         <Dialog
@@ -281,8 +298,8 @@ function Profile({ person }: { person: AttendeeDetail }) {
       )}
       {mode === 'erase' && (
         <Dialog
-          title={`Erase ${person.firstName} ${person.lastName}'s details?`}
-          confirm="Erase permanently"
+          title={`Delete ${person.firstName} ${person.lastName}?`}
+          confirm="Delete permanently"
           danger
           busy={erase.isPending}
           error={erase.error}
@@ -295,8 +312,8 @@ function Profile({ person }: { person: AttendeeDetail }) {
           }
         >
           <p>
-            This cannot be undone. Their name, birth date, contact and guardian details are removed here, in
-            the audit log and in saved reports. Their ID stops working and upcoming registrations are
+            This cannot be undone. Their sign-in, name, birth date, contact and guardian details are removed
+            here, in the audit log and in saved reports. Their ID stops working and upcoming registrations are
             cancelled. They are also taken off their volunteer duties and out of their D-group.
           </p>
           <p>Past attendance stays under "Removed person", so event totals do not change.</p>
@@ -319,6 +336,43 @@ function Profile({ person }: { person: AttendeeDetail }) {
         </Dialog>
       )}
     </>
+  );
+}
+
+function Merge({ person, onClose }: { person: AttendeeDetail; onClose: () => void }) {
+  const [duplicate, setDuplicate] = useState<AttendeeSummary | null>(null);
+  const merge = useAction('mergeAttendee', onClose);
+  const name = `${person.firstName} ${person.lastName}`;
+  return (
+    <Dialog
+      title={`Merge a duplicate into ${name}`}
+      confirm="Merge permanently"
+      danger
+      busy={!duplicate || merge.isPending}
+      error={merge.error}
+      onClose={onClose}
+      onConfirm={() =>
+        duplicate && merge.mutate({ params: { id: person.id }, body: { duplicateId: duplicate.id } })
+      }
+    >
+      {duplicate ? (
+        <p>
+          <strong>
+            {duplicate.firstName} {duplicate.lastName}, {duplicate.churchId}
+          </strong>{' '}
+          <button type="button" className="link" onClick={() => setDuplicate(null)}>
+            Change
+          </button>
+        </p>
+      ) : (
+        <PersonPicker label="The duplicate, which will be removed" onPick={setDuplicate} />
+      )}
+      <p>
+        {name}, {person.churchId}, stays. Registrations, attendance, volunteer duties, ministries and D-groups
+        move here, and both QR codes keep working.
+      </p>
+      <p>If both can sign in, only {name}'s own sign-in and roles stay. This cannot be undone.</p>
+    </Dialog>
   );
 }
 

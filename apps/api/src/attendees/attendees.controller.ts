@@ -49,6 +49,12 @@ export class AttendeesController {
     return {};
   }
 
+  @Route('mergeAttendee')
+  async merge(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'mergeAttendee'>) {
+    await this.attendees.merge(ctx, id, body.duplicateId);
+    return {};
+  }
+
   @Route('verifyGuardian')
   async verify(@Context() ctx: Ctx, @Param('id') id: string) {
     await this.attendees.verifyGuardian(ctx, id);

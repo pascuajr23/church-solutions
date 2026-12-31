@@ -55,7 +55,7 @@ Send the public domain to `BIND_ADDRESS:PORT` over HTTPS. The camera only works 
 
 ## After deploying sessions, volunteers and D-groups
 
-- Accounts made earlier without a church record get one during the upgrade: their existing record when both name and email match, otherwise a new one. If someone now has two records, open the account, Change roles, Change, choose the right record, then erase the extra one.
+- Accounts made earlier without a church record get one during the upgrade: their existing record when both name and email match, otherwise a new one. If someone now has two records, open the record to keep under People and use Merge a duplicate.
 - Ministry heads can make events. Make someone a head on their page under People, or on the ministry's page.
 - The home page shows the text from Settings, Church, About the church.
 - Roles that administrators renamed or made themselves do not get the new D-group permissions. Add them under Settings, Roles.

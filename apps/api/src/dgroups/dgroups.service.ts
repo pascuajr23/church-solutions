@@ -19,6 +19,9 @@ const SELECT = `WITH RECURSIVE me AS (SELECT attendee_id FROM users WHERE id = $
     ($1 OR g.leader_attendee_id = (SELECT attendee_id FROM me)) IS TRUE AS can_edit
   FROM visible JOIN dgroups g USING (id) JOIN branches b ON b.id = g.branch_id LEFT JOIN attendees a ON a.id = g.leader_attendee_id`;
 
+/** One change to the tree at a time: two moves that are fine alone could close a loop together. */
+export const lockDgroups = (q: Query) => q(`SELECT pg_advisory_xact_lock(hashtextextended('dgroups', 0))`);
+
 @Injectable()
 export class DgroupsService {
   constructor(@Inject(Db) private readonly db: Db) {}
@@ -51,10 +54,9 @@ export class DgroupsService {
     };
   }
 
-  /** One change to the tree at a time: two moves that are fine alone could close a loop together. */
   private change<T>(fn: (q: Query) => Promise<T>) {
     return this.db.tx(async (q) => {
-      await q(`SELECT pg_advisory_xact_lock(hashtextextended('dgroups', 0))`);
+      await lockDgroups(q);
       return fn(q);
     });
   }
