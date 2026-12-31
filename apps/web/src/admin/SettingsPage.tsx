@@ -19,6 +19,7 @@ export function SettingsPage() {
               save.mutate({
                 body: {
                   churchName: fieldText(form, 'churchName'),
+                  about: fieldText(form, 'about'),
                   privacyNotice: fieldText(form, 'privacyNotice'),
                   privacyContact: fieldText(form, 'privacyContact'),
                 },
@@ -34,6 +35,13 @@ export function SettingsPage() {
               maxLength={120}
               error={save.error}
             />
+            <div className="field">
+              <label htmlFor="about">About the church</label>
+              <textarea id="about" name="about" rows={5} maxLength={3000} defaultValue={s.about} />
+              <span className="hint">
+                Shown at the top of the home page. For example who you are, where you meet and who is welcome.
+              </span>
+            </div>
             <Field
               label="Privacy contact"
               name="privacyContact"

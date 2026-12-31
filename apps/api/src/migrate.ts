@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { linkAccounts } from './lib/account-record.js';
 import { seed } from './seed.js';
 
 /** Runs as the database owner. The app itself signs in as church_app, which cannot change the schema. */
@@ -37,6 +38,7 @@ export async function migrate(ownerUrl: string, appPassword: string) {
       console.log(`Applied ${name}`);
     }
     await seed(client);
+    await linkAccounts(client);
   } finally {
     await client.end();
   }

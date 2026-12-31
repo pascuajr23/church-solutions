@@ -72,9 +72,7 @@ export const schemas = {
 
   createUser: z.object({ email, attendeeId: z.uuid(), roleIds: z.array(z.uuid()) }),
   updateUser: z.object({
-    /** Only for older accounts without a church record. Linked accounts take their name from it. */
-    fullName: text(120).optional(),
-    attendeeId: z.uuid().nullable().optional(),
+    attendeeId: z.uuid().optional(),
     status: z.enum(['active', 'inactive']).optional(),
     roleIds: z.array(z.uuid()).optional(),
   }),
@@ -94,7 +92,12 @@ export const schemas = {
     isActive: z.boolean(),
   }),
   updateBranch: z.object({ name: text(120), isActive: z.boolean() }),
-  settings: z.object({ churchName: text(120), privacyNotice: text(10_000), privacyContact: text(200) }),
+  settings: z.object({
+    churchName: text(120),
+    privacyNotice: text(10_000),
+    privacyContact: text(200),
+    about: z.string().trim().max(3000).optional(),
+  }),
 
   createAttendee: person.extend({
     consent: z.literal(true, 'Consent is needed to keep this record'),
@@ -105,7 +108,6 @@ export const schemas = {
   updateAttendee: person.extend({
     status: z.enum(['active', 'inactive']),
     branchId: z.uuid(),
-    volunteerRoles: z.array(text(60)).max(20).optional(),
   }),
 
   saveEvent: z
@@ -149,6 +151,16 @@ export const schemas = {
     attendeeId: z.uuid(),
     role: text(80),
     sessionIds: z.array(z.uuid()).min(1).max(200),
+    /** Also on dates they said they cannot serve. */
+    anyway: z.boolean().optional(),
+  }),
+  /** A JPEG, PNG or WebP picture in base64, or null to take it away. */
+  banner: z.object({
+    image: z
+      .string()
+      .regex(/^[A-Za-z0-9+/]+=*$/)
+      .max(1_400_000, 'This picture is too large')
+      .nullable(),
   }),
   /** For every session of the event. */
   volunteerNeeds: z.object({
@@ -172,12 +184,52 @@ export const schemas = {
   saveDgroup: z.object({
     name: text(120),
     meeting: optionalText(200),
-    leaderId: z.uuid(),
+    /** Left out: whoever creates it leads it, and changes keep the leader. */
+    leaderId: z.uuid().optional(),
     branchId: z.uuid().optional(),
   }),
   /** `move` takes the person out of the D-group they are in now. */
   addDgroupMember: z.object({ attendeeId: z.uuid(), move: z.boolean().optional() }),
   removeDgroupMember: z.object({ attendeeId: z.uuid() }),
+  /** The signed-in person, or members of a D-group they lead. */
+  registerMine: z.object({
+    eventId: z.uuid(),
+    attendeeIds: z.array(z.uuid()).min(1, 'Choose at least one person').max(200),
+  }),
+  cancelMine: z.object({ eventId: z.uuid(), attendeeId: z.uuid() }),
+
+  /** Null leaves the D-group they are in. */
+  joinDgroup: z.object({ dgroupId: z.uuid().nullable() }),
+
+  saveMinistry: z.object({
+    name: text(80),
+    roles: z
+      .array(text(80))
+      .min(1, 'Add at least one role')
+      .max(50)
+      .refine(
+        (r) => new Set(r.map((x) => x.toLowerCase())).size === r.length,
+        'Each role can be listed once',
+      ),
+  }),
+  ministryMember: z.object({
+    attendeeId: z.uuid(),
+    roles: z.array(text(80)).max(50),
+    /** Only for people who manage every ministry. */
+    isHead: z.boolean().optional(),
+  }),
+  removeMinistryMember: z.object({ attendeeId: z.uuid() }),
+  availability: z.object({
+    /** The days they can serve. 0 is Sunday. */
+    weekdays: z.array(z.number().int().min(0).max(6)).max(7),
+    away: z
+      .array(
+        z
+          .object({ from: z.iso.date('Enter a date'), to: z.iso.date('Enter a date') })
+          .refine((d) => d.to >= d.from, { path: ['to'], error: 'Must be on or after the first day' }),
+      )
+      .max(50),
+  }),
 
   register: z.object({
     attendeeId: z.uuid().optional(),

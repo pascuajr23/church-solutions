@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import type { ChurchEvent, EventStatus, Parsed } from '@church/api-contract';
+import type { CalendarEntry, ChurchEvent, EventStatus, Parsed } from '@church/api-contract';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -27,7 +27,7 @@ const SELECT = `SELECT e.id, event_code, e.name, description, location_text, loc
     (SELECT count(DISTINCT attendee_id)::int FROM attendance_records t WHERE t.event_id = e.id AND t.status = 'valid') AS checked_in_count,
     (SELECT count(DISTINCT v.attendee_id)::int FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id
      WHERE s.event_id = e.id AND (NOT e.recurring OR s.ends_at > now())) AS volunteer_count,
-    recurring,
+    recurring, (SELECT extract(epoch FROM updated_at)::text FROM event_banners WHERE event_id = e.id) AS banner_version,
     COALESCE((SELECT json_agg(json_build_object('id', s.id, 'name', s.name, 'startsAt', ${iso('s.starts_at')}, 'endsAt', ${iso('s.ends_at')},
         'checkedInCount', (SELECT count(*) FROM attendance_records t WHERE t.session_id = s.id AND t.status = 'valid')) ORDER BY s.starts_at, s.id)
       FROM event_sessions s WHERE s.event_id = e.id AND (NOT e.recurring OR s.ends_at > now() - interval '30 days')), '[]') AS sessions,
@@ -36,6 +36,13 @@ const SELECT = `SELECT e.id, event_code, e.name, description, location_text, loc
       FROM weekly_times w WHERE w.event_id = e.id), '[]') AS weekly_times,
     ($1 OR EXISTS (SELECT 1 FROM event_staff s WHERE s.event_id = e.id AND s.user_id = $2)) AS assigned
   FROM events e JOIN branches b ON b.id = e.branch_id`;
+
+function imageType(b: Buffer) {
+  if (b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg';
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]))) return 'image/png';
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
 
 @Injectable()
 export class EventsService implements OnModuleInit, OnModuleDestroy {
@@ -98,6 +105,60 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
          AND ${past ? 'NOT' : ''} (CASE WHEN recurring THEN status = 'published' ELSE ends_at > now() END) ORDER BY starts_at ${past ? 'DESC' : 'ASC'} LIMIT 200`,
       this.scope(ctx),
     );
+  }
+
+  calendar(ctx: Ctx, from = '', to = '') {
+    const [start, end] = [Date.parse(from), Date.parse(to)];
+    if (!(start < end) || end - start > 100 * 86_400_000) throw new AppError('VALIDATION_FAILED');
+    return this.db.query<CalendarEntry>(
+      `SELECT e.id AS event_id, e.name AS event_name, s.id AS session_id, s.name AS session_name, e.location_text, s.starts_at, s.ends_at,
+         e.status, e.recurring, EXISTS (SELECT 1 FROM session_volunteers v JOIN users u USING (attendee_id)
+                                        WHERE v.session_id = s.id AND u.id = $4) AS serving
+       FROM event_sessions s JOIN events e ON e.id = s.event_id
+       WHERE s.starts_at < $2 AND s.ends_at > $1 AND (e.status IN ('published', 'closed', 'archived') OR (e.status = 'draft' AND (
+         $3 OR EXISTS (SELECT 1 FROM event_staff f WHERE f.event_id = e.id AND f.user_id = $4))))
+       ORDER BY s.starts_at, lower(e.name), s.id`,
+      [
+        new Date(start),
+        new Date(end),
+        ctx.actor.permissions.has('event.read') && ctx.actor.permissions.has('event.all'),
+        ctx.actor.id,
+      ],
+    );
+  }
+
+  async banner(code: string) {
+    const [row] = await this.db.query<{ image: Buffer; type: string }>(
+      'SELECT image, type FROM event_banners JOIN events e ON e.id = event_id WHERE event_code = $1',
+      [code.toLowerCase()],
+    );
+    if (!row) throw new AppError('NOT_FOUND');
+    return row;
+  }
+
+  setBanner(ctx: Ctx, id: string, base64: string | null) {
+    const image = base64 && Buffer.from(base64, 'base64');
+    // Told from the first bytes of the file, never from what the browser claims.
+    const type = image && imageType(image);
+    if (image && !type)
+      throw new AppError('VALIDATION_FAILED', { title: 'Choose a JPEG, PNG or WebP picture.' });
+    return this.db.tx(async (q) => {
+      const [event] = await q<{ status: EventStatus }>(
+        'SELECT status FROM events WHERE id = $1 AND NOT recurring FOR UPDATE',
+        [id],
+      );
+      if (!event) throw new AppError('NOT_FOUND');
+      if (event.status === 'cancelled' || event.status === 'archived')
+        throw new AppError('INVALID_TRANSITION');
+      if (image)
+        await q(
+          `INSERT INTO event_banners (event_id, image, type) VALUES ($1, $2, $3)
+           ON CONFLICT (event_id) DO UPDATE SET image = $2, type = $3, updated_at = now()`,
+          [id, image, type],
+        );
+      else await q('DELETE FROM event_banners WHERE event_id = $1', [id]);
+      await audit(q, ctx, image ? 'event.banner_changed' : 'event.banner_removed', 'event', id);
+    });
   }
 
   async get(ctx: Ctx, id: string): Promise<ChurchEvent> {

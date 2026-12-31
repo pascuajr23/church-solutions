@@ -10,6 +10,8 @@ import { CheckInPage } from './events/CheckInPage';
 import { EventFormPage } from './events/EventFormPage';
 import { EventPage } from './events/EventPage';
 import { EventsPage } from './events/EventsPage';
+import { MinistriesPage } from './ministries/MinistriesPage';
+import { MinistryPage } from './ministries/MinistryPage';
 import { AttendeePage } from './pages/AttendeePage';
 import { AttendeesPage } from './pages/AttendeesPage';
 import { Layout } from './pages/Layout';
@@ -54,6 +56,8 @@ export default function StaffApp() {
         <Route path="/attendees/:id" element={<AttendeePage />} />
         <Route path="/dgroups" element={<DgroupsPage />} />
         <Route path="/dgroups/:id" element={<DgroupPage />} />
+        <Route path="/ministries" element={<MinistriesPage />} />
+        <Route path="/ministries/:id" element={<MinistryPage />} />
         <Route path="/locations" element={<LocationsPage />} />
         <Route path="/admin/users" element={<UsersPage />} />
         <Route path="/admin/roles" element={<RolesPage />} />

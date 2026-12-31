@@ -9,6 +9,7 @@ export function normalizePhone(phone: string | null | undefined): string | null 
 
 export const mask = (name: string) =>
   name
+    .trim()
     .split(/\s+/)
     .map((part) => part[0] + '***')
     .join(' ');
@@ -19,4 +20,5 @@ export function ageOn(birthDate: string, now = new Date()): number {
     Number(today.slice(0, 4)) - Number(birthDate.slice(0, 4)) - (today.slice(5) < birthDate.slice(5) ? 1 : 0)
   );
 }
-export const isMinor = (birthDate: string) => ageOn(birthDate) < 18;
+/** Without a birth date the record was made for a staff account, so an adult. */
+export const isMinor = (birthDate: string | null) => birthDate !== null && ageOn(birthDate) < 18;

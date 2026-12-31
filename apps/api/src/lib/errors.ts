@@ -24,6 +24,8 @@ const CONSTRAINTS: Record<string, ErrorCode> = {
   one_volunteer_request: 'REQUEST_PENDING',
   one_location_name: 'LOCATION_EXISTS',
   one_dgroup: 'ALREADY_IN_DGROUP',
+  one_ministry_name: 'MINISTRY_EXISTS',
+  one_ministry_role: 'ROLE_TAKEN',
 };
 
 function toAppError(e: unknown): AppError {

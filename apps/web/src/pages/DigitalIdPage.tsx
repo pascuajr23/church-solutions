@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
-import { Link, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
 import { useAction } from '../api';
 import { type Card, CardWithActions } from '../components/IdCard';
-import { Headline } from '../components/ui';
+import { Skeleton } from '../components/ui';
 import { useSettings } from '../session';
 import { t } from '../strings';
 import { PublicLayout } from './PublicLayout';
@@ -27,18 +27,7 @@ export function DigitalIdPage() {
           <p>{t.idMissingHint}</p>
         </>
       )}
-      {!data && !error && <p role="status">{t.loading}</p>}
-    </PublicLayout>
-  );
-}
-
-export function HomePage() {
-  return (
-    <PublicLayout>
-      <Headline>{t.home}</Headline>
-      <Link className="button" to="/events">
-        {t.homeStaff}
-      </Link>
+      {!data && !error && <Skeleton />}
     </PublicLayout>
   );
 }

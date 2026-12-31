@@ -16,6 +16,11 @@ export class PublicController {
     return this.settings.settings();
   }
 
+  @Route('publicEvents')
+  events() {
+    return this.pub.events();
+  }
+
   @Route('publicEvent')
   event(@Param('code') code: string) {
     return this.pub.event(code);

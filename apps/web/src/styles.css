@@ -25,9 +25,6 @@
   background: var(--stone);
   accent-color: var(--ink);
 }
-:root.large {
-  font-size: 20px;
-}
 *,
 ::before,
 ::after {
@@ -762,7 +759,7 @@ section > :is(dl, table, form) {
   font-weight: 600;
   letter-spacing: -0.02em;
 }
-.public-bar button {
+.public-bar .button {
   font-size: 1rem;
   letter-spacing: 0;
   white-space: nowrap;
@@ -1047,35 +1044,35 @@ section > :is(dl, table, form) {
   }
 }
 @media (max-width: 767px) {
-  table:not(.print-list) {
+  table:not(.print-list, .time-grid) {
     padding: 0.25rem 1.25rem;
   }
-  table:not(.print-list),
-  table:not(.print-list) :is(tbody, tr, td) {
+  table:not(.print-list, .time-grid),
+  table:not(.print-list, .time-grid) :is(tbody, tr, td) {
     display: block;
   }
-  table:not(.print-list) thead {
+  table:not(.print-list, .time-grid) thead {
     display: none;
   }
-  table:not(.print-list) tr {
+  table:not(.print-list, .time-grid) tr {
     padding: 0.9rem 0;
     border-bottom: 1px solid var(--line);
   }
-  table:not(.print-list) tr:last-child {
+  table:not(.print-list, .time-grid) tr:last-child {
     border-bottom: 0;
   }
-  table:not(.print-list) td {
+  table:not(.print-list, .time-grid) td {
     padding: 0.1rem 0;
     border: 0;
   }
-  table:not(.print-list) td[data-label]::before {
+  table:not(.print-list, .time-grid) td[data-label]::before {
     content: attr(data-label) ': ';
     color: var(--muted);
   }
-  table:not(.print-list) td:first-child {
+  table:not(.print-list, .time-grid) td:first-child {
     font-weight: 700;
   }
-  table:not(.print-list) td:first-child::before {
+  table:not(.print-list, .time-grid) td:first-child::before {
     content: none;
   }
   dl:not(.stats) > div {
@@ -1093,6 +1090,10 @@ section > :is(dl, table, form) {
   }
 }
 @media print {
+  main:has(.person-card) > :not(.profile),
+  .profile > dl {
+    display: none;
+  }
   :root,
   .public {
     background: #fff;
@@ -1166,6 +1167,7 @@ section > :is(dl, table, form) {
   padding-left: 1.1rem;
 }
 .slots {
+  width: 100%;
   display: grid;
   gap: 0.5rem;
   margin-top: 1rem;
@@ -1187,4 +1189,333 @@ section > :is(dl, table, form) {
   gap: 0.5rem 1rem;
   padding: 0.5rem 0;
   border-top: 1px solid var(--line);
+}
+
+.tick .hint {
+  display: block;
+}
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.stepper strong {
+  min-width: 9.5rem;
+  text-align: center;
+}
+.days {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+}
+.banner-photo {
+  display: block;
+  width: 100%;
+  max-height: 24rem;
+  object-fit: cover;
+  border-radius: 28px;
+}
+
+.profile {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem 3rem;
+}
+.person-card {
+  width: min(22rem, 100%);
+}
+.person-card .id-card {
+  margin: 0 0 1rem;
+}
+.profile dl {
+  flex: 1 1 20rem;
+  align-content: start;
+}
+
+/* Calendars */
+.scroll-x {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 24px;
+  box-shadow: var(--lift);
+}
+.time-grid {
+  table-layout: fixed;
+  min-width: 44rem;
+  padding: 0.5rem 1rem 1rem;
+  box-shadow: none;
+}
+.time-grid :is(th, td) {
+  padding: 0.45rem 0.6rem;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  vertical-align: top;
+  font-size: 0.88rem;
+}
+.time-grid :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  background: #fff;
+  border-left: 0;
+  white-space: nowrap;
+}
+.time-grid .free {
+  color: var(--emerald);
+  background: #fff;
+}
+.time-grid .booked {
+  background: var(--rose);
+}
+.month {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 1px;
+  list-style: none;
+  background: var(--line);
+  border-radius: 20px;
+  overflow: hidden;
+}
+.month li {
+  min-height: 7rem;
+  display: grid;
+  align-content: start;
+  gap: 0.3rem;
+  padding: 0.5rem;
+  background: #fff;
+}
+.month h3 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.month h3 span {
+  color: var(--muted);
+  font-weight: 400;
+}
+.month .other {
+  background: var(--stone);
+}
+.month .today h3 {
+  color: var(--ruby);
+}
+.month li > :is(a, span) {
+  padding: 0.25rem 0.5rem;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  background: var(--sand);
+  border-radius: 10px;
+  font-size: 0.85rem;
+  line-height: 1.3;
+  text-decoration: none;
+}
+.month li > a:hover {
+  text-decoration: underline;
+}
+.month li > .weekly {
+  background: var(--sky);
+}
+.month li > .serving {
+  background: var(--sage);
+}
+.month .you {
+  font-weight: 700;
+}
+@media (max-width: 767px) {
+  .month {
+    grid-template-columns: 1fr;
+  }
+  .month li {
+    min-height: 0;
+  }
+  .month :is(.empty, .other) {
+    display: none;
+  }
+  .month li > :is(a, span) {
+    padding: 0.6rem 0.75rem;
+    font-size: 1rem;
+  }
+}
+
+/* Waits a moment, so a quick answer never flashes. */
+.skeleton {
+  width: 100%;
+  display: grid;
+  gap: 0.9rem;
+  animation: appear 0.2s 0.15s both;
+}
+.skeleton span {
+  height: 4.5rem;
+  border-radius: 24px;
+  background: linear-gradient(100deg, var(--stone-deep) 35%, #fff 50%, var(--stone-deep) 65%) 100% / 300% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+.skeleton span:first-child {
+  width: min(22rem, 70%);
+  height: 2.2rem;
+  border-radius: 14px;
+}
+:is(dialog, .panel) .skeleton span {
+  height: 2.2rem;
+  border-radius: 12px;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes shimmer {
+  to {
+    background-position: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton span {
+    animation: none;
+  }
+}
+
+/* Home page */
+.public-bar a:first-child {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.hero {
+  display: grid;
+  gap: 2rem;
+  align-items: center;
+}
+.hero-text {
+  display: grid;
+  gap: 1.25rem;
+  justify-items: start;
+}
+.hero-text > p {
+  max-width: 34rem;
+  white-space: pre-line;
+}
+.logo {
+  border-radius: 50%;
+}
+.hero .logo {
+  justify-self: center;
+  width: min(24rem, 60vw);
+  height: auto;
+  box-shadow: var(--lift);
+}
+.public section > h2 {
+  font-size: clamp(1.6rem, 4vw, 2.2rem);
+  letter-spacing: -0.03em;
+}
+:is(.event-card, .weekly-list) h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1.3rem;
+}
+.public section > p {
+  max-width: 42rem;
+}
+.public .who {
+  justify-items: start;
+  padding: clamp(1.75rem, 5vw, 3.5rem);
+  color: #fff;
+  background: #006f80;
+  border-radius: 32px;
+}
+.who > p {
+  font-size: clamp(1.15rem, 2.4vw, 1.45rem);
+  line-height: 1.45;
+}
+.communities {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0 2rem;
+}
+.communities > div {
+  display: block;
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+}
+.communities dt {
+  color: var(--ink);
+  font-weight: 700;
+}
+.event-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.event-card {
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  color: inherit;
+  text-decoration: none;
+  background: #fff;
+  border-radius: 28px;
+  box-shadow: var(--lift);
+  overflow: hidden;
+  transition: transform 0.2s;
+}
+.event-card:hover {
+  transform: translateY(-3px);
+}
+.event-card :is(img, .window) {
+  display: block;
+  width: 100%;
+  height: 10rem;
+  object-fit: cover;
+}
+.event-card > div {
+  display: grid;
+  gap: 0.4rem;
+  align-content: start;
+  justify-items: start;
+  padding: 1.1rem 1.35rem 1.4rem;
+}
+.event-card .go {
+  align-self: end;
+  margin-top: 0.5rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.weekly-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.weekly-list li {
+  padding: 1.1rem 1.35rem;
+  background: var(--sky);
+  border-radius: 24px;
+}
+@media (min-width: 900px) {
+  .hero {
+    grid-template-columns: 1.5fr 1fr;
+    gap: 4rem;
+    padding-block: 1.5rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .event-card {
+    transition: none;
+  }
 }

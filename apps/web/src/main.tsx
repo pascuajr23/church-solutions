@@ -7,7 +7,9 @@ import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router';
 import { queryClient } from './api';
-import { DigitalIdPage, HomePage } from './pages/DigitalIdPage';
+import { Skeleton } from './components/ui';
+import { HomePage } from './pages/HomePage';
+import { DigitalIdPage } from './pages/DigitalIdPage';
 import { RegisterPage } from './pages/RegisterPage';
 
 // Attendees on slow phones download only the public pages.
@@ -19,8 +21,8 @@ createRoot(document.getElementById('root')!).render(
       <BrowserRouter>
         <Suspense
           fallback={
-            <main className="narrow" role="status">
-              Loading…
+            <main className="narrow">
+              <Skeleton />
             </main>
           }
         >

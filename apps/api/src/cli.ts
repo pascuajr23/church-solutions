@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { recordFor } from './lib/account-record.js';
 import { audit } from './lib/audit.js';
 import { hashToken, newToken } from './lib/crypto.js';
 import { Db, uuidv7 } from './lib/db.js';
@@ -16,10 +17,14 @@ if (command !== 'create-admin' || !address.success || !name.length) {
 const db = new Db(process.env.DATABASE_URL ?? '');
 const token = newToken();
 await db.tx(async (q) => {
+  const [known] = await q<{ attendeeId: string }>('SELECT attendee_id FROM users WHERE email = $1', [
+    address.data,
+  ]);
+  const attendeeId = known?.attendeeId ?? (await recordFor(q, address.data, name.join(' ')));
   const [user] = await q<{ id: string }>(
-    `INSERT INTO users (id, email, full_name) VALUES ($1, $2, $3)
+    `INSERT INTO users (id, email, full_name, attendee_id) VALUES ($1, $2, $3, $4)
      ON CONFLICT (email) DO UPDATE SET status = 'active', mfa_enabled = false, mfa_secret = NULL, failed_login_count = 0, locked_until = NULL RETURNING id`,
-    [uuidv7(), address.data, name.join(' ')],
+    [uuidv7(), address.data, name.join(' '), attendeeId],
   );
   await q('INSERT INTO user_roles SELECT $1, id FROM roles WHERE name = $2 ON CONFLICT DO NOTHING', [
     user!.id,

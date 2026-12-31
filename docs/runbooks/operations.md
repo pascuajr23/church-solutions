@@ -16,7 +16,7 @@ Do not deploy from 24 hours before an event until 2 hours after it.
 
 Set `VERSION` to the previous commit and run `docker compose up -d --no-deps app`. Most migrations only add, so the previous version keeps working.
 
-`003_sessions_volunteers_dgroups.sql` is the exception: versions from before it cannot check people in afterwards. To go back past it, set `VERSION` to the previous commit and restore the backup taken during the deploy (see below), which loses everything recorded since. Do not deploy it in the days before an event.
+`003_sessions_volunteers_dgroups.sql` and `004_ministries_availability.sql` are the exceptions: versions from before them do not work with the changed database. To go back past one of them, set `VERSION` to the previous commit and restore the backup taken during the deploy (see below), which loses everything recorded since. Do not deploy either in the days before an event.
 
 ## First administrator, or a locked-out one
 
@@ -52,7 +52,9 @@ Send the public domain to `BIND_ADDRESS:PORT` over HTTPS. The camera only works 
 
 ## After deploying sessions, volunteers and D-groups
 
-- Staff accounts made earlier have no church record yet. Link each one at the bottom of the People page, Edit. A D-group leader sees no D-groups until their account is linked.
+- Accounts made earlier without a church record get one during the upgrade: their existing record when both name and email match, otherwise a new one. If someone now has two records, open the account, Change roles, Change, choose the right record, then erase the extra one.
+- Ministry heads can make events. Make someone a head on their page under People, or on the ministry's page.
+- The home page shows the text from Settings, Church, About the church.
 - Roles that administrators renamed or made themselves do not get the new D-group permissions. Add them under Settings, Roles.
 
 ## Before an event

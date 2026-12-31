@@ -101,7 +101,7 @@ export class AuthService {
          WHERE token_hash = $1 AND last_seen_at > now() - interval '30 minutes' AND created_at > now() - interval '12 hours'
          RETURNING user_id, csrf_token)
        SELECT u.id, u.email, u.full_name, s.csrf_token, $1 AS session_hash,
-         ARRAY(SELECT DISTINCT rp.permission FROM user_roles ur JOIN role_permissions rp USING (role_id) WHERE ur.user_id = u.id) AS permissions
+         ARRAY(SELECT permission FROM user_permissions p WHERE p.user_id = u.id) AS permissions
        FROM s JOIN users u ON u.id = s.user_id WHERE u.status = 'active'`,
       [sessionHash],
     );

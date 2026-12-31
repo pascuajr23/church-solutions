@@ -4,6 +4,15 @@ import { useAction, useApi } from '../api';
 import { Dialog, Field, Loaded } from '../components/ui';
 import { fieldText } from '../lib';
 
+/** Every permission belongs to one area, by the first part of its code. */
+const AREAS: [string, string[]][] = [
+  ['People', ['attendee', 'dgroup', 'ministry']],
+  ['Events', ['event', 'volunteer', 'registration', 'location']],
+  ['At the entrance', ['checkin', 'attendance']],
+  ['Reports', ['report', 'audit']],
+  ['Settings', ['user', 'role', 'branch', 'settings']],
+];
+
 export function RolesPage() {
   const [editing, setEditing] = useState<Role | 'new' | null>(null);
   return (
@@ -14,6 +23,10 @@ export function RolesPage() {
           New role
         </button>
       </div>
+      <p>
+        Make as many roles as you need, and give them to someone on their page under People. One person can
+        have several.
+      </p>
       <Loaded of={useApi<Role[]>('listRoles')}>
         {(roles) => (
           <ul className="event-list">
@@ -60,20 +73,25 @@ function EditRole({ role, onClose }: { role?: Role; onClose: () => void }) {
       onConfirm={save}
     >
       <Field label="Role name" name="name" defaultValue={role?.name} required maxLength={60} error={error} />
-      <fieldset>
-        <legend>People with this role can</legend>
-        {(Object.entries(PERMISSIONS) as [Permission, string][]).map(([code, label]) => (
-          <label key={code} className="tick">
-            <input
-              type="checkbox"
-              name="permission"
-              value={code}
-              defaultChecked={role?.permissions.includes(code)}
-            />
-            <span>{label}</span>
-          </label>
-        ))}
-      </fieldset>
+      <p>People with this role can:</p>
+      {AREAS.map(([area, starts]) => (
+        <fieldset key={area}>
+          <legend>{area}</legend>
+          {(Object.entries(PERMISSIONS) as [Permission, string][])
+            .filter(([code]) => starts.includes(code.split('.')[0]!))
+            .map(([code, label]) => (
+              <label key={code} className="tick">
+                <input
+                  type="checkbox"
+                  name="permission"
+                  value={code}
+                  defaultChecked={role?.permissions.includes(code)}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+        </fieldset>
+      ))}
     </Dialog>
   );
 }

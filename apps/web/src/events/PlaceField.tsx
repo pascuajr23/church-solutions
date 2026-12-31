@@ -2,14 +2,13 @@ import type { Booking, ChurchEvent, Location } from '@church/api-contract';
 import { useState } from 'react';
 import { type ApiError, useApi } from '../api';
 import { Banner, ErrorBanner, Field } from '../components/ui';
-import { dayAndTime, fromInput, longDate, time, toInput } from '../lib';
+import { dateOf, dayAndTime, fromInput, longDate, time } from '../lib';
 
 export interface Slot {
   startsAt: string;
   endsAt: string;
 }
 const DAY = 86_400_000;
-const dateOf = (iso: string) => toInput(iso).slice(0, 10);
 const overlaps = (a: Slot, b: Slot) =>
   Date.parse(a.startsAt) < Date.parse(b.endsAt) && Date.parse(b.startsAt) < Date.parse(a.endsAt);
 

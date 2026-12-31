@@ -1,9 +1,9 @@
 {
-  "name": "Church check-in",
-  "short_name": "Check-in",
+  "name": "CCF",
+  "short_name": "CCF",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f5f2ec",
   "theme_color": "#f5f2ec",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "icons": [{ "src": "/logo.png", "sizes": "512x512", "type": "image/png" }]
 }

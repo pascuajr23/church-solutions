@@ -1,6 +1,7 @@
 import { type FormEvent, type InputHTMLAttributes, type ReactNode, useEffect, useId, useRef } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ApiError } from '../api';
+import { t } from '../strings';
 
 interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   label: string;
@@ -52,12 +53,17 @@ export function Loaded<T>({
 }) {
   if (of.data !== undefined) return children(of.data);
   if (of.error) return <ErrorBanner error={of.error} />;
-  return (
-    <p className="hint" role="status">
-      Loading…
-    </p>
-  );
+  return <Skeleton />;
 }
+
+/** Grey shapes in place of a page that is still coming. Screen readers hear one word. */
+export const Skeleton = ({ lines = 4 }: { lines?: number }) => (
+  <div className="skeleton" role="status" aria-label={t.loading}>
+    {Array.from({ length: lines }, (_, i) => (
+      <span key={i} />
+    ))}
+  </div>
+);
 
 interface DialogProps {
   title: string;

@@ -1,11 +1,13 @@
 import type {
   AttendeeSummary,
+  Body,
   ChurchEvent,
   EventSession,
   IssuedId,
   Volunteer,
   VolunteerNeed,
   VolunteerRequest,
+  MinistrySummary,
 } from '@church/api-contract';
 import { type FormEvent, useState } from 'react';
 import { type ApiError, useAction, useApi } from '../api';
@@ -13,11 +15,9 @@ import { CardWithActions } from '../components/IdCard';
 import { PersonPicker } from '../components/PersonPicker';
 import { ReprintButton } from '../components/ReprintCard';
 import { Banner, ErrorBanner, Field, Loaded, Status } from '../components/ui';
-import { byMonth, dateTime, fieldText, sessionLabel } from '../lib';
+import { byMonth, dateTime, fieldText, sameText, sessionLabel } from '../lib';
 import { useSettings } from '../session';
 import { useRows } from './EventFormPage';
-
-const sameRole = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export function VolunteersTab({ event }: { event: ChurchEvent }) {
   const { churchName } = useSettings();
@@ -40,6 +40,8 @@ export function VolunteersTab({ event }: { event: ChurchEvent }) {
 function Volunteers({ event, onCard }: { event: ChurchEvent; onCard: (card: IssuedId) => void }) {
   const params = { id: event.id };
   const needs = useApi<VolunteerNeed[]>('getVolunteerNeeds', params);
+  const ministries = useApi<MinistrySummary[]>('listMinistries').data ?? [];
+  const known = ministries.flatMap((m) => m.roles);
   const remove = useAction('removeVolunteer');
   const editable = event.status !== 'cancelled' && event.status !== 'archived';
   const over = (s: EventSession) => event.recurring && Date.parse(s.endsAt) <= Date.now();
@@ -61,7 +63,7 @@ function Volunteers({ event, onCard }: { event: ChurchEvent; onCard: (card: Issu
                         {needs.data
                           .map(
                             (n) =>
-                              `${n.role}: ${serving.filter((v) => sameRole(v.role, n.role)).length} of ${n.needed}`,
+                              `${n.role}: ${serving.filter((v) => sameText(v.role, n.role)).length} of ${n.needed}`,
                           )
                           .join(', ')}
                       </p>
@@ -117,17 +119,18 @@ function Volunteers({ event, onCard }: { event: ChurchEvent; onCard: (card: Issu
         );
         return (
           <>
+            <datalist id="volunteer-roles">
+              {[...new Set([...known, ...[...(needs.data ?? []), ...volunteers].map((v) => v.role)])]
+                .sort()
+                .map((r) => (
+                  <option key={r} value={r} />
+                ))}
+            </datalist>
             <Requests event={event} />
             <Loaded of={needs}>
               {(list) => <Needs eventId={event.id} needs={list} editable={editable} />}
             </Loaded>
-            {editable && coming.length > 0 && (
-              <Assign
-                eventId={event.id}
-                sessions={coming}
-                roles={[...new Set([...(needs.data ?? []), ...volunteers].map((v) => v.role))].sort()}
-              />
-            )}
+            {editable && coming.length > 0 && <Assign eventId={event.id} sessions={coming} />}
             <ErrorBanner error={remove.error} />
             {event.recurring
               ? byMonth(coming).map(([month, sessions], i) => (
@@ -150,28 +153,21 @@ function Volunteers({ event, onCard }: { event: ChurchEvent; onCard: (card: Issu
   );
 }
 
-function Assign({
-  eventId,
-  sessions,
-  roles,
-}: {
-  eventId: string;
-  sessions: EventSession[];
-  roles: string[];
-}) {
+function Assign({ eventId, sessions }: { eventId: string; sessions: EventSession[] }) {
   const [person, setPerson] = useState<AttendeeSummary | null>(null);
   const [noSession, setNoSession] = useState(false);
   const assign = useAction('assignVolunteer', () => setPerson(null));
+  const [last, setLast] = useState<Body<'assignVolunteer'> | null>(null);
+  const send = (body: Body<'assignVolunteer'>) => {
+    setLast(body);
+    assign.mutate({ params: { id: eventId }, body });
+  };
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const sessionIds = sessions.length > 1 ? form.getAll('session').map(String) : [sessions[0]!.id];
     setNoSession(!sessionIds.length);
-    if (sessionIds.length)
-      assign.mutate({
-        params: { id: eventId },
-        body: { attendeeId: person!.id, role: fieldText(form, 'role'), sessionIds },
-      });
+    if (sessionIds.length) send({ attendeeId: person!.id, role: fieldText(form, 'role'), sessionIds });
   };
   if (!person)
     return (
@@ -208,11 +204,6 @@ function Assign({
         hint="For example usher, worship team or kids' teacher."
         error={assign.error}
       />
-      <datalist id="volunteer-roles">
-        {roles.map((r) => (
-          <option key={r} value={r} />
-        ))}
-      </datalist>
       {sessions.length > 1 && (
         <fieldset>
           <legend>Serving at</legend>
@@ -230,7 +221,16 @@ function Assign({
         </fieldset>
       )}
       {noSession && <Banner tone="bad">Choose at least one session.</Banner>}
-      <ErrorBanner error={assign.error} />
+      {assign.error?.code === 'UNAVAILABLE' ? (
+        <Banner tone="warn">
+          <p>{assign.error.message}</p>
+          <button type="button" disabled={assign.isPending} onClick={() => send({ ...last!, anyway: true })}>
+            Assign anyway
+          </button>
+        </Banner>
+      ) : (
+        <ErrorBanner error={assign.error} />
+      )}
       <div className="actions">
         <button className="primary" disabled={assign.isPending}>
           Assign
@@ -267,11 +267,17 @@ function Requests({ event }: { event: ChurchEvent }) {
           <div>
             <h3>{r.displayName}</h3>
             <p>
-              From {r.role && `${r.role}, `}
-              {at(r.sessionId)}
-              {r.toSessionId ? ` to ${r.toRole}, ${at(r.toSessionId)}` : ': wants to step down'}
+              {r.signup ? (
+                `Wants to serve as ${r.toRole}, ${at(r.sessionId)}`
+              ) : (
+                <>
+                  From {r.role && `${r.role}, `}
+                  {at(r.sessionId)}
+                  {r.toSessionId ? ` to ${r.toRole}, ${at(r.toSessionId)}` : ': wants to step down'}
+                </>
+              )}
             </p>
-            <p>{r.reason}</p>
+            {r.reason && <p>{r.reason}</p>}
             <p className="hint">Asked {dateTime(r.requestedAt)}</p>
           </div>
           <div className="actions">
@@ -302,7 +308,7 @@ function Requests({ event }: { event: ChurchEvent }) {
         if (!requests.length) return null;
         return (
           <section>
-            <h2>Requests to change</h2>
+            <h2>Requests from volunteers</h2>
             <ErrorBanner error={decide.error} />
             {pending.length ? show(pending) : <p>Nobody is waiting for an answer.</p>}
             {decided.length > 0 && (
@@ -325,8 +331,8 @@ function Needs({ eventId, needs, editable }: { eventId: string; needs: Volunteer
     <section>
       <h2>Volunteers needed</h2>
       <p>
-        How many people each session needs in each role. People with an account can sign up for these by
-        themselves, and need your approval to change afterwards.
+        How many people each session needs in each role. People with an account can ask to serve. You or the
+        head of that ministry approves. Roles of a ministry are only offered to its members.
       </p>
       <NeedsForm
         needs={needs}
@@ -376,6 +382,7 @@ function NeedsForm({
               required
               maxLength={80}
               placeholder="Usher"
+              list="volunteer-roles"
               autoComplete="off"
               error={error}
             />

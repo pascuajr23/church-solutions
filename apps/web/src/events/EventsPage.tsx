@@ -2,19 +2,31 @@ import type { ChurchEvent, MyVolunteering } from '@church/api-contract';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useApi } from '../api';
-import { Headline, Loaded, Status } from '../components/ui';
+import { Banner, Headline, Loaded, Status } from '../components/ui';
 import { MyServing } from '../serving/MyServing';
 import { dayOf, longDate, monthOf, time } from '../lib';
 import { useCan } from '../session';
+import { Attend } from './Attend';
+import { EventCalendar } from './EventCalendar';
 
-const VIEWS = { upcoming: 'Current and upcoming', past: 'Past', mine: 'Where I serve' };
+const VIEWS = {
+  upcoming: 'Current and upcoming',
+  past: 'Past',
+  attend: 'Register',
+  mine: 'Where I serve',
+  calendar: 'Calendar',
+};
 
 /** Where everyone lands after signing in. Without access to events, it shows upcoming events and where they serve. */
 export function EventsPage() {
   const can = useCan();
   const all = can('event.read');
   const [view, setView] = useState<keyof typeof VIEWS>(all ? 'upcoming' : 'mine');
-  const unread = useApi<MyVolunteering>('myVolunteering').data?.notices.length;
+  const mine = useApi<MyVolunteering>('myVolunteering').data;
+  const unread = mine?.notices.length;
+  const views: (keyof typeof VIEWS)[] = all
+    ? ['upcoming', 'calendar', 'past', 'attend', 'mine']
+    : ['mine', 'attend', 'calendar'];
   return (
     <>
       <div className="title-row">
@@ -30,17 +42,32 @@ export function EventsPage() {
           </div>
         )}
       </div>
-      {all && (
-        <div className="tabs" role="group" aria-label="Which events">
-          {(Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map((v) => (
-            <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>
-              {VIEWS[v]}
-              {v === 'mine' && !!unread && ` (${unread} new)`}
-            </button>
-          ))}
-        </div>
+      {mine?.ministries
+        .filter((m) => m.pending)
+        .map((m) => (
+          <Banner key={m.id} tone="warn">
+            <Link to={`/ministries/${m.id}`}>
+              {m.name}: {m.pending} {m.pending === 1 ? 'request is' : 'requests are'} waiting for you
+            </Link>
+          </Banner>
+        ))}
+      <div className="tabs" role="group" aria-label="Which events">
+        {views.map((v) => (
+          <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>
+            {VIEWS[v]}
+            {v === 'mine' && !!unread && ` (${unread} new)`}
+          </button>
+        ))}
+      </div>
+      {view === 'mine' ? (
+        <MyServing />
+      ) : view === 'attend' ? (
+        <Attend />
+      ) : view === 'calendar' ? (
+        <EventCalendar />
+      ) : (
+        <Events when={view} />
       )}
-      {view === 'mine' ? <MyServing /> : <Events when={view} />}
     </>
   );
 }

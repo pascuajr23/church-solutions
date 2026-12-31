@@ -42,7 +42,7 @@ function Details({ event }: { event: ChurchEvent }) {
       show: checksIn && mine && can('attendance.override'),
       view: ApprovalsTab,
     },
-    { key: 'volunteers', label: 'Volunteers', show: mine && can('event.manage'), view: VolunteersTab },
+    { key: 'volunteers', label: 'Volunteers', show: mine && can('volunteer.manage'), view: VolunteersTab },
     { key: 'staff', label: 'Event staff', show: mine && can('event.manage'), view: StaffTab },
     { key: 'reports', label: 'Reports', show: mine && can('report.export'), view: ReportsTab },
   ].filter((t) => t.show);

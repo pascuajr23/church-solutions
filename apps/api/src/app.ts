@@ -25,6 +25,8 @@ import { ProblemFilter } from './lib/errors.js';
 import { AccessGuard } from './lib/guard.js';
 import { clientIp } from './lib/rate-limit.js';
 import type { AppRequest } from './lib/route.js';
+import { MinistriesController } from './ministries/ministries.controller.js';
+import { MinistriesService } from './ministries/ministries.service.js';
 import { PublicController } from './public/public.controller.js';
 import { PublicService } from './public/public.service.js';
 import { ReportsController } from './reports/reports.controller.js';
@@ -44,6 +46,7 @@ class AppModule {
         EventsController,
         VolunteersController,
         DgroupsController,
+        MinistriesController,
         AttendanceController,
         ReportsController,
         PublicController,
@@ -58,6 +61,7 @@ class AppModule {
         EventsService,
         RegistrationsService,
         VolunteersService,
+        MinistriesService,
         DgroupsService,
         AttendanceService,
         ReportsService,
@@ -135,6 +139,11 @@ export async function createApp(config: Config): Promise<NestExpressApplication>
         : next(),
     );
   }
+  // Everything else keeps the small default limit. Nest skips its own parser when it finds one by name, so this is wrapped.
+  const photo = express.json({ limit: '1500kb' });
+  app.use('/api/v1/events/:id/banner', (req: AppRequest, res: Response, next: NextFunction) =>
+    photo(req, res, next),
+  );
   app.setGlobalPrefix('api/v1');
   app.enableShutdownHooks();
   return app;

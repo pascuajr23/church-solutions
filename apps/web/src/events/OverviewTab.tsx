@@ -7,13 +7,14 @@ import { QrImage } from '../components/IdCard';
 import { Banner, Loaded } from '../components/ui';
 import { dateTime, sessionLabel, weeklyLabel } from '../lib';
 import { useCan } from '../session';
+import { BannerPhoto } from './BannerPhoto';
 
 export function OverviewTab({ event }: { event: ChurchEvent }) {
   const can = useCan();
   if (event.recurring) return <Weekly event={event} />;
   return (
     <>
-      {event.assigned && can('report.export') && <Totals event={event} />}
+      {event.assigned && can('report.view') && <Totals event={event} />}
       <div className="columns">
         <section className="panel">
           <h2>Details</h2>
@@ -64,6 +65,10 @@ export function OverviewTab({ event }: { event: ChurchEvent }) {
         ) : (
           <Share event={event} />
         )}
+        {event.assigned &&
+          can('event.manage') &&
+          event.status !== 'cancelled' &&
+          event.status !== 'archived' && <BannerPhoto event={event} />}
       </div>
     </>
   );

@@ -5,8 +5,9 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { ErrorCode, Me, OneTimeLink, Role } from '@church/api-contract';
 import pg from 'pg';
 import { createApp } from '../src/app.js';
+import { recordFor } from '../src/lib/account-record.js';
 import { newToken, hashToken } from '../src/lib/crypto.js';
-import { uuidv7 } from '../src/lib/db.js';
+import { uuidv7, wrap } from '../src/lib/db.js';
 import { migrate } from '../src/migrate.js';
 
 export const PASSWORD = 'synthetic-test-password';
@@ -129,8 +130,8 @@ export async function createWorld(): Promise<World> {
   const adminId = uuidv7();
   const token = newToken();
   await owner.query(
-    `INSERT INTO users (id, email, full_name) VALUES ($1, 'admin@example.test', 'Test Admin')`,
-    [adminId],
+    `INSERT INTO users (id, email, full_name, attendee_id) VALUES ($1, 'admin@example.test', 'Test Admin', $2)`,
+    [adminId, await recordFor(wrap(owner), 'admin@example.test', 'Test Admin')],
   );
   await owner.query('INSERT INTO user_roles SELECT $1, id FROM roles WHERE is_system', [adminId]);
   await owner.query(`INSERT INTO password_links VALUES ($1, $2, now() + interval '1 day')`, [

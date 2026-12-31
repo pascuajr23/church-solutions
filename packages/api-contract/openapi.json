@@ -427,22 +427,10 @@
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
-                  "fullName": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 120
-                  },
                   "attendeeId": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
                   "status": {
                     "type": "string",
@@ -601,6 +589,7 @@
                         "attendee.search_limited",
                         "event.read",
                         "event.manage",
+                        "volunteer.manage",
                         "event.all",
                         "event.checkin_window",
                         "registration.manage",
@@ -610,10 +599,12 @@
                         "attendance.correct",
                         "location.manage",
                         "dgroup.manage",
-                        "dgroup.lead",
+                        "ministry.manage",
+                        "report.view",
                         "report.export",
                         "user.manage",
                         "role.manage",
+                        "branch.manage",
                         "settings.manage",
                         "audit.read"
                       ]
@@ -686,6 +677,7 @@
                         "attendee.search_limited",
                         "event.read",
                         "event.manage",
+                        "volunteer.manage",
                         "event.all",
                         "event.checkin_window",
                         "registration.manage",
@@ -695,10 +687,12 @@
                         "attendance.correct",
                         "location.manage",
                         "dgroup.manage",
-                        "dgroup.lead",
+                        "ministry.manage",
+                        "report.view",
                         "report.export",
                         "user.manage",
                         "role.manage",
+                        "branch.manage",
                         "settings.manage",
                         "audit.read"
                       ]
@@ -757,7 +751,7 @@
       "post": {
         "operationId": "createBranch",
         "summary": "Add a satellite",
-        "x-permission": "settings.manage",
+        "x-permission": "branch.manage",
         "x-event-scoped": false,
         "parameters": [],
         "requestBody": {
@@ -809,7 +803,7 @@
       "patch": {
         "operationId": "updateBranch",
         "summary": "Update a satellite",
-        "x-permission": "settings.manage",
+        "x-permission": "branch.manage",
         "x-event-scoped": false,
         "parameters": [
           {
@@ -1104,6 +1098,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200
+                  },
+                  "about": {
+                    "type": "string",
+                    "maxLength": 3000
                   }
                 },
                 "required": [
@@ -1325,15 +1323,8 @@
     "/api/v1/attendee-lookup": {
       "get": {
         "operationId": "lookupAttendees",
-        "summary": "Search by name or ID, without contact details",
-        "x-permission": [
-          "attendee.search_limited",
-          "attendee.read",
-          "user.manage",
-          "event.manage",
-          "dgroup.manage",
-          "dgroup.lead"
-        ],
+        "summary": "Search by name or ID, without contact details. People without a search permission need the whole Church ID",
+        "x-permission": "session",
         "x-event-scoped": false,
         "parameters": [],
         "responses": {
@@ -1505,15 +1496,6 @@
                     "type": "string",
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  "volunteerRoles": {
-                    "maxItems": 20,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 60
-                    }
                   }
                 },
                 "required": [
@@ -2397,6 +2379,95 @@
         }
       }
     },
+    "/api/v1/event-calendar": {
+      "get": {
+        "operationId": "eventCalendar",
+        "summary": "Sessions of every running event between ?from= and ?to= (at most 100 days)",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/events/{id}/banner": {
+      "put": {
+        "operationId": "setEventBanner",
+        "summary": "Set or remove the photo above the sign-up page",
+        "x-permission": "event.manage",
+        "x-event-scoped": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "image": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 1400000,
+                        "pattern": "^[A-Za-z0-9+/]+=*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "image"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "INVALID_TRANSITION"
+          }
+        }
+      }
+    },
     "/api/v1/events/{id}/actions": {
       "post": {
         "operationId": "eventAction",
@@ -2549,7 +2620,7 @@
       "get": {
         "operationId": "listVolunteers",
         "summary": "Volunteers for each session of an event",
-        "x-permission": "event.manage",
+        "x-permission": "volunteer.manage",
         "x-event-scoped": true,
         "parameters": [
           {
@@ -2579,7 +2650,7 @@
       "post": {
         "operationId": "assignVolunteer",
         "summary": "Assign someone to serve at one or more sessions, or change their role there",
-        "x-permission": "event.manage",
+        "x-permission": "volunteer.manage",
         "x-event-scoped": true,
         "parameters": [
           {
@@ -2618,6 +2689,9 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     }
+                  },
+                  "anyway": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -2646,7 +2720,7 @@
             "description": "ID_NOT_FOUND, NOT_FOUND"
           },
           "409": {
-            "description": "INVALID_TRANSITION"
+            "description": "INVALID_TRANSITION, UNAVAILABLE"
           }
         }
       }
@@ -2655,7 +2729,7 @@
       "post": {
         "operationId": "removeVolunteer",
         "summary": "Take someone off a session",
-        "x-permission": "event.manage",
+        "x-permission": "volunteer.manage",
         "x-event-scoped": true,
         "parameters": [
           {
@@ -2717,7 +2791,7 @@
       "get": {
         "operationId": "getVolunteerNeeds",
         "summary": "Roles and how many people each session needs",
-        "x-permission": "event.manage",
+        "x-permission": "volunteer.manage",
         "x-event-scoped": true,
         "parameters": [
           {
@@ -2747,7 +2821,7 @@
       "put": {
         "operationId": "setVolunteerNeeds",
         "summary": "Set the roles volunteers can sign up for",
-        "x-permission": "event.manage",
+        "x-permission": "volunteer.manage",
         "x-event-scoped": true,
         "parameters": [
           {
@@ -2820,8 +2894,8 @@
     "/api/v1/events/{id}/volunteer-requests": {
       "get": {
         "operationId": "listVolunteerRequests",
-        "summary": "Volunteers asking to change or leave their slot",
-        "x-permission": "event.manage",
+        "summary": "Volunteers asking to serve, change or leave a slot",
+        "x-permission": "volunteer.manage",
         "x-event-scoped": true,
         "parameters": [
           {
@@ -2852,8 +2926,8 @@
     "/api/v1/events/{id}/volunteer-requests/{requestId}/decision": {
       "post": {
         "operationId": "decideVolunteerRequest",
-        "summary": "Approve or decline a volunteer change",
-        "x-permission": "event.manage",
+        "summary": "Approve or decline what a volunteer asked for",
+        "x-permission": "volunteer.manage",
         "x-event-scoped": true,
         "parameters": [
           {
@@ -2938,7 +3012,7 @@
       },
       "post": {
         "operationId": "takeSlot",
-        "summary": "Sign up for an open slot",
+        "summary": "Ask to serve at an open slot. A ministry head has to approve it",
         "x-permission": "session",
         "x-event-scoped": false,
         "parameters": [],
@@ -2986,7 +3060,7 @@
             "description": "NOT_FOUND"
           },
           "409": {
-            "description": "ACCOUNT_NOT_LINKED, SLOT_FULL, ALREADY_SERVING"
+            "description": "ACCOUNT_NOT_LINKED, REQUEST_PENDING, SLOT_FULL, ALREADY_SERVING"
           }
         }
       }
@@ -3127,10 +3201,7 @@
       "get": {
         "operationId": "listDgroups",
         "summary": "D-groups as a tree: all of them, or those the user leads and every one below",
-        "x-permission": [
-          "dgroup.manage",
-          "dgroup.lead"
-        ],
+        "x-permission": "session",
         "x-event-scoped": false,
         "parameters": [],
         "responses": {
@@ -3150,8 +3221,8 @@
       },
       "post": {
         "operationId": "createDgroup",
-        "summary": "Create a D-group",
-        "x-permission": "dgroup.manage",
+        "summary": "Create a D-group. Only people who manage every D-group may name another leader",
+        "x-permission": "session",
         "x-event-scoped": false,
         "parameters": [],
         "requestBody": {
@@ -3190,8 +3261,7 @@
                   }
                 },
                 "required": [
-                  "name",
-                  "leaderId"
+                  "name"
                 ]
               }
             }
@@ -3220,10 +3290,7 @@
       "get": {
         "operationId": "getDgroup",
         "summary": "A D-group and its members",
-        "x-permission": [
-          "dgroup.manage",
-          "dgroup.lead"
-        ],
+        "x-permission": "session",
         "x-event-scoped": false,
         "parameters": [
           {
@@ -3256,7 +3323,7 @@
       "patch": {
         "operationId": "updateDgroup",
         "summary": "Change the name, meeting or leader of a D-group",
-        "x-permission": "dgroup.manage",
+        "x-permission": "session",
         "x-event-scoped": false,
         "parameters": [
           {
@@ -3304,8 +3371,7 @@
                   }
                 },
                 "required": [
-                  "name",
-                  "leaderId"
+                  "name"
                 ]
               }
             }
@@ -3337,7 +3403,7 @@
       "post": {
         "operationId": "deleteDgroup",
         "summary": "Remove a D-group. Its members keep their church records",
-        "x-permission": "dgroup.manage",
+        "x-permission": "session",
         "x-event-scoped": false,
         "parameters": [
           {
@@ -3372,10 +3438,7 @@
       "post": {
         "operationId": "addDgroupMember",
         "summary": "Add someone to a D-group, or move them from another one",
-        "x-permission": [
-          "dgroup.manage",
-          "dgroup.lead"
-        ],
+        "x-permission": "session",
         "x-event-scoped": false,
         "parameters": [
           {
@@ -3437,10 +3500,7 @@
       "post": {
         "operationId": "removeDgroupMember",
         "summary": "Take someone out of a D-group",
-        "x-permission": [
-          "dgroup.manage",
-          "dgroup.lead"
-        ],
+        "x-permission": "session",
         "x-event-scoped": false,
         "parameters": [
           {
@@ -3488,6 +3548,747 @@
           },
           "404": {
             "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/dgroup-directory": {
+      "get": {
+        "operationId": "listOpenDgroups",
+        "summary": "Every D-group, to choose one to join",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/my/dgroup": {
+      "post": {
+        "operationId": "joinDgroup",
+        "summary": "Join a D-group, move to another one, or leave",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "dgroupId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "dgroupId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "ACCOUNT_NOT_LINKED, DGROUP_LOOP"
+          }
+        }
+      }
+    },
+    "/api/v1/ministries": {
+      "get": {
+        "operationId": "listMinistries",
+        "summary": "Ministries and their roles",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createMinistry",
+        "summary": "Add a ministry",
+        "x-permission": "ministry.manage",
+        "x-event-scoped": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "roles": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "roles"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "409": {
+            "description": "MINISTRY_EXISTS, ROLE_TAKEN"
+          }
+        }
+      }
+    },
+    "/api/v1/ministries/{id}": {
+      "get": {
+        "operationId": "getMinistry",
+        "summary": "A ministry and its members, for its head",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateMinistry",
+        "summary": "Change the name or roles of a ministry",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "roles": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "roles"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "MINISTRY_EXISTS, ROLE_TAKEN, ROLE_IN_USE"
+          }
+        }
+      }
+    },
+    "/api/v1/ministries/{id}/delete": {
+      "post": {
+        "operationId": "deleteMinistry",
+        "summary": "Remove a ministry whose roles are not in use",
+        "x-permission": "ministry.manage",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "ROLE_IN_USE"
+          }
+        }
+      }
+    },
+    "/api/v1/ministries/{id}/members": {
+      "put": {
+        "operationId": "setMinistryMember",
+        "summary": "Add someone to a ministry, or change what they do there",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "attendeeId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "roles": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  },
+                  "isHead": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "attendeeId",
+                  "roles"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND, ID_NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/ministries/{id}/members/remove": {
+      "post": {
+        "operationId": "removeMinistryMember",
+        "summary": "Take someone out of a ministry",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "attendeeId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "attendeeId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/ministries/{id}/schedule": {
+      "get": {
+        "operationId": "ministrySchedule",
+        "summary": "Upcoming sessions in ?month=2027-01, who serves, who is away, and waiting requests",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/ministries/{id}/volunteers": {
+      "post": {
+        "operationId": "assignMinistryVolunteer",
+        "summary": "Assign a member to one of the ministry’s roles",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "attendeeId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "role": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "sessionIds": {
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "anyway": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "attendeeId",
+                  "role",
+                  "sessionIds"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND, ID_NOT_FOUND"
+          },
+          "409": {
+            "description": "UNAVAILABLE"
+          }
+        }
+      }
+    },
+    "/api/v1/ministries/{id}/volunteers/remove": {
+      "post": {
+        "operationId": "removeMinistryVolunteer",
+        "summary": "Take someone off a session, in one of the ministry’s roles",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "attendeeId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "sessionId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "attendeeId",
+                  "sessionId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/ministries/{id}/volunteer-requests/{requestId}/decision": {
+      "post": {
+        "operationId": "decideMinistryRequest",
+        "summary": "Approve or decline a request about the ministry’s roles",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "approve": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "approve"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "ALREADY_DECIDED, SLOT_FULL, ALREADY_SERVING, CONFLICT"
+          }
+        }
+      }
+    },
+    "/api/v1/my/availability": {
+      "put": {
+        "operationId": "setAvailability",
+        "summary": "Say on which days the signed-in person can serve",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "weekdays": {
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    }
+                  },
+                  "away": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        "to": {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "weekdays",
+                  "away"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "409": {
+            "description": "ACCOUNT_NOT_LINKED"
           }
         }
       }
@@ -3615,6 +4416,144 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "CONFLICT"
+          }
+        }
+      }
+    },
+    "/api/v1/my/registrations": {
+      "get": {
+        "operationId": "myRegistrations",
+        "summary": "Coming events, and which of the people one may register are registered",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      },
+      "post": {
+        "operationId": "registerMine",
+        "summary": "Register oneself or members of a D-group one leads",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "eventId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "attendeeIds": {
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  }
+                },
+                "required": [
+                  "eventId",
+                  "attendeeIds"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "EVENT_CANCELLED, EVENT_CLOSED, EVENT_NOT_OPEN, EVENT_FULL"
+          }
+        }
+      }
+    },
+    "/api/v1/my/registrations/cancel": {
+      "post": {
+        "operationId": "cancelMine",
+        "summary": "Cancel such a registration",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "eventId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "attendeeId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "eventId",
+                  "attendeeId"
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK"
@@ -4032,7 +4971,7 @@
       "get": {
         "operationId": "dashboard",
         "summary": "Event totals",
-        "x-permission": "report.export",
+        "x-permission": "report.view",
         "x-event-scoped": true,
         "parameters": [
           {
@@ -4246,6 +5185,23 @@
         }
       }
     },
+    "/api/v1/public/events": {
+      "get": {
+        "operationId": "publicEvents",
+        "summary": "Published events and weekly services, for the home page",
+        "x-permission": "public",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          }
+        }
+      }
+    },
     "/api/v1/public/events/{code}": {
       "get": {
         "operationId": "publicEvent",
@@ -4274,6 +5230,35 @@
           },
           "429": {
             "description": "RATE_LIMITED"
+          }
+        }
+      }
+    },
+    "/api/v1/public/events/{code}/banner": {
+      "get": {
+        "operationId": "publicBanner",
+        "summary": "The photo above the sign-up page",
+        "x-permission": "public",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "404": {
+            "description": "NOT_FOUND"
           }
         }
       }

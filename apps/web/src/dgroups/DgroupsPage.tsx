@@ -1,8 +1,9 @@
-import type { DgroupSummary } from '@church/api-contract';
+import type { DgroupSummary, OpenDgroup } from '@church/api-contract';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { useApi } from '../api';
-import { Headline, Loaded } from '../components/ui';
+import { useAction, useApi } from '../api';
+import { PeopleLinks } from '../components/PeopleLinks';
+import { ErrorBanner, Headline, Loaded } from '../components/ui';
 import { useCan } from '../session';
 import { DgroupDialog } from './DgroupDialog';
 
@@ -50,18 +51,12 @@ export function DgroupsPage() {
   const [adding, setAdding] = useState(false);
   return (
     <>
-      {can('attendee.read') && (
-        <p>
-          <Link to="/attendees">All people</Link>
-        </p>
-      )}
+      <PeopleLinks />
       <div className="title-row">
         <Headline>Our D-groups</Headline>
-        {can('dgroup.manage') && (
-          <button className="primary" onClick={() => setAdding(true)}>
-            New D-group
-          </button>
-        )}
+        <button className="primary" onClick={() => setAdding(true)}>
+          {can('dgroup.manage') ? 'New D-group' : 'Start a D-group'}
+        </button>
       </div>
       <Loaded of={useApi<DgroupSummary[]>('listDgroups')}>
         {(groups) =>
@@ -73,16 +68,66 @@ export function DgroupsPage() {
           ) : can('dgroup.manage') ? (
             <p>No D-groups yet. Create the first one, then add its members.</p>
           ) : (
-            <p>
-              You do not lead a D-group yet. If you should see one here, ask an administrator to link your
-              account to your church record and make you its leader.
-            </p>
+            <p>You do not lead a D-group yet. Start one and add people to it, or join one below.</p>
           )
         }
       </Loaded>
+      <Join />
       {adding && (
         <DgroupDialog onClose={() => setAdding(false)} onCreated={(id) => void navigate(`/dgroups/${id}`)} />
       )}
     </>
+  );
+}
+
+/** Everyone can choose their own D-group, but be in one at a time. */
+function Join() {
+  const join = useAction('joinDgroup');
+  const go = (dgroupId: string | null) => join.mutate({ body: { dgroupId } });
+  return (
+    <section>
+      <h2>Join a D-group</h2>
+      <ErrorBanner error={join.error} />
+      <Loaded of={useApi<OpenDgroup[]>('listOpenDgroups')}>
+        {(groups) => {
+          const member = groups.some((g) => g.joined);
+          return (
+            <>
+              <p>
+                {member
+                  ? 'You can be in one D-group at a time. Moving takes you out of the one you are in now.'
+                  : 'Choose the one you want to belong to.'}
+              </p>
+              <ul className="event-list">
+                {[...groups]
+                  .sort((a, b) => Number(b.joined) - Number(a.joined))
+                  .map((g) => (
+                    <li key={g.id}>
+                      <div>
+                        <h3>{g.name}</h3>
+                        <p className="hint">
+                          {g.leaderName ? `Led by ${g.leaderName}` : 'No leader'},{' '}
+                          {memberCount(g.memberCount)}
+                          {g.meeting && `, ${g.meeting}`}
+                        </p>
+                      </div>
+                      <div className="actions">
+                        {g.joined && <span className="status good">You are here</span>}
+                        <button
+                          disabled={join.isPending}
+                          aria-label={`${g.joined ? 'Leave' : member ? 'Move to' : 'Join'} ${g.name}`}
+                          onClick={() => go(g.joined ? null : g.id)}
+                        >
+                          {g.joined ? 'Leave' : member ? 'Move here' : 'Join'}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+              </ul>
+            </>
+          );
+        }}
+      </Loaded>
+    </section>
   );
 }

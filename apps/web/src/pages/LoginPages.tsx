@@ -32,7 +32,9 @@ export function LoginPage() {
   };
   return (
     <main className="narrow">
-      <Headline>Staff sign-in</Headline>
+      <Link to="/">Home</Link>
+      <Headline>Welcome back</Headline>
+      <p>One sign-in for everyone who serves: volunteers, leaders, ministry heads and staff.</p>
       <form onSubmit={submit}>
         <Field label="Email" name="email" type="email" required autoComplete="username" autoFocus />
         <Field label="Password" name="password" type="password" required autoComplete="current-password" />
@@ -57,6 +59,9 @@ export function LoginPage() {
         </button>
       </form>
       <p className="hint">Forgot your password? Ask your administrator for a new sign-in link.</p>
+      <p className="hint">
+        Only joining an event? You do not need to sign in. <Link to="/">Choose it on the home page</Link>.
+      </p>
     </main>
   );
 }

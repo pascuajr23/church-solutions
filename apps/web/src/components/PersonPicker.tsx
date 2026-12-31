@@ -1,12 +1,22 @@
 import type { AttendeeSummary } from '@church/api-contract';
 import { useDeferredValue, useState } from 'react';
 import { useApi } from '../api';
+import { useCan } from '../session';
 import { ErrorBanner } from './ui';
 
 /** Finds one person in the church records. Safe to use inside a form or dialog. */
 export function PersonPicker({ label, onPick }: { label: string; onPick: (p: AttendeeSummary) => void }) {
   const [term, setTerm] = useState('');
   const q = useDeferredValue(term);
+  const search = useCan()(
+    'attendee.search_limited',
+    'attendee.read',
+    'user.manage',
+    'dgroup.manage',
+    'ministry.manage',
+    'event.manage',
+    'volunteer.manage',
+  );
   const found = useApi<AttendeeSummary[]>('lookupAttendees', undefined, { q });
   return (
     <div>
@@ -15,7 +25,7 @@ export function PersonPicker({ label, onPick }: { label: string; onPick: (p: Att
         <input
           type="search"
           autoComplete="off"
-          placeholder="Name, phone or Church ID"
+          placeholder={search ? 'Name, phone or Church ID' : 'Their full Church ID'}
           value={term}
           onChange={(e) => setTerm(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
@@ -44,7 +54,9 @@ export function PersonPicker({ label, onPick }: { label: string; onPick: (p: Att
         ))}
       </ul>
       {q.trim().length > 1 && found.data?.length === 0 && (
-        <p role="status">Nobody matches. Check the spelling.</p>
+        <p role="status">
+          {search ? 'Nobody matches. Check the spelling.' : 'Type their full Church ID, as on their card.'}
+        </p>
       )}
     </div>
   );

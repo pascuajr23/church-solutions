@@ -1,10 +1,10 @@
-import type { Booking, Location } from '@church/api-contract';
+import type { Location } from '@church/api-contract';
 import { useState } from 'react';
 import { useAction, useApi } from '../api';
 import { Dialog, Field, Loaded } from '../components/ui';
-import { bookingName, bookingTimes } from '../events/PlaceField';
-import { fieldText, fromInput, longDate, toInput } from '../lib';
+import { fieldText } from '../lib';
 import { useCan } from '../session';
+import { LocationCalendar } from './LocationCalendar';
 
 export function LocationsPage() {
   const can = useCan();
@@ -24,7 +24,7 @@ export function LocationsPage() {
         Rooms and halls you can choose when you create an event or a weekly service. Outside venues do not
         need to be listed.
       </p>
-      {!!locations.data?.length && <Bookings locations={locations.data} />}
+      {!!locations.data?.length && <LocationCalendar locations={locations.data} />}
       <Loaded of={locations}>
         {(list) =>
           list.length ? (
@@ -65,63 +65,6 @@ export function LocationsPage() {
         <EditLocation location={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />
       )}
     </>
-  );
-}
-
-const DAY = 86_400_000;
-
-function Bookings({ locations }: { locations: Location[] }) {
-  const [date, setDate] = useState(() => toInput(new Date().toISOString()).slice(0, 10));
-  const from = fromInput(`${date}T00:00`);
-  const to = new Date(Date.parse(from) + DAY).toISOString();
-  const bookings = useApi<Booking[]>('listBookings', undefined, { from, to });
-  const move = (days: number) =>
-    setDate(toInput(new Date(Date.parse(from) + days * DAY).toISOString()).slice(0, 10));
-  return (
-    <section>
-      <h2>Bookings on {longDate(from)}</h2>
-      <div className="filters">
-        <button onClick={() => move(-1)}>Previous day</button>
-        <label>
-          Day
-          <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
-        </label>
-        <button onClick={() => move(1)}>Next day</button>
-      </div>
-      <Loaded of={bookings}>
-        {(list) => (
-          <table>
-            <thead>
-              <tr>
-                <th>Location</th>
-                <th>Booked</th>
-              </tr>
-            </thead>
-            <tbody>
-              {locations
-                .filter((l) => l.isActive || list.some((b) => b.locationId === l.id))
-                .map((l) => {
-                  const own = list.filter((b) => b.locationId === l.id);
-                  return (
-                    <tr key={l.id}>
-                      <td data-label="Location">{l.name}</td>
-                      <td data-label="Booked">
-                        {own.length
-                          ? own.map((b) => (
-                              <p key={b.eventId + b.startsAt + b.sessionName}>
-                                {bookingTimes(b)}: {bookingName(b)}
-                              </p>
-                            ))
-                          : 'Free all day'}
-                      </td>
-                    </tr>
-                  );
-                })}
-            </tbody>
-          </table>
-        )}
-      </Loaded>
-    </section>
   );
 }
 

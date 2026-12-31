@@ -13,10 +13,11 @@ const LINKS: [string, string, Permission[]][] = [
 const GROUPS: { name: string; tabs?: boolean; pages: [string, string, Permission[]][] }[] = [
   {
     name: 'People',
-    // One list, so no tabs. The later pages are for those who may not see that list.
+    // One list, so no tabs. D-groups and ministries open from there, or directly for those who may not see it.
     pages: [
       ['/attendees', 'People', ['attendee.read']],
-      ['/dgroups', 'D-groups', ['dgroup.manage', 'dgroup.lead']],
+      ['/dgroups', 'D-groups', []],
+      ['/ministries', 'Ministries', []],
       ['/admin/users', 'Staff', ['user.manage']],
     ],
   },
@@ -24,7 +25,7 @@ const GROUPS: { name: string; tabs?: boolean; pages: [string, string, Permission
     name: 'Settings',
     tabs: true,
     pages: [
-      ['/admin/settings', 'Church', ['settings.manage']],
+      ['/admin/settings', 'Church', ['settings.manage', 'branch.manage']],
       ['/admin/roles', 'Roles', ['role.manage']],
       ['/admin/audit-log', 'Audit log', ['audit.read']],
       ['/account', 'My account', []],
@@ -50,7 +51,7 @@ export function Layout() {
     <div className="shell">
       <nav aria-label="Main" className="no-print">
         <p className="brand">
-          <img src="/icon.svg" alt="" width={26} height={26} />
+          <img className="logo" src="/logo.png" alt="" width={34} height={34} />
           <span>{churchName}</span>
         </p>
         {LINKS.filter(allowed).map(([to, label]) => (

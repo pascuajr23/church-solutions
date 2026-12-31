@@ -1,8 +1,10 @@
 import type { MyVolunteering, ServingSlot, VolunteerNotice } from '@church/api-contract';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { queryClient, useAction, useApi } from '../api';
 import { Banner, Dialog, ErrorBanner, Loaded, Reason } from '../components/ui';
 import { fieldText, longDate, time } from '../lib';
+import { Availability } from './Availability';
 
 type Assignment = MyVolunteering['assignments'][number];
 type OpenSlot = MyVolunteering['open'][number];
@@ -24,10 +26,10 @@ function Serving({ mine }: { mine: MyVolunteering }) {
   const [changing, setChanging] = useState<Assignment | null>(null);
   const [taking, setTaking] = useState<OpenSlot | null>(null);
   const [done, setDone] = useState('');
-  const serving = new Set(mine.assignments.map((a) => a.sessionId));
+  const serving = new Set([...mine.assignments, ...mine.signups].map((a) => a.sessionId));
   const isServing = (eventId: string) => mine.assignments.some((a) => a.eventId === eventId);
   const take = useAction('takeSlot', () => {
-    setDone(`You are signed up: ${taking!.role} at ${taking!.eventName}.`);
+    setDone(`Your request was sent: ${taking!.role} at ${taking!.eventName}. You serve once it is approved.`);
     setTaking(null);
   });
 
@@ -61,14 +63,45 @@ function Serving({ mine }: { mine: MyVolunteering }) {
   if (!mine.linked)
     return (
       <Banner tone="info">
-        Your account is not linked to your church record yet. Ask an administrator to link it, then you can
-        sign up to serve.
+        Your church record is not active, so you cannot sign up to serve. Ask an administrator to help.
       </Banner>
     );
   return (
     <>
       {mine.notices.length > 0 && <Notices notices={mine.notices} />}
       {done && <Banner tone="good">{done}</Banner>}
+      {mine.signups.length > 0 && (
+        <section className="panel">
+          <h2>Waiting for approval</h2>
+          <ul>
+            {mine.signups.map((s) => (
+              <li key={s.sessionId}>
+                {s.eventName}: {slotLabel(s)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <section className="panel">
+        <h2>My ministries</h2>
+        {mine.ministries.length ? (
+          <ul>
+            {mine.ministries.map((m) => (
+              <li key={m.id}>
+                {m.isHead ? <Link to={`/ministries/${m.id}`}>{m.name}</Link> : <strong>{m.name}</strong>}
+                {m.isHead && ', you lead it'}
+                {m.roles.length > 0 && `: ${m.roles.join(', ')}`}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>You are not in a ministry yet. Ask a ministry head to add you.</p>
+        )}
+        <details>
+          <summary>When I can serve</summary>
+          <Availability availability={mine.availability} />
+        </details>
+      </section>
       {!mine.events.length && <p>No upcoming events.</p>}
       {[...mine.events]
         .sort((a, b) => Number(isServing(b.id)) - Number(isServing(a.id)))
@@ -110,13 +143,13 @@ function Serving({ mine }: { mine: MyVolunteering }) {
                             </span>
                             <button
                               className="primary"
-                              aria-label={`Sign up: ${slotLabel(s)}`}
+                              aria-label={`Ask to serve: ${slotLabel(s)}`}
                               onClick={() => {
                                 setDone('');
                                 setTaking(s);
                               }}
                             >
-                              Sign up
+                              Ask to serve
                             </button>
                           </li>
                         ))}
@@ -131,7 +164,7 @@ function Serving({ mine }: { mine: MyVolunteering }) {
       {taking && (
         <Dialog
           title={`Serve as ${taking.role}?`}
-          confirm="Sign up"
+          confirm="Send request"
           busy={take.isPending}
           error={take.error}
           onClose={() => {
@@ -146,7 +179,7 @@ function Serving({ mine }: { mine: MyVolunteering }) {
             {taking.eventName}, {taking.sessionName && `${taking.sessionName}, `}
             {when(taking)}
           </p>
-          <p>People will count on you. To change or leave this slot later, the ministry head must approve.</p>
+          <p>A ministry head approves it first. To change or leave later, you ask in the same way.</p>
         </Dialog>
       )}
       {changing && (
@@ -184,6 +217,7 @@ function noticeTexts(notices: VolunteerNotice[]) {
       removed: `You no longer serve as ${role} at ${place}.`,
       approved: `Your request was approved. You now serve as ${role} at ${place}.`,
       declined: `Your request was declined. You still serve as ${role} at ${place}.`,
+      signup_declined: `Your request to serve as ${role} at ${place} was declined.`,
     }[kind];
   });
 }

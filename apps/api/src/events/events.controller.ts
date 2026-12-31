@@ -1,4 +1,5 @@
-import { Body, Controller, Inject, Param, Query } from '@nestjs/common';
+import { Body, Controller, Inject, Param, Query, Res, StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
 import type { Parsed } from '@church/api-contract';
 import { Context, type Ctx, Route } from '../lib/route.js';
 import { EventsService } from './events.service.js';
@@ -45,6 +46,42 @@ export class EventsController {
   ) {
     await this.events.updateRecurring(ctx, id, body);
     return {};
+  }
+
+  @Route('myRegistrations')
+  myRegistrations(@Context() ctx: Ctx) {
+    return this.registrations.mine(ctx);
+  }
+
+  @Route('registerMine')
+  async registerMine(@Context() ctx: Ctx, @Body() body: Parsed<'registerMine'>) {
+    await this.registrations.registerMine(ctx, body);
+    return {};
+  }
+
+  @Route('cancelMine')
+  async cancelMine(@Context() ctx: Ctx, @Body() body: Parsed<'cancelMine'>) {
+    await this.registrations.cancelMine(ctx, body);
+    return {};
+  }
+
+  @Route('eventCalendar')
+  calendar(@Context() ctx: Ctx, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.events.calendar(ctx, from, to);
+  }
+
+  @Route('setEventBanner')
+  async setBanner(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'banner'>) {
+    await this.events.setBanner(ctx, id, body.image);
+    return {};
+  }
+
+  @Route('publicBanner')
+  async banner(@Param('code') code: string, @Res({ passthrough: true }) res: Response) {
+    const { image, type } = await this.events.banner(code);
+    // The address changes with every new photo.
+    res.set('Cache-Control', 'public, max-age=86400');
+    return new StreamableFile(image, { type });
   }
 
   @Route('eventAction')

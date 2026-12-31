@@ -13,8 +13,8 @@ export class AttendeesController {
   }
 
   @Route('lookupAttendees')
-  lookup(@Query('q') q?: string) {
-    return this.attendees.lookup(q?.toString());
+  lookup(@Context() ctx: Ctx, @Query('q') q?: string) {
+    return this.attendees.lookup(ctx, q?.toString());
   }
 
   @Route('createAttendee')

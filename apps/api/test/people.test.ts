@@ -1,10 +1,24 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
-import { type Client, createWorld, expectError, inHours, ok, person, type World } from './harness.js';
+import {
+  type Client,
+  createWorld,
+  expectError,
+  inHours,
+  ok,
+  person,
+  type Reply,
+  type World,
+} from './harness.js';
+import { linkAccounts } from '../src/lib/account-record.js';
 
 let w: World;
-before(async () => void (w = await createWorld()));
+before(async () => {
+  w = await createWorld();
+  // The older tests use roles that belong to no ministry, which anyone may ask for.
+  await w.owner.query('DELETE FROM ministries');
+});
 after(() => w.close());
 
 const newPerson = async (changes = {}) => ok(await w.admin.post('/attendees', person(changes)));
@@ -23,12 +37,10 @@ test('a staff account belongs to one church record and takes its name from it', 
   expectError(await w.admin.post('/users', { ...body, attendeeId: randomUUID() }), 'ID_NOT_FOUND');
   const { id } = ok(await w.admin.post('/users', body));
   expectError(await w.admin.post('/users', { ...body, email: 'b@example.test' }), 'PERSON_HAS_ACCOUNT');
-  let user = await account(id);
+  const user = await account(id);
   assert.deepEqual([user.fullName, user.attendeeId, user.churchId], ['Ana Reyes', p.id, p.churchId]);
   assert.deepEqual((await profile(p.id)).staffRoles, []);
 
-  ok(await patchUser(w.admin, id, { fullName: 'Someone Else' }));
-  assert.equal((await account(id)).fullName, 'Ana Reyes');
   const record = await profile(p.id);
   ok(await w.admin.send('PATCH', `/attendees/${p.id}`, { ...record, lastName: 'Santos' }));
   assert.equal((await account(id)).fullName, 'Ana Santos');
@@ -38,20 +50,17 @@ test('a staff account belongs to one church record and takes its name from it', 
   expectError(refused, 'CONFLICT');
   assert.match(refused.body.title, /their page/);
 
-  ok(await patchUser(w.admin, id, { attendeeId: null, fullName: 'Old Account' }));
-  user = await account(id);
-  assert.deepEqual([user.fullName, user.attendeeId, user.churchId], ['Old Account', null, null]);
-  assert.equal((await profile(p.id)).staffRoles, null);
-  expectError(await w.admin.post(`/attendees/${p.id}/erase`, erase), 'CONFLICT');
+  expectError(await patchUser(w.admin, id, { attendeeId: null }), 'VALIDATION_FAILED');
   const other = await newPerson({ firstName: 'Ben', lastName: 'Cruz' });
   ok(await patchUser(w.admin, id, { attendeeId: other.id }));
   assert.equal((await account(id)).fullName, 'Ben Cruz');
+  assert.equal((await profile(p.id)).staffRoles, null);
   ok(await w.admin.post(`/attendees/${p.id}/erase`, erase));
   expectError(await patchUser(w.admin, id, { attendeeId: p.id }), 'ID_NOT_FOUND');
 });
 
 test('erasing someone also clears their deactivated staff account', async () => {
-  const s = await w.staff('D-group Leader');
+  const s = await w.staff('Volunteer');
   const p = await newPerson({ firstName: 'Zenaida', lastName: 'Quimpo' });
   ok(await patchUser(w.admin, s.id, { attendeeId: p.id }));
   const { email } = await account(s.id);
@@ -73,18 +82,18 @@ test('someone who cannot see every D-group cannot re-link their own account', as
   const { id: roleId } = ok(
     await w.admin.post('/roles', {
       name: 'Accounts and D-groups',
-      permissions: ['user.manage', 'dgroup.lead'],
+      permissions: ['user.manage'],
     }),
   );
   const s = await w.staff('Check-in Personnel');
   ok(await patchUser(w.admin, s.id, { roleIds: [roleId] }));
   const leader = await newPerson();
   expectError(await patchUser(s.client, s.id, { attendeeId: leader.id }), 'FORBIDDEN');
-  expectError(await patchUser(s.client, s.id, { attendeeId: null }), 'FORBIDDEN');
   ok(await patchUser(s.client, s.id, { attendeeId: s.attendeeId }));
   const adminId = ok(await w.admin.get('/auth/me')).id;
+  const own = (await account(adminId)).attendeeId;
   ok(await patchUser(w.admin, adminId, { attendeeId: leader.id }));
-  ok(await patchUser(w.admin, adminId, { attendeeId: null }));
+  ok(await patchUser(w.admin, adminId, { attendeeId: own }));
 });
 
 test('volunteers are assigned per session, with one role each', async () => {
@@ -139,8 +148,8 @@ test('volunteers are assigned per session, with one role each', async () => {
 });
 
 test('D-groups form a tree that leaders see from their own place down', async () => {
-  const top = await w.staff('D-group Leader');
-  const mid = await w.staff('D-group Leader');
+  const top = await w.staff('Volunteer');
+  const mid = await w.staff('Volunteer');
   const [below, member, sideLeader] = [await newPerson(), await newPerson(), await newPerson()];
   const a = await newGroup(top.attendeeId, 'A');
   const a2 = await newGroup(top.attendeeId, 'A2');
@@ -210,8 +219,8 @@ test('D-groups form a tree that leaders see from their own place down', async ()
   assert.deepEqual(about.dgroup, { id: b, name: 'B' });
   assert.deepEqual(about.leads, [{ id: c, name: 'C' }]);
 
-  // Without a church record the account leads nothing.
-  ok(await patchUser(w.admin, mid.id, { attendeeId: null }));
+  // An account that moves to another record leads what that person leads.
+  ok(await patchUser(w.admin, mid.id, { attendeeId: (await newPerson()).id }));
   assert.deepEqual(await tree(mid.client), {});
   expectError(await mid.client.get(`/dgroups/${b}`), 'NOT_FOUND');
 
@@ -291,6 +300,13 @@ const servingEvent = async (needs: object[]) => {
 };
 const take = (by: Client, sessionId: string, role = 'Usher') =>
   by.post('/my/volunteering', { sessionId, role });
+/** Asks for a slot and gets it. */
+const serve = async (
+  e: { decide: (id: string, approve: boolean) => Promise<Reply> },
+  by: Client,
+  sessionId: string,
+  role?: string,
+) => ok(await e.decide(ok(await take(by, sessionId, role)).id, true));
 const ask = (by: Client, sessionId: string, to: object | null) =>
   by.post('/my/volunteering/requests', { sessionId, to, reason: 'Exam week' });
 const my = async (by: Client) => ok(await by.get('/my/volunteering'));
@@ -320,9 +336,17 @@ test('volunteers take open slots themselves and see nothing else', async () => {
       [e.evening, 1],
     ],
   );
-  ok(await take(v.client, e.morning, 'uSHER'));
+  const { id: wish } = ok(await take(v.client, e.morning, 'uSHER'));
+  assert.deepEqual(await e.roster(), [], 'nobody serves before the head approves');
+  expectError(await take(v.client, e.morning), 'REQUEST_PENDING');
+  assert.deepEqual(
+    (await my(v.client)).signups.map((s: { sessionId: string; role: string }) => [s.sessionId, s.role]),
+    [[e.morning, 'Usher']],
+  );
+  ok(await e.decide(wish, true));
   assert.deepEqual(await e.roster(), [[v.attendeeId, e.morning, 'Usher']]);
-  assert.deepEqual(await notices(v.client), []);
+  assert.deepEqual(await notices(v.client), [['approved', 'Morning', 'Usher']]);
+  assert.deepEqual((await my(v.client)).signups, []);
   expectError(await take(v.client, e.morning), 'ALREADY_SERVING');
   expectError(await take(other.client, e.morning), 'SLOT_FULL');
   expectError(await take(other.client, e.evening, 'Drummer'), 'NOT_FOUND');
@@ -336,14 +360,9 @@ test('volunteers take open slots themselves and see nothing else', async () => {
     expectError(await v.client.get(`/events${path}`), 'FORBIDDEN');
   expectError(await v.client.get(`/events/${e.id}/volunteer-requests`), 'FORBIDDEN');
 
-  ok(await patchUser(w.admin, other.id, { attendeeId: null }));
-  assert.deepEqual(await my(other.client), {
-    linked: false,
-    notices: [],
-    events: [],
-    assignments: [],
-    open: [],
-  });
+  const record = await profile(other.attendeeId);
+  ok(await w.admin.send('PATCH', `/attendees/${other.attendeeId}`, { ...record, status: 'inactive' }));
+  assert.equal((await my(other.client)).linked, false);
   expectError(await take(other.client, e.evening), 'ACCOUNT_NOT_LINKED');
 
   // Started sessions and events that are not running are never offered.
@@ -353,7 +372,7 @@ test('volunteers take open slots themselves and see nothing else', async () => {
   await startNow(e.morning);
   assert.equal((await mine(v.client)).assignments.length, 1, 'still shown while it is going on');
   ok(await e.assign(v.attendeeId, 'Sound', [e.evening]));
-  assert.equal((await notices(v.client)).length, 1);
+  assert.equal((await notices(v.client)).length, 2);
   ok(await e.minister.client.post(`/events/${e.id}/actions`, { action: 'cancel' }));
   assert.equal((await mine(v.client)).assignments.length, 0);
   assert.deepEqual(await notices(v.client), [], 'nothing about a cancelled event');
@@ -368,8 +387,9 @@ test('20 volunteers racing for 3 places fill exactly 3', async () => {
   const e = await servingEvent([{ role: 'Usher', needed: 3 }]);
   const people = await Promise.all(Array.from({ length: 20 }, () => w.staff('Volunteer')));
   const replies = await Promise.all(people.map((p) => take(p.client, e.morning)));
-  assert.equal(replies.filter((r) => r.status === 200).length, 3);
-  assert.equal(replies.filter((r) => r.body.code === 'SLOT_FULL').length, 17);
+  const answers = await Promise.all(replies.map((r) => e.decide(ok(r).id, true)));
+  assert.equal(answers.filter((r) => r.status === 200).length, 3);
+  assert.equal(answers.filter((r) => r.body.code === 'SLOT_FULL').length, 17);
   assert.equal((await e.roster()).length, 3);
 });
 
@@ -381,7 +401,7 @@ test('an assigned volunteer changes or leaves only after the ministry head appro
   const [v, rival] = [await w.staff('Volunteer'), await w.staff('Volunteer')];
   const request = async () => (await my(v.client)).assignments[0]?.request;
   expectError(await ask(v.client, e.morning, null), 'NOT_FOUND');
-  ok(await take(v.client, e.morning));
+  await serve(e, v.client, e.morning);
   expectError(await ask(v.client, e.morning, { sessionId: e.morning, role: 'Usher' }), 'ALREADY_SERVING');
   expectError(await ask(v.client, e.morning, { sessionId: e.evening, role: 'Drummer' }), 'NOT_FOUND');
 
@@ -402,10 +422,10 @@ test('an assigned volunteer changes or leaves only after the ministry head appro
   expectError(await v.client.post(`/events/${e.id}${path}`, { approve: true }), 'FORBIDDEN');
 
   // Somebody else took the target first: nothing moves and the request keeps waiting.
-  ok(await take(rival.client, e.evening));
+  await serve(e, rival.client, e.evening);
   expectError(await e.decide(first, true), 'SLOT_FULL');
   assert.equal((await request()).status, 'pending');
-  assert.deepEqual(await notices(v.client), []);
+  assert.deepEqual(await notices(v.client), [['approved', 'Morning', 'Usher']]);
   ok(await e.decide(first, false));
   expectError(await e.decide(first, true), 'ALREADY_DECIDED');
   assert.equal((await request()).status, 'rejected');
@@ -424,12 +444,20 @@ test('an assigned volunteer changes or leaves only after the ministry head appro
   }
   ok(await e.decide(ok(await ask(v.client, e.evening, null)).id, true));
   assert.deepEqual(await e.roster(), [[rival.attendeeId, e.evening, 'Usher']]);
-  assert.deepEqual(await e.statuses(), ['approved', 'approved', 'approved', 'rejected']);
+  assert.deepEqual(await e.statuses(), [
+    'approved',
+    'approved',
+    'approved',
+    'approved',
+    'rejected',
+    'approved',
+  ]);
   assert.deepEqual(await notices(v.client), [
     ['removed', 'Evening', 'Worship'],
     ['approved', 'Evening', 'Worship'],
     ['approved', 'Morning', 'Worship'],
     ['declined', 'Morning', 'Usher'],
+    ['approved', 'Morning', 'Usher'],
   ]);
   const log = await w.owner.query(`SELECT 1 FROM audit_logs WHERE audit_logs::text LIKE '%Exam week%'`);
   assert.equal(log.rowCount, 0);
@@ -498,13 +526,13 @@ test('volunteers are told what a head changes, and only they can read it', async
 test('an approval after the session started is refused and the request stays', async () => {
   const e = await servingEvent([{ role: 'Usher', needed: 1 }]);
   const v = await w.staff('Volunteer');
-  ok(await take(v.client, e.morning));
+  await serve(e, v.client, e.morning);
   const { id } = ok(await ask(v.client, e.morning, null));
   await startNow(e.morning);
   const late = await e.decide(id, true);
   expectError(late, 'CONFLICT');
   assert.match(late.body.title, /already started/);
-  assert.deepEqual(await e.statuses(), ['pending']);
+  assert.deepEqual(await e.statuses(), ['pending', 'approved']);
   ok(await e.decide(id, false));
 });
 
@@ -568,23 +596,23 @@ test('the people list shows and filters D-group, volunteer work and staff role',
   const plain = await newPerson({ firstName: 'Quirina', lastName: 'Dos' });
   const group = await newGroup((await newPerson()).id, 'Quiet');
   ok(await add(w.admin, group, p.id));
-  const record = await profile(p.id);
-  const save = (volunteerRoles?: string[]) =>
-    w.admin.send('PATCH', `/attendees/${p.id}`, { ...record, volunteerRoles });
-  ok(await save(['Usher', 'Sound']));
-  ok(await save());
+  const { id: ministry } = ok(
+    await w.admin.post('/ministries', { name: 'Welcome', roles: ['Greeter', 'Host'] }),
+  );
+  ok(await w.admin.send('PUT', `/ministries/${ministry}/members`, { attendeeId: p.id, roles: ['host'] }));
+  const work = [{ id: ministry, name: 'Welcome', roles: ['Host'], isHead: false }];
   const find = async (show = '') =>
     ok(await w.admin.get(`/attendees?q=Quirina&show=${show}`)).items as {
       id: string;
       dgroup: unknown;
-      volunteerRoles: string[];
+      ministries: unknown;
       staffRoles: string[] | null;
     }[];
   assert.equal((await find()).length, 2);
   for (const show of ['staff', 'volunteers'])
     assert.deepEqual(
-      (await find(show)).map((x) => [x.id, x.dgroup, x.volunteerRoles, x.staffRoles]),
-      [[p.id, { id: group, name: 'Quiet' }, ['Usher', 'Sound'], ['Minister Head']]],
+      (await find(show)).map((x) => [x.id, x.dgroup, x.ministries, x.staffRoles]),
+      [[p.id, { id: group, name: 'Quiet' }, work, ['Minister Head']]],
     );
   assert.deepEqual(
     (await find('no-dgroup')).map((x) => x.id),
@@ -627,4 +655,356 @@ test('volunteers see every upcoming event, and can be assigned and told months a
     expectError(await v.client.get(path), 'FORBIDDEN');
   expectError(await v.client.post(`/events/${id}/volunteers`, body), 'FORBIDDEN');
   expectError(await v.client.post(`/events/${id}/actions`, { action: 'cancel' }), 'FORBIDDEN');
+});
+
+test('every account gets a church record, its own when name and email match', async () => {
+  const known = await newPerson({ firstName: 'Rosa', lastName: 'Lim', email: 'rosa@example.test' });
+  await newPerson({ firstName: 'Other', lastName: 'Name', email: 'carl@example.test' });
+  await w.owner.query('ALTER TABLE users ALTER COLUMN attendee_id DROP NOT NULL');
+  const [a, b] = [randomUUID(), randomUUID()];
+  await w.owner.query(
+    `INSERT INTO users (id, email, full_name) VALUES ($1, 'rosa@example.test', 'rosa lim'), ($2, 'carl@example.test', 'Carl de la Cruz')`,
+    [a, b],
+  );
+  await linkAccounts(w.owner);
+  await linkAccounts(w.owner); // the next deploy changes nothing
+  assert.equal((await account(a)).attendeeId, known.id);
+  const { attendeeId, churchId } = await account(b);
+  const made = await profile(attendeeId);
+  assert.deepEqual(
+    [made.firstName, made.lastName, made.birthDate, made.age, made.isMinor, made.consentRecordedAt],
+    ['Carl de la', 'Cruz', null, null, false, null],
+  );
+  assert.match(churchId, /^CH-/);
+  await assert.rejects(w.owner.query('UPDATE users SET attendee_id = NULL WHERE id = $1', [b]));
+  // Their first card is made when it is first shown, and stays the same.
+  const card = ok(await w.admin.post(`/attendees/${attendeeId}/card`));
+  assert.deepEqual(ok(await w.admin.post(`/attendees/${attendeeId}/card`)), card);
+});
+
+test('anyone with an account can start a D-group, and others join it themselves', async () => {
+  const [ana, ben] = [await w.staff('Volunteer'), await w.staff('Volunteer')];
+  const start = (by: Client, body = {}) =>
+    by.post('/dgroups', { name: 'Young pros', meeting: null, ...body });
+  expectError(await start(ana.client, { leaderId: ben.attendeeId }), 'FORBIDDEN');
+  const { id } = ok(await start(ana.client));
+  assert.equal(ok(await ana.client.get(`/dgroups/${id}`)).leaderId, ana.attendeeId);
+  const join = (by: Client, dgroupId: string | null) => by.post('/my/dgroup', { dgroupId });
+  expectError(await join(ana.client, id), 'DGROUP_LOOP');
+  expectError(await join(ben.client, randomUUID()), 'NOT_FOUND');
+  ok(await join(ben.client, id));
+  const open = ok(await ben.client.get('/dgroup-directory')).find((g: { id: string }) => g.id === id);
+  assert.deepEqual([open.joined, open.memberCount], [true, 1]);
+  expectError(await ben.client.get(`/dgroups/${id}`), 'NOT_FOUND');
+
+  // They find each other by Church ID only, never by name.
+  const guest = await newPerson({ firstName: 'Findme' });
+  assert.deepEqual(ok(await ana.client.get('/attendee-lookup?q=Findme')), []);
+  assert.equal(ok(await ana.client.get(`/attendee-lookup?q=${guest.churchId}`))[0].id, guest.id);
+  ok(await add(ana.client, id, guest.id));
+
+  // Ben's own group comes along when Ben moves, and nobody can end up below themselves.
+  const own = ok(await start(ben.client, { name: 'Bens' })).id;
+  expectError(await join(ana.client, own), 'DGROUP_LOOP');
+  ok(await join(ben.client, null));
+  ok(await join(ana.client, own));
+  const edit = (by: Client, body = {}) =>
+    by.send('PATCH', `/dgroups/${id}`, { name: 'New', meeting: null, ...body });
+  ok(await edit(ana.client));
+  expectError(await edit(ana.client, { leaderId: guest.id }), 'FORBIDDEN');
+  expectError(await ben.client.post(`/dgroups/${id}/delete`), 'FORBIDDEN'); // sees it, below their own
+  ok(await ana.client.post(`/dgroups/${id}/delete`));
+});
+
+test('a ministry head decides about their own roles only, and sees who is away', async () => {
+  const [head, drummer, usher] = [
+    await w.staff('Volunteer'),
+    await w.staff('Volunteer'),
+    await w.staff('Volunteer'),
+  ];
+  const make = async (name: string, roles: string[]) =>
+    ok(await w.admin.post('/ministries', { name, roles })).id;
+  const band = await make('Band', ['Drums', 'Guitar']);
+  const doors = await make('Doors', ['Door']);
+  expectError(await w.admin.post('/ministries', { name: 'band', roles: ['Bass'] }), 'MINISTRY_EXISTS');
+  expectError(await w.admin.post('/ministries', { name: 'Kids', roles: ['drums'] }), 'ROLE_TAKEN');
+  const member = (by: Client, ministry: string, body: object) =>
+    by.send('PUT', `/ministries/${ministry}/members`, body);
+  ok(await member(w.admin, band, { attendeeId: head.attendeeId, roles: ['Guitar'], isHead: true }));
+  ok(await member(head.client, band, { attendeeId: drummer.attendeeId, roles: ['Drums'] }));
+  ok(await member(w.admin, doors, { attendeeId: usher.attendeeId, roles: ['Door'] }));
+  expectError(
+    await member(head.client, band, { attendeeId: usher.attendeeId, roles: ['Door'] }),
+    'VALIDATION_FAILED',
+  );
+  expectError(
+    await member(head.client, band, { attendeeId: drummer.attendeeId, roles: [], isHead: true }),
+    'FORBIDDEN',
+  );
+  expectError(await member(head.client, doors, { attendeeId: drummer.attendeeId, roles: [] }), 'FORBIDDEN');
+  expectError(await drummer.client.get(`/ministries/${band}`), 'FORBIDDEN');
+
+  const e = await servingEvent([
+    { role: 'Door', needed: 1 },
+    { role: 'Drums', needed: 1 },
+  ]);
+  const offered = async (by: Client) =>
+    new Set(
+      (await my(by)).open
+        .filter((o: { eventId: string }) => o.eventId === e.id)
+        .map((o: { role: string }) => o.role),
+    );
+  assert.deepEqual(await offered(drummer.client), new Set(['Drums']));
+  expectError(await take(drummer.client, e.morning, 'Door'), 'FORBIDDEN');
+  const drums = ok(await take(drummer.client, e.morning, 'Drums')).id;
+  const door = ok(await take(usher.client, e.morning, 'Door')).id;
+
+  // In two months, for a test that runs on the last day of one.
+  const month = (hours: number) => new Date(Date.now() + (8 + hours) * 3_600_000).toISOString().slice(0, 7);
+  const schedule = async (hours = 0) =>
+    ok(await head.client.get(`/ministries/${band}/schedule?month=${month(hours)}`));
+  const at = async (id: string) =>
+    [...(await schedule()).sessions, ...(await schedule(30)).sessions].find(
+      (s: { sessionId: string }) => s.sessionId === id,
+    );
+  assert.deepEqual(
+    (await schedule()).requests.map((r: { id: string }) => r.id),
+    [drums],
+  );
+  assert.equal((await my(head.client)).ministries[0].pending, 1);
+  assert.deepEqual((await at(e.morning)).needs, [{ role: 'Drums', needed: 1 }]);
+  const decide = (by: Client, ministry: string, id: string, approve: boolean) =>
+    by.post(`/ministries/${ministry}/volunteer-requests/${id}/decision`, { approve });
+  expectError(await decide(drummer.client, band, drums, true), 'FORBIDDEN');
+  expectError(await decide(head.client, band, door, true), 'NOT_FOUND');
+  expectError(await decide(head.client, doors, door, true), 'FORBIDDEN');
+  ok(await decide(head.client, band, drums, true));
+  assert.deepEqual(await e.roster(), [[drummer.attendeeId, e.morning, 'Drums']]);
+  ok(await e.decide(door, false));
+  assert.deepEqual(await notices(usher.client), [['signup_declined', 'Morning', 'Door']]);
+
+  // Away: the head sees it, and has to mean it to assign them anyway.
+  const today = new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);
+  const later = new Date(Date.now() + 40 * 3_600_000).toISOString().slice(0, 10);
+  const days = { weekdays: [6, 0, 1, 2, 3, 4, 5], away: [{ from: today, to: later }] };
+  ok(await drummer.client.send('PUT', '/my/availability', days));
+  assert.deepEqual((await my(drummer.client)).availability, { ...days, weekdays: [0, 1, 2, 3, 4, 5, 6] });
+  assert.deepEqual((await at(e.evening)).away, [drummer.attendeeId]);
+  const assign = (body: object) =>
+    head.client.post(`/ministries/${band}/volunteers`, {
+      attendeeId: drummer.attendeeId,
+      role: 'Drums',
+      sessionIds: [e.evening],
+      ...body,
+    });
+  expectError(await assign({}), 'UNAVAILABLE');
+  expectError(await e.assign(drummer.attendeeId, 'Drums', [e.evening]), 'UNAVAILABLE');
+  ok(await assign({ anyway: true }));
+  expectError(await assign({ role: 'Door' }), 'FORBIDDEN');
+  expectError(await assign({ attendeeId: usher.attendeeId }), 'NOT_FOUND');
+  ok(await e.assign(head.attendeeId, 'Door', [e.evening]));
+  expectError(await assign({ attendeeId: head.attendeeId, role: 'Guitar' }), 'CONFLICT');
+  const unassign = (attendeeId: string) =>
+    head.client.post(`/ministries/${band}/volunteers/remove`, { attendeeId, sessionId: e.evening });
+  expectError(await unassign(head.attendeeId), 'FORBIDDEN');
+  ok(await unassign(drummer.attendeeId));
+  for (const weekdays of [[], [0, 1, 2, 3, 4, 5, 6]]) {
+    ok(await drummer.client.send('PUT', '/my/availability', { weekdays, away: [] }));
+    assert.equal((await at(e.evening)).away.length, weekdays.length ? 0 : 1);
+  }
+
+  // Roles in use stay. Others can go, also from the members who had them.
+  const save = (roles: string[]) => head.client.send('PATCH', `/ministries/${band}`, { name: 'Band', roles });
+  expectError(await save(['Guitar']), 'ROLE_IN_USE');
+  ok(await save(['drums', 'Bass']));
+  assert.deepEqual(
+    ok(await head.client.get(`/ministries/${band}`))
+      .members.map((m: { roles: string[] }) => m.roles)
+      .sort(),
+    [[], ['drums']],
+  );
+  expectError(await head.client.post(`/ministries/${band}/delete`), 'FORBIDDEN');
+  expectError(await w.admin.post(`/ministries/${band}/delete`), 'ROLE_IN_USE');
+
+  ok(await patchUser(w.admin, drummer.id, { status: 'inactive' }));
+  const { churchId } = await profile(drummer.attendeeId);
+  ok(await w.admin.post(`/attendees/${drummer.attendeeId}/erase`, { churchId, reason: 'Asked' }));
+  for (const table of ['ministry_members', 'availability'])
+    assert.equal(
+      (await w.owner.query(`SELECT 1 FROM ${table} WHERE attendee_id = $1`, [drummer.attendeeId])).rowCount,
+      0,
+    );
+});
+
+test('an event has a banner photo, and the calendar shows running events to everyone', async () => {
+  const { id, code } = await w.event(w.admin);
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]),
+    Buffer.alloc(300_000, 7),
+  ]);
+  const set = (by: Client, image: string | null) => by.send('PUT', `/events/${id}/banner`, { image });
+  const v = await w.staff('Volunteer');
+  expectError(await set(v.client, png.toString('base64')), 'FORBIDDEN');
+  expectError(
+    await set(w.admin, Buffer.from('<svg onload=alert(1)>').toString('base64')),
+    'VALIDATION_FAILED',
+  );
+  expectError(await w.anon().get(`/public/events/${code}/banner`), 'NOT_FOUND');
+  ok(await set(w.admin, png.toString('base64')));
+  assert.ok(ok(await w.anon().get(`/public/events/${code}`)).bannerVersion);
+  const photo = await fetch(`${w.origin}/api/v1/public/events/${code}/banner`);
+  assert.equal(photo.headers.get('content-type'), 'image/png');
+  assert.ok(Buffer.from(await photo.arrayBuffer()).equals(png));
+  ok(await set(w.admin, null));
+  assert.equal(ok(await w.admin.get(`/events/${id}`)).bannerVersion, null);
+
+  const draft = await w.event(w.admin, {}, false);
+  const seen = async (by: Client) =>
+    ok(await by.get(`/event-calendar?from=${inHours(0)}&to=${inHours(48)}`)).map(
+      (x: { eventId: string }) => x.eventId,
+    );
+  assert.ok((await seen(v.client)).includes(id));
+  assert.ok(!(await seen(v.client)).includes(draft.id));
+  assert.ok((await seen(w.admin)).includes(draft.id));
+  expectError(await v.client.get('/event-calendar?from=x&to=y'), 'VALIDATION_FAILED');
+});
+
+test('a D-group leader registers their own members, and everyone themselves', async () => {
+  const [leader, member] = [await w.staff('Volunteer'), await w.staff('Volunteer')];
+  const [friend, stranger] = [await newPerson(), await newPerson()];
+  const { id: group } = ok(await leader.client.post('/dgroups', { name: 'Reach', meeting: null }));
+  for (const id of [member.attendeeId, friend.id]) ok(await add(leader.client, group, id));
+  const { id } = await w.event(w.admin, { capacity: 3 });
+  const register = (by: Client, ...attendeeIds: string[]) =>
+    by.post('/my/registrations', { eventId: id, attendeeIds });
+  const cancel = (by: Client, attendeeId: string) =>
+    by.post('/my/registrations/cancel', { eventId: id, attendeeId });
+  const seen = async (by: Client) => {
+    const { people, events } = ok(await by.get('/my/registrations'));
+    const { registered, left } = events.find((e: { id: string }) => e.id === id);
+    return [people.length, registered.length, left];
+  };
+  assert.deepEqual(await seen(leader.client), [3, 0, 3]);
+  expectError(await register(leader.client, friend.id, stranger.id), 'FORBIDDEN');
+  expectError(await register(member.client, friend.id), 'FORBIDDEN');
+  ok(await register(member.client, member.attendeeId));
+  assert.deepEqual(await seen(member.client), [1, 1, 2]);
+  ok(await register(leader.client, leader.attendeeId, member.attendeeId, friend.id));
+  assert.deepEqual(await seen(leader.client), [3, 3, 0]);
+  expectError(await cancel(member.client, friend.id), 'FORBIDDEN');
+  ok(await cancel(leader.client, friend.id));
+  expectError(await cancel(leader.client, friend.id), 'NOT_FOUND');
+  ok(await w.admin.post(`/events/${id}/registrations`, { attendeeId: stranger.id }));
+  expectError(await register(leader.client, friend.id), 'EVENT_FULL');
+  ok(await cancel(member.client, member.attendeeId));
+  // Several at once still never exceed the capacity.
+  const race = await Promise.all([
+    register(leader.client, friend.id),
+    register(member.client, member.attendeeId),
+    register(leader.client, friend.id, member.attendeeId),
+  ]);
+  assert.ok(race.some((r) => r.status === 200));
+  const { rows } = await w.owner.query(
+    `SELECT count(*)::int AS n FROM event_registrations WHERE event_id = $1 AND status = 'registered'`,
+    [id],
+  );
+  assert.equal(rows[0].n, 3);
+});
+
+test('leading a ministry is enough to make an event and staff it, until it ends', async () => {
+  const [head, guest] = [await w.staff('Volunteer'), await newPerson()];
+  expectError(await head.client.get('/locations'), 'FORBIDDEN');
+  const { id: ministry } = ok(await w.admin.post('/ministries', { name: 'Kids', roles: ['Teacher'] }));
+  const setHead = (isHead: boolean) =>
+    w.admin.send('PUT', `/ministries/${ministry}/members`, {
+      attendeeId: head.attendeeId,
+      roles: ['Teacher'],
+      isHead,
+    });
+  ok(await setHead(true));
+  ok(await head.client.get('/locations'));
+  const { id } = await w.event(head.client);
+  const [session] = ok(await head.client.get(`/events/${id}`)).sessions;
+  for (const attendeeId of [guest.id, head.attendeeId])
+    // a head can serve too
+    ok(
+      await head.client.post(`/events/${id}/volunteers`, {
+        attendeeId,
+        role: 'Teacher',
+        sessionIds: [session.id],
+      }),
+    );
+  ok(await head.client.post('/my/registrations', { eventId: id, attendeeIds: [head.attendeeId] }));
+  const other = await w.event(w.admin);
+  expectError(await head.client.get(`/events/${other.id}/volunteers`), 'FORBIDDEN');
+
+  // Someone who manages accounts but holds no event rights cannot take over a head's.
+  const { id: role } = ok(
+    await w.admin.post('/roles', { name: 'Accounts only', permissions: ['user.manage'] }),
+  );
+  const clerk = await w.staff('Volunteer');
+  ok(await patchUser(w.admin, clerk.id, { roleIds: [role] }));
+  expectError(await clerk.client.post(`/users/${head.id}/reset`), 'FORBIDDEN');
+  ok(await setHead(false));
+  expectError(await head.client.get('/locations'), 'FORBIDDEN');
+
+  // Leading would add editing to "every event", so a coordinator cannot make themselves or a report viewer a head.
+  const coordinator = await w.staff('Volunteer Coordinator');
+  const viewer = await w.staff('Reports Viewer');
+  const { id: team } = ok(await w.admin.post('/ministries', { name: 'Parking', roles: ['Parking'] }));
+  const lead = (attendeeId: string, isHead = true) =>
+    coordinator.client.send('PUT', `/ministries/${team}/members`, { attendeeId, roles: [], isHead });
+  expectError(await lead(coordinator.attendeeId), 'FORBIDDEN');
+  expectError(await lead(viewer.attendeeId), 'FORBIDDEN');
+  ok(await lead(viewer.attendeeId, false));
+  expectError(await coordinator.client.post(`/events/${id}/actions`, { action: 'cancel' }), 'FORBIDDEN');
+  ok(await lead(head.attendeeId));
+});
+
+test('nobody inactive is put on a schedule by a late approval', async () => {
+  const e = await servingEvent([{ role: 'Runner', needed: 1 }]);
+  const v = await w.staff('Volunteer');
+  const { id } = ok(await take(v.client, e.morning, 'Runner'));
+  await w.owner.query(`UPDATE attendees SET status = 'inactive' WHERE id = $1`, [v.attendeeId]);
+  expectError(await e.decide(id, true), 'CONFLICT');
+  assert.deepEqual(await e.roster(), []);
+  ok(await e.decide(id, false));
+});
+
+test('home page photos never use up the limit for signing up', async () => {
+  const { code } = await w.event(w.admin);
+  const phone = w.anon();
+  for (let batch = 0; batch < 8; batch++) {
+    const photos = await Promise.all(
+      Array.from({ length: 40 }, () => phone.get(`/public/events/${code}/banner`)),
+    );
+    assert.ok(photos.every((p) => p.status === 404));
+  }
+  ok(await phone.get('/public/events'));
+});
+
+test('the home page lists published events only, without an account', async () => {
+  const [shown, draft] = [await w.event(w.admin), await w.event(w.admin, {}, false)];
+  ok(
+    await w.admin.post('/recurring-events', {
+      name: 'Prayer night',
+      description: null,
+      locationText: null,
+      weeklyTimes: [{ name: null, weekday: 5, startTime: '19:00', endTime: '21:00' }],
+    }),
+  );
+  const list = ok(await w.anon().get('/public/events'));
+  const codes = list.events.map((e: { eventCode: string }) => e.eventCode);
+  assert.ok(codes.includes(shown.code) && !codes.includes(draft.code));
+  assert.equal(
+    list.events.find((e: { eventCode: string }) => e.eventCode === shown.code).availability,
+    'open',
+  );
+  assert.equal(
+    list.weekly.find((x: { name: string }) => x.name === 'Prayer night').times[0].startTime,
+    '19:00',
+  );
+  const settings = ok(await w.admin.get('/public/settings'));
+  ok(await w.admin.send('PUT', '/settings', { ...settings, about: 'Come as you are.' }));
+  assert.equal(ok(await w.anon().get('/public/settings')).about, 'Come as you are.');
 });

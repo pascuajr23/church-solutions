@@ -11,18 +11,19 @@ export class SettingsService {
 
   async settings(): Promise<PublicSettings> {
     return (
-      await this.db.query<PublicSettings>('SELECT church_name, privacy_notice, privacy_contact FROM settings')
+      await this.db.query<PublicSettings>(
+        'SELECT church_name, about, privacy_notice, privacy_contact FROM settings',
+      )
     )[0]!;
   }
 
   async updateSettings(ctx: Ctx, body: Parsed<'settings'>) {
     const before = await this.settings();
     await this.db.tx(async (q) => {
-      await q('UPDATE settings SET church_name = $1, privacy_notice = $2, privacy_contact = $3', [
-        body.churchName,
-        body.privacyNotice,
-        body.privacyContact,
-      ]);
+      await q(
+        'UPDATE settings SET church_name = $1, privacy_notice = $2, privacy_contact = $3, about = COALESCE($4, about)',
+        [body.churchName, body.privacyNotice, body.privacyContact, body.about ?? null],
+      );
       await audit(q, ctx, 'settings.updated', 'settings', null, { before, after: body });
     });
   }

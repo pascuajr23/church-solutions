@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Dgroup, DgroupSummary, Parsed } from '@church/api-contract';
+import type { Dgroup, DgroupSummary, OpenDgroup, Parsed } from '@church/api-contract';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -86,29 +86,81 @@ export class DgroupsService {
     return row?.dgroupId;
   }
 
+  private async me(q: Query, ctx: Ctx) {
+    const [me] = await q<{ id: string }>(
+      `SELECT a.id FROM attendees a JOIN users u ON u.attendee_id = a.id WHERE u.id = $1 AND a.status = 'active' FOR KEY SHARE OF a`,
+      [ctx.actor.id],
+    );
+    if (!me) throw new AppError('ACCOUNT_NOT_LINKED');
+    return me.id;
+  }
+
+  /** For everyone who is signed in, so only what they need to choose one. */
+  directory(ctx: Ctx) {
+    return this.db.query<OpenDgroup>(
+      `SELECT g.id, g.name, g.meeting, a.first_name || ' ' || a.last_name AS leader_name,
+         (SELECT count(*)::int FROM dgroup_members m WHERE m.dgroup_id = g.id) AS member_count,
+         EXISTS (SELECT 1 FROM dgroup_members m JOIN users u USING (attendee_id) WHERE m.dgroup_id = g.id AND u.id = $1) AS joined
+       FROM dgroups g LEFT JOIN attendees a ON a.id = g.leader_attendee_id
+       WHERE g.leader_attendee_id IS DISTINCT FROM (SELECT attendee_id FROM users WHERE id = $1) ORDER BY lower(g.name), g.id`,
+      [ctx.actor.id],
+    );
+  }
+
+  join(ctx: Ctx, id: string | null) {
+    return this.change(async (q) => {
+      const attendeeId = await this.me(q, ctx);
+      const from = await this.groupOf(q, attendeeId);
+      if (from === (id ?? undefined)) return;
+      if (id) {
+        const above = await this.above(q, id);
+        if (!above.length) throw new AppError('NOT_FOUND');
+        if (above.some((g) => g.leaderId === attendeeId)) throw new AppError('DGROUP_LOOP');
+        await this.place(q, attendeeId, id);
+      } else await q('DELETE FROM dgroup_members WHERE attendee_id = $1', [attendeeId]);
+      await audit(q, ctx, id ? 'dgroup.joined' : 'dgroup.left', 'dgroup', id ?? from!, {
+        after: { attendeeId, movedFrom: from },
+      });
+    });
+  }
+
+  private place(q: Query, attendeeId: string, id: string) {
+    return q(
+      `INSERT INTO dgroup_members (attendee_id, dgroup_id) VALUES ($1, $2)
+       ON CONFLICT (attendee_id) DO UPDATE SET dgroup_id = $2, joined_at = now()`,
+      [attendeeId, id],
+    );
+  }
+
   create(ctx: Ctx, body: Parsed<'saveDgroup'>) {
     return this.change(async (q) => {
-      await this.assertActive(q, body.leaderId);
+      const manages = ctx.actor.permissions.has('dgroup.manage');
+      const leaderId = manages && body.leaderId ? body.leaderId : await this.me(q, ctx);
+      if (body.leaderId && body.leaderId !== leaderId) throw new AppError('FORBIDDEN');
+      await this.assertActive(q, leaderId);
       const id = uuidv7();
       // A new D-group has no members yet, so it cannot close a loop.
       const rows = await q(
         `INSERT INTO dgroups (id, name, meeting, leader_attendee_id, created_by, branch_id)
          SELECT $1, $2, $3, $4, $5, id FROM branches
          WHERE is_active AND ($6::uuid IS NULL OR id = $6) ORDER BY created_at LIMIT 1 RETURNING id`,
-        [id, body.name, body.meeting, body.leaderId, ctx.actor.id, body.branchId ?? null],
+        [id, body.name, body.meeting, leaderId, ctx.actor.id, body.branchId ?? null],
       );
       if (!rows.length) throw new AppError('NOT_FOUND');
-      await audit(q, ctx, 'dgroup.created', 'dgroup', id, { after: body });
+      await audit(q, ctx, 'dgroup.created', 'dgroup', id, { after: { ...body, leaderId } });
       return { id };
     });
   }
 
   update(ctx: Ctx, id: string, body: Parsed<'saveDgroup'>) {
     return this.change(async (q) => {
-      const { name, meeting, leaderId, branchId } = await this.find(q, ctx, id);
-      if (body.leaderId !== leaderId) {
-        await this.assertActive(q, body.leaderId);
-        const parent = await this.groupOf(q, body.leaderId);
+      const { name, meeting, leaderId, branchId, canEdit } = await this.find(q, ctx, id);
+      if (!canEdit) throw new AppError('FORBIDDEN');
+      const newLeader = body.leaderId ?? leaderId;
+      if (newLeader && newLeader !== leaderId) {
+        if (!ctx.actor.permissions.has('dgroup.manage')) throw new AppError('FORBIDDEN');
+        await this.assertActive(q, newLeader);
+        const parent = await this.groupOf(q, newLeader);
         if (parent && (await this.above(q, parent)).some((g) => g.id === id))
           throw new AppError('DGROUP_LOOP');
       }
@@ -118,18 +170,19 @@ export class DgroupsService {
       }
       await q(
         'UPDATE dgroups SET name = $2, meeting = $3, leader_attendee_id = $4, branch_id = COALESCE($5, branch_id) WHERE id = $1',
-        [id, body.name, body.meeting, body.leaderId, body.branchId ?? null],
+        [id, body.name, body.meeting, newLeader, body.branchId ?? null],
       );
       await audit(q, ctx, 'dgroup.updated', 'dgroup', id, {
         before: { name, meeting, leaderId, branchId },
-        after: body,
+        after: { ...body, leaderId: newLeader },
       });
     });
   }
 
   delete(ctx: Ctx, id: string) {
     return this.change(async (q) => {
-      const { name, meeting, leaderId, branchId } = await this.find(q, ctx, id);
+      const { name, meeting, leaderId, branchId, canEdit } = await this.find(q, ctx, id);
+      if (!canEdit) throw new AppError('FORBIDDEN');
       const members = await q<{ attendeeId: string }>(
         'DELETE FROM dgroup_members WHERE dgroup_id = $1 RETURNING attendee_id',
         [id],
@@ -152,7 +205,8 @@ export class DgroupsService {
       ]);
       if (led.some((g) => !visible.includes(g.id)))
         throw new AppError('FORBIDDEN', {
-          title: 'This person already leads a D-group. Ask an administrator to add them.',
+          title:
+            'This person already leads a D-group. They can join by themselves, or an administrator can add them.',
         });
       const from = await this.groupOf(q, attendeeId);
       if (from) {
@@ -160,11 +214,7 @@ export class DgroupsService {
         if (from === id || !move || !current?.canEdit) throw new AppError('ALREADY_IN_DGROUP');
       }
       if ((await this.above(q, id)).some((g) => g.leaderId === attendeeId)) throw new AppError('DGROUP_LOOP');
-      await q(
-        `INSERT INTO dgroup_members (attendee_id, dgroup_id) VALUES ($1, $2)
-         ON CONFLICT (attendee_id) DO UPDATE SET dgroup_id = $2, joined_at = now()`,
-        [attendeeId, id],
-      );
+      await this.place(q, attendeeId, id);
       await audit(q, ctx, 'dgroup.member_added', 'dgroup', id, { after: { attendeeId, movedFrom: from } });
     });
   }

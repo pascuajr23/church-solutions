@@ -1,18 +1,20 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Link } from 'react-router';
 import { useSettings } from '../session';
 import { t } from '../strings';
 
 export function PublicLayout({ children }: { children: ReactNode }) {
-  const [large, setLarge] = useState(() => document.documentElement.classList.contains('large'));
   const { churchName } = useSettings();
-  useEffect(() => void document.documentElement.classList.toggle('large', large), [large]);
   return (
     <main className="public">
       <div className="public-bar no-print">
-        <span>{churchName}</span>
-        <button className="link" aria-pressed={large} onClick={() => setLarge(!large)}>
-          {large ? t.normalText : t.largerText}
-        </button>
+        <Link to="/">
+          <img className="logo" src="/logo.png" alt="" width={34} height={34} />
+          {churchName}
+        </Link>
+        <Link className="button primary" to="/events">
+          {t.signIn}
+        </Link>
       </div>
       {children}
     </main>

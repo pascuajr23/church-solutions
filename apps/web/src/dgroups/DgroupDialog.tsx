@@ -4,6 +4,7 @@ import { useAction, useApi } from '../api';
 import { PersonPicker } from '../components/PersonPicker';
 import { Dialog, Field } from '../components/ui';
 import { fieldText } from '../lib';
+import { useCan } from '../session';
 
 export function DgroupDialog({
   group,
@@ -17,6 +18,7 @@ export function DgroupDialog({
   const [leader, setLeader] = useState(
     group?.leaderId ? { id: group.leaderId, name: group.leaderName ?? '' } : null,
   );
+  const manages = useCan()('dgroup.manage');
   const [missing, setMissing] = useState(false);
   const branches = useApi<Branch[]>('listBranches');
   const active = branches.data?.filter((b) => b.isActive || b.id === group?.branchId) ?? [];
@@ -27,11 +29,11 @@ export function DgroupDialog({
   const update = useAction('updateDgroup', onClose);
   const { error, isPending } = group ? update : create;
   const save = (form: FormData) => {
-    if (!leader) return setMissing(true);
+    if (manages && !leader) return setMissing(true);
     const body = {
       name: fieldText(form, 'name'),
       meeting: fieldText(form, 'meeting'),
-      leaderId: leader.id,
+      leaderId: manages ? leader!.id : undefined,
       branchId: fieldText(form, 'branchId') || group?.branchId,
     };
     if (group) update.mutate({ params: { id: group.id }, body });
@@ -54,7 +56,9 @@ export function DgroupDialog({
         maxLength={120}
         error={error}
       />
-      {leader ? (
+      {!manages ? (
+        !group && <p>You will be its leader, and can add people to it.</p>
+      ) : leader ? (
         <p>
           Leader: <strong>{leader.name}</strong>{' '}
           <button type="button" className="link" onClick={() => setLeader(null)}>

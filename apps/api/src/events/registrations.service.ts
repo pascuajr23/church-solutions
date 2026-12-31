@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Availability, EventStatus, Parsed, Registration } from '@church/api-contract';
+import type { Availability, EventStatus, MyRegistrations, Parsed, Registration } from '@church/api-contract';
 import { AttendeesService } from '../attendees/attendees.service.js';
 import { audit } from '../lib/audit.js';
 import { Db, PAGE_SIZE, type Query, toPage, uuidv7 } from '../lib/db.js';
@@ -106,26 +106,102 @@ export class RegistrationsService {
     });
   }
 
-  cancel(ctx: Ctx, eventId: string, id: string) {
+  /** The signed-in person first, then the members of every D-group they lead. */
+  private people(q: Query, ctx: Ctx) {
+    return q<MyRegistrations['people'][number]>(
+      `SELECT a.id AS attendee_id, a.first_name || ' ' || a.last_name AS display_name, a.id = me.id AS is_me
+       FROM users u JOIN attendees me ON me.id = u.attendee_id AND me.status = 'active'
+       JOIN attendees a ON a.status = 'active' AND (a.id = me.id OR EXISTS (
+         SELECT 1 FROM dgroup_members m JOIN dgroups g ON g.id = m.dgroup_id WHERE m.attendee_id = a.id AND g.leader_attendee_id = me.id))
+       WHERE u.id = $1 ORDER BY is_me DESC, lower(a.last_name), lower(a.first_name)`,
+      [ctx.actor.id],
+    );
+  }
+
+  async mine(ctx: Ctx): Promise<MyRegistrations> {
+    const people = await this.people(this.db.query, ctx);
+    const rows = await this.db.query<
+      OpenEvent & Omit<MyRegistrations['events'][number], 'availability' | 'left'>
+    >(
+      `SELECT e.id, name, description, location_text, starts_at, ends_at, reg_opens_at, reg_closes_at, capacity, status,
+         (SELECT count(*)::int FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered') AS registered_count,
+         ARRAY(SELECT attendee_id FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered' AND r.attendee_id = ANY($1)) AS registered
+       FROM events e WHERE status IN ('published', 'closed') AND NOT recurring AND ends_at > now() ORDER BY starts_at, e.id`,
+      [people.map((p) => p.attendeeId)],
+    );
+    const events = rows.map((e) => ({
+      id: e.id,
+      name: e.name,
+      description: e.description,
+      locationText: e.locationText,
+      startsAt: e.startsAt,
+      endsAt: e.endsAt,
+      regOpensAt: e.regOpensAt,
+      availability: availability(e),
+      left: e.capacity === null ? null : Math.max(0, e.capacity - e.registeredCount),
+      registered: e.registered,
+    }));
+    return { people, events: events as unknown as MyRegistrations['events'] };
+  }
+
+  /** Everyone or nobody, so a leader knows where they stand. People who are already registered stay so. */
+  registerMine(ctx: Ctx, { eventId, attendeeIds }: Parsed<'registerMine'>) {
     return this.db.tx(async (q) => {
-      const [reg] = await q<{ attendeeId: string }>(
-        `SELECT attendee_id FROM event_registrations WHERE id = $1 AND event_id = $2 AND status = 'registered' FOR UPDATE`,
-        [id, eventId],
+      const event = await this.lockEvent(q, { id: eventId });
+      const people = await this.people(q, ctx);
+      const chosen = people.filter((p) => attendeeIds.includes(p.attendeeId));
+      if (chosen.length !== new Set(attendeeIds).size) throw new AppError('FORBIDDEN');
+      const already = await q<{ attendeeId: string }>(
+        `SELECT attendee_id FROM event_registrations WHERE event_id = $1 AND status = 'registered' AND attendee_id = ANY($2)`,
+        [eventId, attendeeIds],
+      );
+      const fresh = chosen.filter((p) => !already.some((a) => a.attendeeId === p.attendeeId));
+      if (!fresh.length) return;
+      this.assertOpen(event);
+      const left = event.capacity === null ? Infinity : event.capacity - event.registeredCount;
+      if (fresh.length > left)
+        throw new AppError('EVENT_FULL', {
+          title: `Only ${left} ${left === 1 ? 'place is' : 'places are'} left. Choose fewer people.`,
+        });
+      for (const p of fresh)
+        await this.insert(q, eventId, p.attendeeId, p.isMe ? 'self' : 'assisted', ctx.actor.id);
+    });
+  }
+
+  cancelMine(ctx: Ctx, { eventId, attendeeId }: Parsed<'cancelMine'>) {
+    return this.db.tx(async (q) => {
+      if (!(await this.people(q, ctx)).some((p) => p.attendeeId === attendeeId))
+        throw new AppError('FORBIDDEN');
+      const [reg] = await q<{ id: string }>(
+        `SELECT r.id FROM event_registrations r JOIN events e ON e.id = r.event_id
+         WHERE r.event_id = $1 AND r.attendee_id = $2 AND r.status = 'registered' AND e.status IN ('published', 'closed') AND e.ends_at > now()`,
+        [eventId, attendeeId],
       );
       if (!reg) throw new AppError('NOT_FOUND');
-      const attended = await q(
-        `SELECT 1 FROM attendance_records WHERE event_id = $1 AND attendee_id = $2 AND status = 'valid'`,
-        [eventId, reg.attendeeId],
-      );
-      if (attended.length)
-        throw new AppError('CONFLICT', {
-          title: 'This person is already checked in. Void the check-in first.',
-        });
-      await q(`UPDATE event_registrations SET status = 'cancelled', cancelled_at = now() WHERE id = $1`, [
-        id,
-      ]);
-      await audit(q, ctx, 'registration.cancelled', 'registration', id);
+      await this.cancelIn(q, ctx, eventId, reg.id);
     });
+  }
+
+  cancel(ctx: Ctx, eventId: string, id: string) {
+    return this.db.tx((q) => this.cancelIn(q, ctx, eventId, id));
+  }
+
+  private async cancelIn(q: Query, ctx: Ctx, eventId: string, id: string) {
+    const [reg] = await q<{ attendeeId: string }>(
+      `SELECT attendee_id FROM event_registrations WHERE id = $1 AND event_id = $2 AND status = 'registered' FOR UPDATE`,
+      [id, eventId],
+    );
+    if (!reg) throw new AppError('NOT_FOUND');
+    const attended = await q(
+      `SELECT 1 FROM attendance_records WHERE event_id = $1 AND attendee_id = $2 AND status = 'valid'`,
+      [eventId, reg.attendeeId],
+    );
+    if (attended.length)
+      throw new AppError('CONFLICT', {
+        title: 'This person is already checked in. Void the check-in first.',
+      });
+    await q(`UPDATE event_registrations SET status = 'cancelled', cancelled_at = now() WHERE id = $1`, [id]);
+    await audit(q, ctx, 'registration.cancelled', 'registration', id);
   }
 
   async list(eventId: string, filter: { q?: string; show?: string; cursor?: string; all?: string }) {

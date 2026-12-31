@@ -1,5 +1,6 @@
-import type { OneTimeLink, Role, User } from '@church/api-contract';
+import { type OneTimeLink, PERMISSIONS, type Permission, type Role, type User } from '@church/api-contract';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { useAction, useApi } from '../api';
 import { PersonPicker } from '../components/PersonPicker';
 import { Banner, Dialog, ErrorBanner, Field, Loaded, Status } from '../components/ui';
@@ -10,6 +11,14 @@ interface Person {
   id: string;
   label: string;
 }
+/** The first few things a role allows, in the order of the Roles page. */
+function summary(r: Role) {
+  if (r.isSystem) return 'Can do everything';
+  const all = (Object.keys(PERMISSIONS) as Permission[]).filter((p) => r.permissions.includes(p));
+  const rest = all.length > 4 ? all.length - 3 : 0;
+  const shown = all.slice(0, rest ? 3 : 4).map((p) => PERMISSIONS[p]);
+  return [...shown, ...(rest ? [`And ${rest} more`] : [])].join('. ') || 'No extra access';
+}
 const linkFor = (token: string) => `${location.origin}/set-password#${token}`;
 
 export const UsersPage = () => (
@@ -18,19 +27,6 @@ export const UsersPage = () => (
     <Accounts show={() => true} />
   </>
 );
-
-/** Accounts from before everyone had a church record. The section goes away once all are linked. */
-export function UnlinkedAccounts() {
-  const users = useApi<User[]>('listUsers');
-  if (!users.data?.some((u) => !u.attendeeId)) return null;
-  return (
-    <section>
-      <h2>Staff accounts without a church record</h2>
-      <p>Choose Edit to connect each one to the right person above.</p>
-      <Accounts show={(u) => !u.attendeeId} />
-    </section>
-  );
-}
 
 /** Shows some of the accounts. With a person, it can also give them one. */
 export function Accounts({ show, person }: { show: (u: User) => boolean; person?: Person }) {
@@ -60,7 +56,7 @@ export function Accounts({ show, person }: { show: (u: User) => boolean; person?
         {(all) => {
           const list = all.filter(show);
           return !list.length ? (
-            person && <button onClick={() => setEditing('new')}>Give staff access</button>
+            person && <button onClick={() => setEditing('new')}>Give roles and sign-in</button>
           ) : (
             <table>
               <thead>
@@ -78,9 +74,7 @@ export function Accounts({ show, person }: { show: (u: User) => boolean; person?
                 {list.map((u) => (
                   <tr key={u.id}>
                     <td data-label="Name">{u.fullName}</td>
-                    <td data-label="Church ID">
-                      {u.churchId ?? <span className="status warn">Not linked</span>}
-                    </td>
+                    <td data-label="Church ID">{u.churchId}</td>
                     <td data-label="Email">{u.email}</td>
                     <td data-label="Roles">{u.roles.map((r) => r.name).join(', ') || 'None'}</td>
                     <td data-label="Last sign-in">
@@ -100,7 +94,7 @@ export function Accounts({ show, person }: { show: (u: User) => boolean; person?
                       ) : (
                         <>
                           <button className="link" onClick={() => setEditing(u)}>
-                            Edit
+                            Change roles
                           </button>{' '}
                           <button className="link" onClick={() => setResetting(u)}>
                             New sign-in link
@@ -157,29 +151,25 @@ function EditUser({
   onClose: () => void;
   onLink: (name: string, token: string) => void;
 }) {
+  const can = useCan();
   const roles = useApi<Role[]>('listRoles');
   const [person, setPerson] = useState(
-    user?.attendeeId
-      ? { id: user.attendeeId, label: `${user.fullName}, ${user.churchId}` }
-      : !user && owner
-        ? owner
-        : null,
+    user ? { id: user.attendeeId, label: `${user.fullName}, ${user.churchId}` } : (owner ?? null),
   );
   const [missing, setMissing] = useState(false);
   const create = useAction<'createUser', OneTimeLink>('createUser');
   const update = useAction('updateUser', onClose);
   const save = (form: FormData) => {
     const roleIds = form.getAll('role').map(String);
-    if (user)
+    if (!person) setMissing(true);
+    else if (user)
       update.mutate({
         params: { id: user.id },
         body: {
-          fullName: person ? undefined : fieldText(form, 'fullName'),
-          attendeeId: person?.id ?? null,
+          attendeeId: person.id,
           ...(!self && { roleIds, status: form.get('active') === 'on' ? 'active' : 'inactive' }),
         },
       });
-    else if (!person) setMissing(true);
     else
       create.mutate(
         { body: { attendeeId: person.id, roleIds, email: fieldText(form, 'email') } },
@@ -194,7 +184,7 @@ function EditUser({
   const { error, isPending } = user ? update : create;
   return (
     <Dialog
-      title={user ? `Edit ${user.fullName}` : 'Give staff access'}
+      title={user ? `Edit ${user.fullName}` : 'Give roles and sign-in'}
       confirm={user ? 'Save changes' : 'Give access'}
       busy={isPending}
       error={error}
@@ -205,7 +195,7 @@ function EditUser({
         <p>
           Church record: <strong>{person.label}</strong>{' '}
           <button type="button" className="link" onClick={() => setPerson(null)}>
-            {user ? 'Change or unlink' : 'Change'}
+            Change
           </button>
         </p>
       ) : (
@@ -228,21 +218,19 @@ function EditUser({
           Choose their church record first.
         </p>
       )}
-      {user && !person && (
-        <Field
-          label="Full name"
-          name="fullName"
-          defaultValue={user.fullName}
-          hint="Used while the account is not linked to a church record."
-          required
-          maxLength={120}
-          error={error}
-        />
-      )}
       {!user && <Field label="Email" name="email" type="email" required error={error} />}
       {!self && (
         <fieldset>
           <legend>Roles</legend>
+          <p className="hint">
+            Tick as many as they need. With none, they can still sign in to serve and join a D-group.
+            {can('role.manage') && (
+              <>
+                {' '}
+                <Link to="/admin/roles">Make another role</Link>
+              </>
+            )}
+          </p>
           {roles.data?.map((r) => (
             <label key={r.id} className="tick">
               <input
@@ -251,7 +239,10 @@ function EditUser({
                 value={r.id}
                 defaultChecked={user?.roles.some((x) => x.id === r.id)}
               />
-              <span>{r.name}</span>
+              <span>
+                <strong>{r.name}</strong>
+                <small className="hint">{summary(r)}</small>
+              </span>
             </label>
           ))}
         </fieldset>

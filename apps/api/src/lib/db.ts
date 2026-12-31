@@ -12,8 +12,8 @@ const camel = (row: Record<string, unknown>) =>
     Object.entries(row).map(([k, v]) => [k.replace(/_(\w)/g, (_, c) => c.toUpperCase()), v]),
   );
 
-const wrap =
-  (client: pg.Pool | pg.PoolClient): Query =>
+export const wrap =
+  (client: pg.Pool | pg.ClientBase): Query =>
   async <T>(sql: string, params: unknown[] = []) =>
     (await client.query(sql, params)).rows.map(camel) as T[];
 

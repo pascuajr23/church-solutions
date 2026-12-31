@@ -67,3 +67,13 @@ export function readPerson(form: FormData) {
       : null,
   };
 }
+
+export const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Dates without a time, written like 2027-01-31, in Manila. */
+export const dateOf = (iso: string) => toInput(iso).slice(0, 10);
+export const thisMonth = () => dateOf(new Date().toISOString()).slice(0, 7);
+export const addDays = (date: string, days: number) =>
+  new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+export const addMonths = (month: string, months: number) =>
+  new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1 + months)).toISOString().slice(0, 7);

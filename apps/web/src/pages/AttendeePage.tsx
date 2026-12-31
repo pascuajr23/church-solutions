@@ -1,14 +1,17 @@
-import type { AttendeeDetail, Branch, DgroupSummary, IssuedId } from '@church/api-contract';
+import type { AttendeeDetail, Branch, DgroupSummary, IssuedId, MinistrySummary } from '@church/api-contract';
 import { type FormEvent, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Accounts } from '../admin/UsersPage';
-import { useAction, useApi } from '../api';
+import { useQuery } from '@tanstack/react-query';
+import { type ApiError, call, useAction, useApi } from '../api';
 import { CardWithActions, Window } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
 import { ReprintButton } from '../components/ReprintCard';
+import { MemberDialog } from '../ministries/MemberDialog';
 import { Banner, Dialog, ErrorBanner, Field, Loaded, Status } from '../components/ui';
 import { dateTime, fieldText, readPerson, shortDate } from '../lib';
-import { useCan, useSettings } from '../session';
+import { useCan, useMe, useSettings } from '../session';
+import { ministryText } from './AttendeesPage';
 
 export function AttendeePage() {
   const { id = '' } = useParams();
@@ -23,7 +26,7 @@ function Profile({ person }: { person: AttendeeDetail }) {
   const params = { id: person.id };
   const can = useCan();
   const { churchName } = useSettings();
-  const [mode, setMode] = useState<'view' | 'edit' | 'rotate' | 'erase' | 'dgroup'>('view');
+  const [mode, setMode] = useState<'view' | 'edit' | 'rotate' | 'erase' | 'dgroup' | 'ministry'>('view');
   const [card, setCard] = useState<IssuedId | null>(null);
   const rotate = useAction<'rotateQr', IssuedId>('rotateQr', (issued) => {
     setCard(issued);
@@ -33,6 +36,9 @@ function Profile({ person }: { person: AttendeeDetail }) {
   const erase = useAction('eraseAttendee', () => setMode('view'));
   const erased = person.status === 'erased';
   const { guardian } = person;
+  // System administrators see the card right away. Everyone else with the permission asks for it.
+  const always = useMe().roles.includes('System Administrator') && person.status === 'active';
+  const ministries = useApi<MinistrySummary[]>('listMinistries').data?.filter((m) => m.canEdit) ?? [];
   const groupName = (g: { id: string; name: string }) =>
     can('dgroup.manage') ? <Link to={`/dgroups/${g.id}`}>{g.name}</Link> : g.name;
 
@@ -54,7 +60,9 @@ function Profile({ person }: { person: AttendeeDetail }) {
         </h1>
         {!erased && (
           <div className="actions">
-            {person.status === 'active' && <ReprintButton attendeeId={person.id} onCard={setCard} />}
+            {person.status === 'active' && !always && (
+              <ReprintButton attendeeId={person.id} onCard={setCard} />
+            )}
             {can('attendee.write') && (
               <>
                 <button onClick={() => setMode('edit')}>Edit details</button>
@@ -72,88 +80,100 @@ function Profile({ person }: { person: AttendeeDetail }) {
           Personal details were permanently erased. Attendance is kept so event totals stay correct.
         </Banner>
       )}
-      <div className="id-strip">
-        <Window churchId={person.churchId} />
-      </div>
-      <dl>
-        <div>
-          <dt>Church ID</dt>
-          <dd>{person.churchId}</dd>
+      {!always && (
+        <div className="id-strip">
+          <Window churchId={person.churchId} />
         </div>
-        <div>
-          <dt>Status</dt>
-          <dd>
-            <Status value={person.status} />
-          </dd>
-        </div>
-        {!erased && (
-          <>
+      )}
+      <div className="profile">
+        {always && <PersonCard id={person.id} />}
+        <dl>
+          <div>
+            <dt>Church ID</dt>
+            <dd>{person.churchId}</dd>
+          </div>
+          <div>
+            <dt>Status</dt>
+            <dd>
+              <Status value={person.status} />
+            </dd>
+          </div>
+          {!erased && (
+            <>
+              <div>
+                <dt>Birth date</dt>
+                <dd>
+                  {person.birthDate ? `${shortDate(person.birthDate)} (age ${person.age})` : 'Not recorded'}
+                </dd>
+              </div>
+              <div>
+                <dt>Phone</dt>
+                <dd>{person.phone ?? 'None'}</dd>
+              </div>
+              <div>
+                <dt>Email</dt>
+                <dd>{person.email ?? 'None'}</dd>
+              </div>
+            </>
+          )}
+          <div>
+            <dt>Satellite</dt>
+            <dd>{person.branchName}</dd>
+          </div>
+          <div>
+            <dt>Privacy consent</dt>
+            <dd>{person.consentRecordedAt ? shortDate(person.consentRecordedAt) : 'Not recorded'}</dd>
+          </div>
+          {!erased && (
             <div>
-              <dt>Birth date</dt>
+              <dt>D-group</dt>
               <dd>
-                {shortDate(person.birthDate)} (age {person.age})
+                {person.dgroup ? groupName(person.dgroup) : 'None'}{' '}
+                {can('dgroup.manage') && (
+                  <button className="link" onClick={() => setMode('dgroup')}>
+                    Change
+                  </button>
+                )}
               </dd>
             </div>
+          )}
+          {!erased && (
             <div>
-              <dt>Phone</dt>
-              <dd>{person.phone ?? 'None'}</dd>
+              <dt>Ministries</dt>
+              <dd>
+                {person.ministries.map(ministryText).join('; ') || 'None'}{' '}
+                {person.status === 'active' && ministries.length > 0 && (
+                  <button className="link" onClick={() => setMode('ministry')}>
+                    Change
+                  </button>
+                )}
+              </dd>
             </div>
+          )}
+          {person.leads.length > 0 && (
             <div>
-              <dt>Email</dt>
-              <dd>{person.email ?? 'None'}</dd>
+              <dt>Leads</dt>
+              <dd>
+                {person.leads.map((g, i) => (
+                  <span key={g.id}>
+                    {i > 0 && ', '}
+                    {groupName(g)}
+                  </span>
+                ))}
+              </dd>
             </div>
-          </>
-        )}
-        <div>
-          <dt>Satellite</dt>
-          <dd>{person.branchName}</dd>
-        </div>
-        <div>
-          <dt>Privacy consent</dt>
-          <dd>{shortDate(person.consentRecordedAt)}</dd>
-        </div>
-        {!erased && (
-          <div>
-            <dt>D-group</dt>
-            <dd>
-              {person.dgroup ? groupName(person.dgroup) : 'None'}{' '}
-              {can('dgroup.manage') && (
-                <button className="link" onClick={() => setMode('dgroup')}>
-                  Change
-                </button>
-              )}
-            </dd>
-          </div>
-        )}
-        {!erased && (
-          <div>
-            <dt>Volunteer work</dt>
-            <dd>{person.volunteerRoles.join(', ') || 'None'}</dd>
-          </div>
-        )}
-        {person.leads.length > 0 && (
-          <div>
-            <dt>Leads</dt>
-            <dd>
-              {person.leads.map((g, i) => (
-                <span key={g.id}>
-                  {i > 0 && ', '}
-                  {groupName(g)}
-                </span>
-              ))}
-            </dd>
-          </div>
-        )}
-        {person.staffRoles && !can('user.manage') && (
-          <div>
-            <dt>Staff account</dt>
-            <dd>{person.staffRoles.join(', ') || 'No roles'}</dd>
-          </div>
-        )}
-      </dl>
+          )}
+          {person.staffRoles && !can('user.manage') && (
+            <div>
+              <dt>Roles</dt>
+              <dd>{person.staffRoles.join(', ') || 'No roles'}</dd>
+            </div>
+          )}
+        </dl>
+      </div>
       {!erased && can('user.manage') && (
         <section>
-          <h2>Staff access</h2>
+          <h2>Roles and sign-in</h2>
           <Accounts
             show={(u) => u.attendeeId === person.id}
             person={{
@@ -238,6 +258,14 @@ function Profile({ person }: { person: AttendeeDetail }) {
           </table>
         )}
       </section>
+      {mode === 'ministry' && (
+        <MemberDialog
+          person={{ id: person.id, name: `${person.firstName} ${person.lastName}` }}
+          ministries={ministries}
+          memberOf={person.ministries}
+          onClose={() => setMode('view')}
+        />
+      )}
       {mode === 'dgroup' && <ChangeDgroup person={person} onClose={() => setMode('view')} />}
       {mode === 'rotate' && (
         <Dialog
@@ -294,6 +322,21 @@ function Profile({ person }: { person: AttendeeDetail }) {
   );
 }
 
+function PersonCard({ id }: { id: string }) {
+  const { churchName } = useSettings();
+  // Kept while the page is open, because every request for a card is written in the audit log.
+  const card = useQuery<IssuedId, ApiError>({
+    queryKey: ['showCard', id],
+    queryFn: () => call('showCard', { params: { id } }),
+    staleTime: Infinity,
+  });
+  return (
+    <section className="person-card">
+      <Loaded of={card}>{(issued) => <CardWithActions card={issued} churchName={churchName} />}</Loaded>
+    </section>
+  );
+}
+
 function ChangeDgroup({ person, onClose }: { person: AttendeeDetail; onClose: () => void }) {
   const groups = useApi<DgroupSummary[]>('listDgroups');
   const add = useAction('addDgroupMember', onClose);
@@ -347,10 +390,6 @@ function Edit({ person, onClose }: { person: AttendeeDetail; onClose: () => void
         ...readPerson(form),
         status: fieldText(form, 'status') as 'active',
         branchId: fieldText(form, 'branchId') || person.branchId,
-        volunteerRoles: fieldText(form, 'volunteerRoles')
-          .split(',')
-          .map((r) => r.trim())
-          .filter(Boolean),
       },
     });
   };
@@ -360,13 +399,6 @@ function Edit({ person, onClose }: { person: AttendeeDetail; onClose: () => void
         Edit {person.firstName} {person.lastName}
       </h1>
       <PersonFields person={person} error={save.error} />
-      <Field
-        label="Volunteer work (optional)"
-        name="volunteerRoles"
-        defaultValue={person.volunteerRoles.join(', ')}
-        hint="What this person can serve as, separated by commas. For example: Usher, Sound."
-        error={save.error}
-      />
       <div className="field">
         <label htmlFor="branch">Satellite</label>
         <select id="branch" name="branchId" key={branches.data?.length} defaultValue={person.branchId}>

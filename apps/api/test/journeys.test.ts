@@ -123,7 +123,7 @@ test('minors need a consenting guardian, and stay unnamed in public', async () =
   );
   assert.equal(look.displayName, null);
 
-  const leader = await w.staff('D-group Leader');
+  const leader = await w.staff('Registration Personnel');
   expectError(
     await leader.client.post('/attendees', person({ birthDate: '2014-01-01' })),
     'GUARDIAN_REQUIRED',
@@ -133,7 +133,6 @@ test('minors need a consenting guardian, and stay unnamed in public', async () =
   );
   ok(await leader.client.post(`/events/${id}/registrations`, { attendeeId: kid.id }));
   assert.equal(ok(await w.admin.get(`/attendees/${kid.id}`)).guardian.consentBy, 'staff');
-  expectError(await leader.client.get(`/attendees/${kid.id}`), 'FORBIDDEN');
 });
 
 test('someone not registered is admitted only after the ministry head approves', async () => {

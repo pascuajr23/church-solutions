@@ -57,8 +57,13 @@ export class VolunteersController {
   }
 
   @Route('takeSlot')
-  async take(@Context() ctx: Ctx, @Body() body: Parsed<'takeSlot'>) {
-    await this.volunteers.take(ctx, body);
+  take(@Context() ctx: Ctx, @Body() body: Parsed<'takeSlot'>) {
+    return this.volunteers.take(ctx, body);
+  }
+
+  @Route('setAvailability')
+  async setAvailability(@Context() ctx: Ctx, @Body() body: Parsed<'availability'>) {
+    await this.volunteers.setAvailability(ctx, body);
     return {};
   }
 

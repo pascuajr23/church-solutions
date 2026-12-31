@@ -5,7 +5,8 @@ import { type ApiError, useAction, useApi } from '../api';
 import { type Card, CardWithActions } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
 import { Scanner } from '../components/Scanner';
-import { Banner, ErrorBanner, Field, Headline } from '../components/ui';
+import { Banner, ErrorBanner, Field, Headline, Skeleton } from '../components/ui';
+import { bannerUrl } from '../events/BannerPhoto';
 import { dateTime, fieldText, longDate, readPerson, sessionLabel, time } from '../lib';
 import { useSettings } from '../session';
 import { t } from '../strings';
@@ -29,7 +30,7 @@ export function RegisterPage() {
   if (!event.data)
     return (
       <PublicLayout>
-        <p role="status">{t.loading}</p>
+        <Skeleton />
       </PublicLayout>
     );
 
@@ -70,6 +71,9 @@ export function RegisterPage() {
 
   return (
     <PublicLayout>
+      {e.bannerVersion && (
+        <img className="banner-photo no-print" src={bannerUrl({ ...e, eventCode: code })} alt="" />
+      )}
       <div className="public-grid">
         <header className="event-head no-print">
           <p className="pill">{t.availability[e.availability]}</p>

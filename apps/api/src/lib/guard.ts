@@ -24,7 +24,9 @@ export class AccessGuard implements CanActivate {
 
     if (route.access === 'public') {
       // A whole congregation can share one Wi-Fi address, so these limits are per minute and generous.
-      if (route.path !== '/public/settings')
+      // Photos have their own limit, so a home page full of them never blocks signing up.
+      if (route.path.endsWith('/banner')) rateLimit('banner', req.clientIp, 3000);
+      else if (route.path !== '/public/settings')
         rateLimit(route.method, req.clientIp, route.method === 'GET' ? 300 : 120);
     } else await this.authorize(route, req);
 

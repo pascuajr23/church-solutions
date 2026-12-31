@@ -2,6 +2,7 @@ import type { AttendeeSummary, Dgroup, DgroupSummary } from '@church/api-contrac
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useAction, useApi } from '../api';
+import { PeopleLinks } from '../components/PeopleLinks';
 import { PersonPicker } from '../components/PersonPicker';
 import { Banner, Dialog, ErrorBanner, Loaded } from '../components/ui';
 import { shortDate } from '../lib';
@@ -31,12 +32,10 @@ function Details({ group }: { group: Dgroup }) {
   const remove = useAction('removeDgroupMember', () => setRemoving(null));
   return (
     <>
-      <p>
-        <Link to="/dgroups">All D-groups</Link>
-      </p>
+      <PeopleLinks />
       <div className="title-row">
         <h1>{group.name}</h1>
-        {can('dgroup.manage') && (
+        {group.canEdit && (
           <div className="actions">
             <button onClick={() => setMode('edit')}>Edit</button>
             <button onClick={() => setMode('delete')}>Delete</button>

@@ -1,5 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Candidate, IssuedId, Parsed, PublicEvent, PublicRegistration } from '@church/api-contract';
+import type {
+  Candidate,
+  IssuedId,
+  Parsed,
+  PublicEvent,
+  PublicEvents,
+  PublicRegistration,
+} from '@church/api-contract';
 import { AttendeesService, type Match, QR_PREFIX } from '../attendees/attendees.service.js';
 import { availability, type OpenEvent, RegistrationsService } from '../events/registrations.service.js';
 import { audit } from '../lib/audit.js';
@@ -11,7 +18,7 @@ import { isMinor, mask } from '../lib/people.js';
 import { rateLimit } from '../lib/rate-limit.js';
 
 /** Public callers see a masked name for adults and no name at all for minors. */
-const publicName = (p: { firstName: string; lastName: string; birthDate: string }) =>
+const publicName = (p: { firstName: string; lastName: string; birthDate: string | null }) =>
   isMinor(p.birthDate) ? null : mask(`${p.firstName} ${p.lastName}`);
 
 @Injectable()
@@ -23,9 +30,40 @@ export class PublicService {
     @Inject(RegistrationsService) private readonly registrations: RegistrationsService,
   ) {}
 
+  // shortcut: shows the 60 nearest events, add paging when a church runs more than that
+  async events(): Promise<PublicEvents> {
+    const rows = await this.db.query<OpenEvent & Omit<PublicEvents['events'][number], 'availability'>>(
+      `SELECT id, event_code, name, location_text, starts_at, ends_at, reg_opens_at, reg_closes_at, capacity, status, branch_id,
+         (SELECT extract(epoch FROM updated_at)::text FROM event_banners WHERE event_id = e.id) AS banner_version,
+         (SELECT count(*)::int FROM event_sessions s WHERE s.event_id = e.id) AS session_count,
+         (SELECT count(*)::int FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered') AS registered_count
+       FROM events e WHERE status IN ('published', 'closed') AND NOT recurring AND ends_at > now() ORDER BY starts_at, id LIMIT 60`,
+    );
+    const weekly = await this.db.query<PublicEvents['weekly'][number]>(
+      `SELECT id, name, location_text, (SELECT json_agg(json_build_object('name', w.name, 'weekday', w.weekday,
+           'startTime', to_char(w.start_time, 'HH24:MI'), 'endTime', to_char(w.end_time, 'HH24:MI')) ORDER BY w.weekday, w.start_time, w.id)
+         FROM weekly_times w WHERE w.event_id = e.id) AS times
+       FROM events e WHERE recurring AND status = 'published' ORDER BY lower(name), id`,
+    );
+    return {
+      weekly,
+      events: rows.map((e) => ({
+        eventCode: e.eventCode,
+        name: e.name,
+        locationText: e.locationText,
+        startsAt: e.startsAt,
+        endsAt: e.endsAt,
+        regOpensAt: e.regOpensAt,
+        bannerVersion: e.bannerVersion,
+        sessionCount: e.sessionCount,
+        availability: availability(e),
+      })) as unknown as PublicEvents['events'],
+    };
+  }
+
   async event(code: string): Promise<PublicEvent> {
     const [row] = await this.db.query<OpenEvent & Omit<PublicEvent, 'availability' | 'regOpensAt'>>(
-      `SELECT id, event_code, name, description, location_text, starts_at, ends_at, timezone, reg_opens_at, reg_closes_at, capacity, status, branch_id,
+      `SELECT id, event_code, name, description, location_text, starts_at, ends_at, timezone, reg_opens_at, reg_closes_at, capacity, status, branch_id, (SELECT extract(epoch FROM updated_at)::text FROM event_banners WHERE event_id = e.id) AS banner_version,
          (SELECT json_agg(json_build_object('name', s.name, 'startsAt', s.starts_at, 'endsAt', s.ends_at) ORDER BY s.starts_at, s.id)
           FROM event_sessions s WHERE s.event_id = e.id) AS sessions,
          (SELECT count(*)::int FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered') AS registered_count
@@ -33,8 +71,18 @@ export class PublicService {
       [code.toLowerCase()],
     );
     if (!row) throw new AppError('NOT_FOUND');
-    const { eventCode, name, description, locationText, startsAt, endsAt, timezone, sessions, regOpensAt } =
-      row;
+    const {
+      eventCode,
+      name,
+      description,
+      locationText,
+      startsAt,
+      endsAt,
+      timezone,
+      sessions,
+      regOpensAt,
+      bannerVersion,
+    } = row;
     return {
       eventCode,
       name,
@@ -45,6 +93,7 @@ export class PublicService {
       timezone,
       sessions,
       regOpensAt: regOpensAt.toISOString(),
+      bannerVersion,
       availability: availability(row),
     };
   }

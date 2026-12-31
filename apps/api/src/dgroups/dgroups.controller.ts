@@ -12,6 +12,17 @@ export class DgroupsController {
     return this.dgroups.list(ctx);
   }
 
+  @Route('listOpenDgroups')
+  directory(@Context() ctx: Ctx) {
+    return this.dgroups.directory(ctx);
+  }
+
+  @Route('joinDgroup')
+  async join(@Context() ctx: Ctx, @Body() body: Parsed<'joinDgroup'>) {
+    await this.dgroups.join(ctx, body.dgroupId);
+    return {};
+  }
+
   @Route('createDgroup')
   create(@Context() ctx: Ctx, @Body() body: Parsed<'saveDgroup'>) {
     return this.dgroups.create(ctx, body);
