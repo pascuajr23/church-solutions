@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Me, Parsed, Permission } from '@church/api-contract';
+import type { Me, Parsed, Place } from '@church/api-contract';
 import { hash, verify } from '@node-rs/argon2';
+import { Access, type BranchNode, type Grant, type Tree, treeOf } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { CONFIG, type Config } from '../lib/config.js';
 import { hashToken, newToken, newTotpSecret, seal, unseal, verifyTotp } from '../lib/crypto.js';
@@ -88,34 +89,69 @@ export class AuthService {
     return used.length > 0;
   }
 
-  async authenticate(cookieHeader: string | undefined): Promise<Actor | null> {
+  private tree?: { at: number; value: Tree };
+
+  /** Kept for a few seconds, because every request needs it and satellites rarely change. */
+  private async branchTree() {
+    if (!this.tree || Date.now() - this.tree.at > 5000)
+      this.tree = {
+        at: Date.now(),
+        value: treeOf(await this.db.query<BranchNode>('SELECT id, parent_id FROM branches')),
+      };
+    return this.tree.value;
+  }
+
+  branchesChanged() {
+    this.tree = undefined;
+  }
+
+  /** `place` narrows lists to one satellite or hub. It never adds anything. */
+  async authenticate(cookieHeader: string | undefined, place?: string): Promise<Actor | null> {
     const token = cookieHeader
       ?.split(/;\s*/)
       .find((c) => c.startsWith(COOKIE + '='))
       ?.slice(COOKIE.length + 1);
     if (!token) return null;
     const sessionHash = hashToken(token);
-    const [row] = await this.db.query<Omit<Actor, 'permissions'> & { permissions: Permission[] }>(
-      `WITH s AS (
-         UPDATE sessions SET last_seen_at = now()
-         WHERE token_hash = $1 AND last_seen_at > now() - interval '30 minutes' AND created_at > now() - interval '12 hours'
-         RETURNING user_id, csrf_token)
-       SELECT u.id, u.email, u.full_name, s.csrf_token, $1 AS session_hash,
-         ARRAY(SELECT permission FROM user_permissions p WHERE p.user_id = u.id) AS permissions
-       FROM s JOIN users u ON u.id = s.user_id WHERE u.status = 'active'`,
+    const [row] = await this.db.query<Omit<Actor, 'permissions' | 'access'> & { grants: Grant[] }>(
+      `WITH seen AS (UPDATE sessions SET last_seen_at = now()
+         WHERE token_hash = $1 AND last_seen_at BETWEEN now() - interval '30 minutes' AND now() - interval '1 minute')
+       SELECT u.id, u.email, u.full_name, u.attendee_id, a.branch_id AS home_branch_id, s.csrf_token, $1 AS session_hash,
+         COALESCE((SELECT json_agg(json_build_object('permission', p.permission, 'branchId', p.branch_id))
+                   FROM user_permissions p WHERE p.user_id = u.id), '[]') AS grants
+       FROM sessions s JOIN users u ON u.id = s.user_id JOIN attendees a ON a.id = u.attendee_id
+       WHERE s.token_hash = $1 AND s.last_seen_at > now() - interval '30 minutes' AND s.created_at > now() - interval '12 hours'
+         AND u.status = 'active'`,
       [sessionHash],
     );
-    return row ? { ...row, permissions: new Set(row.permissions) } : null;
+    if (!row) return null;
+    const { grants, ...actor } = row;
+    const access = new Access(grants, await this.branchTree(), actor.homeBranchId, place);
+    return { ...actor, access, permissions: access.permissions };
   }
 
   async me(actor: Actor): Promise<Me> {
-    const [row] = await this.db.query<{ mfaEnabled: boolean; roles: string[] }>(
-      `SELECT mfa_enabled, ARRAY(SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id ORDER BY 1) AS roles
+    const [row] = await this.db.query<Pick<Me, 'mfaEnabled' | 'roles' | 'home'>>(
+      `SELECT mfa_enabled, (SELECT json_build_object('id', id, 'name', name) FROM branches WHERE id = $2) AS home, ARRAY(SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id ORDER BY 1) AS roles
        FROM users u WHERE id = $1`,
-      [actor.id],
+      [actor.id, actor.homeBranchId],
     );
-    const { id, email, fullName, csrfToken } = actor;
-    return { id, email, fullName, csrfToken, permissions: [...actor.permissions], ...row! };
+    const places = await this.db.query<Place>(
+      `SELECT id, name, kind, parent_id FROM branches WHERE id = ANY($1)
+       ORDER BY (SELECT count(*) FROM branch_tree t WHERE t.descendant_id = branches.id), lower(name)`,
+      [[...actor.access.places()]],
+    );
+    const { id, email, fullName, csrfToken, attendeeId } = actor;
+    return {
+      id,
+      email,
+      fullName,
+      csrfToken,
+      attendeeId,
+      permissions: [...actor.permissions],
+      places,
+      ...row!,
+    };
   }
 
   logout(actor: Actor) {

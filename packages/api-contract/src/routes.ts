@@ -7,8 +7,10 @@ export interface RouteDef {
   summary: string;
   /** 'public' needs no session, 'session' needs any signed-in user, a list needs any one of them. */
   access: 'public' | 'session' | Permission | readonly Permission[];
-  /** The :id event must be assigned to the user, unless they hold event.all. */
+  /** The user must hold the permission at the :id event's place, and it is their own event or they hold event.all there. Volunteers on registration or check-in duty also pass. */
   eventScoped?: boolean;
+  /** The user must hold the permission at the place the :id record belongs to. Anyone else gets NOT_FOUND. */
+  on?: 'branch' | 'attendee' | 'user' | 'location' | 'ministry' | 'glc_class';
   body?: SchemaName;
   errors?: readonly ErrorCode[];
 }
@@ -95,12 +97,6 @@ export const routes = {
     access: 'user.manage',
     errors: ['FORBIDDEN', 'NOT_FOUND'],
   },
-  staffDirectory: {
-    method: 'GET',
-    path: '/staff-directory',
-    summary: 'Active staff names, for assigning to events',
-    access: 'event.manage',
-  },
   listRoles: { method: 'GET', path: '/roles', summary: 'List roles', access: ['role.manage', 'user.manage'] },
   createRole: {
     method: 'POST',
@@ -131,7 +127,8 @@ export const routes = {
     method: 'PATCH',
     path: '/branches/:id',
     summary: 'Update a satellite',
-    access: 'branch.manage',
+    access: ['branch.manage', 'branch.settings'],
+    on: 'branch',
     body: 'updateBranch',
     errors: ['NOT_FOUND'],
   },
@@ -160,6 +157,7 @@ export const routes = {
     path: '/locations/:id',
     summary: 'Update a location, also on the events held there',
     access: 'location.manage',
+    on: 'location',
     body: 'saveLocation',
     errors: ['LOCATION_EXISTS', 'NOT_FOUND'],
   },
@@ -198,6 +196,7 @@ export const routes = {
     path: '/attendees/:id',
     summary: 'Attendee profile and history',
     access: 'attendee.read',
+    on: 'attendee',
     errors: ['NOT_FOUND'],
   },
   updateAttendee: {
@@ -205,6 +204,7 @@ export const routes = {
     path: '/attendees/:id',
     summary: 'Update an attendee',
     access: 'attendee.write',
+    on: 'attendee',
     body: 'updateAttendee',
     errors: ['GUARDIAN_REQUIRED', 'NOT_FOUND'],
   },
@@ -213,6 +213,7 @@ export const routes = {
     path: '/attendees/:id/card',
     summary: 'Show an existing ID card again, for reprinting (recorded in the audit log)',
     access: 'attendee.reprint',
+    on: 'attendee',
     errors: ['NOT_FOUND', 'CARD_NOT_KEPT'],
   },
   rotateQr: {
@@ -220,6 +221,7 @@ export const routes = {
     path: '/attendees/:id/qr/rotate',
     summary: 'Issue a new QR code and cancel the old one',
     access: 'attendee.write',
+    on: 'attendee',
     errors: ['NOT_FOUND'],
   },
   verifyGuardian: {
@@ -227,6 +229,7 @@ export const routes = {
     path: '/attendees/:id/guardian-consent/verify',
     summary: 'Record that staff confirmed guardian consent',
     access: 'attendee.write',
+    on: 'attendee',
     errors: ['NOT_FOUND'],
   },
   eraseAttendee: {
@@ -234,6 +237,7 @@ export const routes = {
     path: '/attendees/:id/erase',
     summary: 'Permanently erase personal details but keep attendance totals',
     access: 'attendee.erase',
+    on: 'attendee',
     body: 'eraseAttendee',
     errors: ['NOT_FOUND', 'CONFLICT'],
   },
@@ -242,6 +246,7 @@ export const routes = {
     path: '/attendees/:id/merge',
     summary: 'Move everything from a duplicate record to this one, then erase the duplicate',
     access: 'attendee.erase',
+    on: 'attendee',
     body: 'mergeAttendee',
     errors: ['NOT_FOUND', 'CONFLICT'],
   },
@@ -319,21 +324,6 @@ export const routes = {
     eventScoped: true,
     body: 'eventAction',
     errors: ['INVALID_TRANSITION'],
-  },
-  getEventStaff: {
-    method: 'GET',
-    path: '/events/:id/staff',
-    summary: 'Staff assigned to an event',
-    access: 'event.manage',
-    eventScoped: true,
-  },
-  setEventStaff: {
-    method: 'PUT',
-    path: '/events/:id/staff',
-    summary: 'Assign staff to an event',
-    access: 'event.manage',
-    eventScoped: true,
-    body: 'eventStaff',
   },
   listVolunteers: {
     method: 'GET',
@@ -525,6 +515,7 @@ export const routes = {
     path: '/ministries/:id/delete',
     summary: 'Remove a ministry whose roles are not in use',
     access: 'ministry.manage',
+    on: 'ministry',
     errors: ['NOT_FOUND', 'ROLE_IN_USE'],
   },
   setMinistryMember: {
@@ -740,10 +731,167 @@ export const routes = {
     errors: ['NOT_FOUND'],
   },
 
+  dgroupMeetings: {
+    method: 'GET',
+    path: '/dgroups/:id/meetings',
+    summary: 'Meetings of a D-group and who came',
+    access: 'session',
+  },
+  logDgroupMeeting: {
+    method: 'POST',
+    path: '/dgroups/:id/meetings',
+    summary: 'Write down a meeting of a D-group the user leads',
+    access: 'session',
+    body: 'dgroupMeeting',
+    errors: ['FORBIDDEN', 'NOT_FOUND'],
+  },
+  updateDgroupMeeting: {
+    method: 'PUT',
+    path: '/dgroups/:id/meetings/:meetingId',
+    summary: 'Correct a meeting',
+    access: 'session',
+    body: 'dgroupMeeting',
+    errors: ['FORBIDDEN', 'NOT_FOUND'],
+  },
+  deleteDgroupMeeting: {
+    method: 'POST',
+    path: '/dgroups/:id/meetings/:meetingId/delete',
+    summary: 'Remove a meeting that was written down by mistake',
+    access: 'session',
+    errors: ['FORBIDDEN', 'NOT_FOUND'],
+  },
+  dgroupActivity: {
+    method: 'GET',
+    path: '/dgroup-activity',
+    summary: 'When each person last came to a D-group. Query: q, show (all, late, none), cursor',
+    access: 'dgroup.manage',
+  },
+  dgroupOverview: {
+    method: 'GET',
+    path: '/dgroup-overview',
+    summary: 'Totals and last meeting of every D-group',
+    access: 'dgroup.manage',
+  },
+
+  listGlcCourses: {
+    method: 'GET',
+    path: '/glc/courses',
+    summary: 'GLC courses in order',
+    access: 'session',
+  },
+  createGlcCourse: {
+    method: 'POST',
+    path: '/glc/courses',
+    summary: 'Add a GLC course',
+    access: 'glc.catalog',
+    body: 'saveGlcCourse',
+    errors: ['CONFLICT'],
+  },
+  updateGlcCourse: {
+    method: 'PUT',
+    path: '/glc/courses/:id',
+    summary: 'Change a GLC course',
+    access: 'glc.catalog',
+    body: 'saveGlcCourse',
+    errors: ['NOT_FOUND', 'CONFLICT'],
+  },
+  listGlcClasses: {
+    method: 'GET',
+    path: '/glc/classes',
+    summary: 'GLC classes. Query: when (now, past)',
+    access: 'glc.manage',
+  },
+  createGlcClass: {
+    method: 'POST',
+    path: '/glc/classes',
+    summary: 'Start a GLC class',
+    access: 'glc.manage',
+    body: 'saveGlcClass',
+    errors: ['NOT_FOUND'],
+  },
+  getGlcClass: {
+    method: 'GET',
+    path: '/glc/classes/:id',
+    summary: 'One GLC class with its sessions, students and attendance',
+    access: 'glc.manage',
+    on: 'glc_class',
+  },
+  updateGlcClass: {
+    method: 'PUT',
+    path: '/glc/classes/:id',
+    summary: 'Change a GLC class and its dates',
+    access: 'glc.manage',
+    on: 'glc_class',
+    body: 'saveGlcClass',
+    errors: ['NOT_FOUND', 'SESSION_IN_USE', 'INVALID_TRANSITION'],
+  },
+  setGlcClassStatus: {
+    method: 'POST',
+    path: '/glc/classes/:id/status',
+    summary: 'Finish, cancel or reopen a GLC class',
+    access: 'glc.manage',
+    on: 'glc_class',
+    body: 'glcClassStatus',
+  },
+  enrollGlc: {
+    method: 'POST',
+    path: '/glc/classes/:id/students',
+    summary: 'Enroll someone, also from another satellite',
+    access: 'glc.manage',
+    on: 'glc_class',
+    body: 'glcEnroll',
+    errors: ['ALREADY_ENROLLED', 'ID_NOT_FOUND', 'INVALID_TRANSITION'],
+  },
+  updateGlcEnrollment: {
+    method: 'POST',
+    path: '/glc/classes/:id/enrollment',
+    summary: 'Record requirements, or complete or drop a student',
+    access: 'glc.manage',
+    on: 'glc_class',
+    body: 'glcEnrollment',
+    errors: ['NOT_FOUND', 'NOT_FINISHED'],
+  },
+  setGlcAttendance: {
+    method: 'POST',
+    path: '/glc/classes/:id/attendance',
+    summary: 'Record who came to one class session',
+    access: 'glc.manage',
+    on: 'glc_class',
+    body: 'glcAttendance',
+    errors: ['NOT_FOUND'],
+  },
+  myGlc: {
+    method: 'GET',
+    path: '/my/glc',
+    summary: 'GLC classes of the signed-in person',
+    access: 'session',
+  },
+
+  listBackups: {
+    method: 'GET',
+    path: '/backups',
+    summary: 'Database backups kept on the server',
+    access: 'backup.download',
+  },
+  downloadBackup: {
+    method: 'POST',
+    path: '/backups/download',
+    summary: 'Download one backup, after typing the password again',
+    access: 'backup.download',
+    body: 'downloadBackup',
+    errors: ['INVALID_LOGIN', 'NOT_FOUND'],
+  },
+
   publicSettings: {
     method: 'GET',
     path: '/public/settings',
     summary: 'Church name and privacy notice',
+    access: 'public',
+  },
+  publicSatellites: {
+    method: 'GET',
+    path: '/public/satellites',
+    summary: 'Satellites people can choose as their own',
     access: 'public',
   },
   publicEvents: {

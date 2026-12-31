@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { AuditEntry, Booking, Branch, Location, Parsed, PublicSettings } from '@church/api-contract';
+import { AuthService } from '../auth/auth.service.js';
 import { audit } from '../lib/audit.js';
 import { Db, PAGE_SIZE, toPage, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -7,12 +8,15 @@ import type { Ctx } from '../lib/route.js';
 
 @Injectable()
 export class SettingsService {
-  constructor(@Inject(Db) private readonly db: Db) {}
+  constructor(
+    @Inject(Db) private readonly db: Db,
+    @Inject(AuthService) private readonly auth: AuthService,
+  ) {}
 
   async settings(): Promise<PublicSettings> {
     return (
       await this.db.query<PublicSettings>(
-        'SELECT church_name, about, privacy_notice, privacy_contact FROM settings',
+        'SELECT church_name, about, privacy_notice, privacy_contact, terms, notice_version FROM settings',
       )
     )[0]!;
   }
@@ -21,41 +25,103 @@ export class SettingsService {
     const before = await this.settings();
     await this.db.tx(async (q) => {
       await q(
-        'UPDATE settings SET church_name = $1, privacy_notice = $2, privacy_contact = $3, about = COALESCE($4, about)',
-        [body.churchName, body.privacyNotice, body.privacyContact, body.about ?? null],
+        `UPDATE settings SET church_name = $1, privacy_notice = $2, privacy_contact = $3, about = COALESCE($4, about),
+           terms = COALESCE($5, terms), notice_version = notice_version + (privacy_notice <> $2)::int`,
+        [body.churchName, body.privacyNotice, body.privacyContact, body.about ?? null, body.terms ?? null],
       );
       await audit(q, ctx, 'settings.updated', 'settings', null, { before, after: body });
     });
   }
 
-  branches() {
-    return this.db.query<Branch>('SELECT id, code, name, is_active FROM branches ORDER BY created_at');
+  /** Their own satellite and the places where they have a role, so nobody sees satellites they do not work with. */
+  branches({ actor }: Ctx) {
+    return this.db.query<Branch>(
+      `SELECT id, code, name, is_active, kind, parent_id, address, contact, dgroup_warning_months FROM branches WHERE id = ANY($1)
+       ORDER BY (SELECT count(*) FROM branch_tree t WHERE t.descendant_id = branches.id), created_at`,
+      [[...actor.access.places(), actor.homeBranchId]],
+    );
   }
 
   createBranch(ctx: Ctx, body: Parsed<'createBranch'>) {
-    return this.db.tx(async (q) => {
-      const id = uuidv7();
-      await q('INSERT INTO branches (id, code, name) VALUES ($1, $2, $3)', [id, body.code, body.name]);
-      await audit(q, ctx, 'branch.created', 'branch', id, { after: body });
-      return { id };
-    });
+    if (!ctx.actor.access.can('branch.manage', body.parentId)) throw new AppError('NOT_FOUND');
+    return this.db
+      .tx(async (q) => {
+        const id = uuidv7();
+        await q('INSERT INTO branches (id, code, name, kind, parent_id) VALUES ($1, $2, $3, $4, $5)', [
+          id,
+          body.code,
+          body.name,
+          body.kind,
+          body.parentId,
+        ]);
+        if (body.kind === 'satellite') await q('SELECT add_default_ministries($1)', [id]);
+        await audit(q, ctx, 'branch.created', 'branch', id, { after: body });
+        return { id };
+      })
+      .finally(() => this.auth.branchesChanged());
   }
 
   updateBranch(ctx: Ctx, id: string, body: Parsed<'updateBranch'>) {
-    return this.db.tx(async (q) => {
-      const rows = await q('UPDATE branches SET name = $2, is_active = $3 WHERE id = $1 RETURNING id', [
-        id,
-        body.name,
-        body.isActive,
-      ]);
-      if (!rows.length) throw new AppError('NOT_FOUND');
-      await audit(q, ctx, 'branch.updated', 'branch', id, { after: body });
-    });
+    const { access } = ctx.actor;
+    return this.db
+      .tx(async (q) => {
+        const [before] = await q<Branch>(
+          'SELECT name, address, contact, dgroup_warning_months, is_active, kind, parent_id FROM branches WHERE id = $1 FOR UPDATE',
+          [id],
+        );
+        if (!before) throw new AppError('NOT_FOUND');
+        const next = {
+          isActive: body.isActive ?? before.isActive,
+          kind: body.kind ?? before.kind,
+          parentId: body.parentId ?? before.parentId,
+        };
+        const placed =
+          next.isActive !== before.isActive || next.kind !== before.kind || next.parentId !== before.parentId;
+        // The place someone manages is itself placed by whoever manages the one above it.
+        if (
+          placed &&
+          (before.kind === 'church' ||
+            !access.can('branch.manage', before.parentId) ||
+            !access.can('branch.manage', next.parentId))
+        )
+          throw new AppError('FORBIDDEN');
+        if (next.kind === 'hub' && before.kind === 'satellite') {
+          const people = await q('SELECT 1 FROM attendees WHERE branch_id = $1 LIMIT 1', [id]);
+          if (people.length)
+            throw new AppError('CONFLICT', {
+              title:
+                'People belong to this satellite, so it stays one. Place other satellites under it instead.',
+            });
+        }
+        await q(
+          `UPDATE branches SET name = $2, address = $3, contact = $4, dgroup_warning_months = $5, is_active = $6, kind = $7, parent_id = $8 WHERE id = $1`,
+          [
+            id,
+            body.name,
+            body.address,
+            body.contact,
+            body.dgroupWarningMonths,
+            next.isActive,
+            next.kind,
+            next.parentId,
+          ],
+        );
+        if (next.kind === 'satellite' && before.kind === 'hub')
+          await q('SELECT add_default_ministries($1)', [id]);
+        await audit(q, ctx, 'branch.updated', 'branch', id, { before, after: body });
+      })
+      .finally(() => this.auth.branchesChanged());
   }
 
-  locations() {
+  private places({ actor: { access } }: Ctx) {
+    return [...access.units('event.manage', 'location.manage', 'glc.manage'), ...access.audience];
+  }
+
+  locations(ctx: Ctx) {
     return this.db.query<Location>(
-      'SELECT id, name, address, seats, is_active FROM locations ORDER BY lower(name)',
+      `SELECT l.id, l.branch_id, b.name AS branch_name, l.name, l.address, l.seats, l.is_active FROM locations l JOIN branches b ON b.id = l.branch_id
+       WHERE l.branch_id = ANY($1) ORDER BY lower(b.name), lower(l.name)`,
+      [this.places(ctx)],
     );
   }
 
@@ -66,7 +132,7 @@ export class SettingsService {
     return this.db.query<Booking>(
       `SELECT e.location_id, e.id AS event_id, CASE WHEN v.may_see THEN s.name END AS session_name, s.starts_at, s.ends_at,
          CASE WHEN v.may_see THEN e.name END AS event_name
-       FROM events e CROSS JOIN LATERAL (
+       FROM events e JOIN locations l ON l.id = e.location_id AND l.branch_id = ANY($5) CROSS JOIN LATERAL (
          SELECT name, starts_at, ends_at FROM event_sessions WHERE event_id = e.id AND NOT e.recurring
          UNION ALL
          SELECT w.name, (d::date + w.start_time) AT TIME ZONE e.timezone, (d::date + w.end_time) AT TIME ZONE e.timezone
@@ -77,11 +143,15 @@ export class SettingsService {
          UNION ALL
          SELECT w.name, c.starts_at, c.ends_at FROM service_changes c JOIN weekly_times w ON w.id = c.weekly_time_id
          WHERE w.event_id = e.id AND c.starts_at IS NOT NULL) s
-       CROSS JOIN LATERAL (SELECT e.status <> 'draft' OR $3 OR EXISTS (
+       CROSS JOIN LATERAL (SELECT e.status <> 'draft' OR e.branch_id = ANY($3) OR EXISTS (
          SELECT 1 FROM event_staff f WHERE f.event_id = e.id AND f.user_id = $4) AS may_see) v
        WHERE e.location_id IS NOT NULL AND e.status IN ('draft', 'published', 'closed') AND s.starts_at < $2 AND s.ends_at > $1
-       ORDER BY s.starts_at, e.id`,
-      [new Date(start), new Date(end), ctx.actor.permissions.has('event.all'), ctx.actor.id],
+       UNION ALL
+       SELECT c.location_id, NULL, s.topic, s.starts_at, s.ends_at, c.name
+       FROM glc_sessions s JOIN glc_classes c ON c.id = s.class_id JOIN locations l ON l.id = c.location_id AND l.branch_id = ANY($5)
+       WHERE c.status <> 'cancelled' AND s.starts_at < $2 AND s.ends_at > $1
+       ORDER BY 4, 2`,
+      [new Date(start), new Date(end), ctx.actor.access.units('event.all'), ctx.actor.id, this.places(ctx)],
     );
   }
 
@@ -100,14 +170,13 @@ export class SettingsService {
            WHERE location_id = $1 AND (ends_at > now() OR (recurring AND status = 'published'))`,
           [id, body.name, body.address],
         );
-      } else
-        await q('INSERT INTO locations (id, name, address, is_active, seats) VALUES ($1, $2, $3, $4, $5)', [
-          locationId,
-          body.name,
-          body.address,
-          body.isActive,
-          body.seats ?? null,
-        ]);
+      } else {
+        if (!ctx.actor.access.can('location.manage', body.branchId)) throw new AppError('NOT_FOUND');
+        await q(
+          'INSERT INTO locations (id, branch_id, name, address, is_active, seats) VALUES ($1, $2, $3, $4, $5, $6)',
+          [locationId, body.branchId, body.name, body.address, body.isActive, body.seats ?? null],
+        );
+      }
       await audit(q, ctx, id ? 'location.updated' : 'location.created', 'location', locationId, {
         after: body,
       });
@@ -115,14 +184,21 @@ export class SettingsService {
     });
   }
 
-  async auditLog(filter: { entityId?: string; action?: string; cursor?: string }) {
+  async auditLog(ctx: Ctx, filter: { entityId?: string; action?: string; cursor?: string }) {
     const actionPrefix = filter.action ? filter.action.replace(/[\\%_]/g, '\\$&') : null;
     const rows = await this.db.query<AuditEntry>(
       `SELECT a.id, a.created_at, u.full_name AS actor_name, action, entity_type, entity_id, reason, before_json AS before, after_json AS after
        FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id
        WHERE ($1::text IS NULL OR entity_id = $1) AND ($2::text IS NULL OR action LIKE $2 || '%' ESCAPE '\\') AND ($3::bigint IS NULL OR a.id < $3)
+         AND (a.branch_id = ANY($4) OR (a.branch_id IS NULL AND $5))
        ORDER BY a.id DESC LIMIT ${PAGE_SIZE + 1}`,
-      [filter.entityId || null, actionPrefix, /^\d{1,18}$/.test(filter.cursor ?? '') ? filter.cursor : null],
+      [
+        filter.entityId || null,
+        actionPrefix,
+        /^\d{1,18}$/.test(filter.cursor ?? '') ? filter.cursor : null,
+        ctx.actor.access.units('audit.read'),
+        ctx.actor.access.canEverywhere('audit.read'),
+      ],
     );
     return toPage(rows);
   }

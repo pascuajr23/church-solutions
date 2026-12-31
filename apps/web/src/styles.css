@@ -1537,3 +1537,79 @@ section > :is(dl, table, form) {
 .weekly-list .hint {
   display: block;
 }
+
+/* Date, time and place on their own lines */
+.when {
+  display: grid;
+  gap: 0.75rem;
+}
+.when-one,
+.when-list li {
+  display: flex;
+  gap: 0.9rem;
+  align-items: center;
+}
+.when-list {
+  display: grid;
+  gap: 0.6rem;
+}
+.when-one > span:last-child > *,
+.when-list li > span:last-child > * {
+  display: block;
+}
+.when-one strong,
+.when-list strong {
+  font-weight: 600;
+}
+.when-tile {
+  display: grid;
+  flex: none;
+  width: 3.4rem;
+  padding: 0.35rem 0;
+  text-align: center;
+  line-height: 1.15;
+  background: var(--sand);
+  border-radius: 14px;
+}
+.when-tile span {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--gold);
+}
+.when-tile strong {
+  font-family: var(--display);
+  font-size: 1.35rem;
+}
+.when-place {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+.when-place svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--gold);
+}
+
+/* List and detail side by side */
+.split-open:empty {
+  display: none;
+}
+@media (max-width: 1023px) {
+  .split.has-open .split-list {
+    display: none;
+  }
+}
+@media (min-width: 1024px) {
+  .split.has-open {
+    display: grid;
+    grid-template-columns: minmax(20rem, 26rem) minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+  .split.has-open > * {
+    max-height: calc(100dvh - 8rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}

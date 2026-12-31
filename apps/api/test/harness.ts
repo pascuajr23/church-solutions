@@ -2,7 +2,7 @@ import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { ErrorCode, Me, OneTimeLink, Role } from '@church/api-contract';
+import type { Branch, ErrorCode, Me, OneTimeLink, Role } from '@church/api-contract';
 import pg from 'pg';
 import { createApp } from '../src/app.js';
 import { recordFor } from '../src/lib/account-record.js';
@@ -69,8 +69,17 @@ export interface World {
   owner: pg.Client;
   appDb: pg.Client;
   admin: Client;
+  church: Branch;
+  /** The first satellite. */
+  main: Branch;
+  /** Adds a satellite, or a hub, under the church or another place. */
+  place: (name: string, code: string, kind?: 'hub' | 'satellite', parentId?: string) => Promise<string>;
   anon: () => Client;
-  staff: (role: string) => Promise<{ client: Client; id: string; email: string; attendeeId: string }>;
+  /** Has the role at a satellite, which is also their own. Without one, both are the main satellite. */
+  staff: (
+    role: string,
+    at?: { home?: string; at?: string },
+  ) => Promise<{ client: Client; id: string; email: string; attendeeId: string }>;
   event: (
     by: Client,
     changes?: Record<string, unknown>,
@@ -133,7 +142,10 @@ export async function createWorld(): Promise<World> {
     `INSERT INTO users (id, email, full_name, attendee_id) VALUES ($1, 'admin@example.test', 'Test Admin', $2)`,
     [adminId, await recordFor(wrap(owner), 'admin@example.test', 'Test Admin')],
   );
-  await owner.query('INSERT INTO user_roles SELECT $1, id FROM roles WHERE is_system', [adminId]);
+  await owner.query(
+    `INSERT INTO user_roles SELECT $1, r.id, b.id FROM roles r, branches b WHERE r.is_system AND b.kind = 'church'`,
+    [adminId],
+  );
   await owner.query(`INSERT INTO password_links VALUES ($1, $2, now() + interval '1 day')`, [
     hashToken(token),
     adminId,
@@ -142,6 +154,9 @@ export async function createWorld(): Promise<World> {
   ok(await admin.post('/auth/password/set', { token, password: PASSWORD }));
   ok(await admin.login('admin@example.test'));
   const roles: Role[] = ok(await admin.get('/roles'));
+  const branches: Branch[] = ok(await admin.get('/branches'));
+  const church = branches.find((b) => b.kind === 'church')!;
+  const main = branches.find((b) => b.kind === 'satellite')!;
 
   return {
     app,
@@ -149,15 +164,22 @@ export async function createWorld(): Promise<World> {
     owner,
     appDb,
     admin,
+    church,
+    main,
+    async place(name, code, kind = 'satellite', parentId = church.id) {
+      return ok(await admin.post('/branches', { name, code, kind, parentId })).id;
+    },
     anon,
-    async staff(role) {
+    async staff(role, where = {}) {
       const email = `staff${++serial}@example.test`;
-      const record = ok(await admin.post('/attendees', person()));
+      const record = ok(await admin.post('/attendees', person({ branchId: where.home ?? main.id })));
       const link: OneTimeLink = ok(
         await admin.post('/users', {
           email,
           attendeeId: record.id,
-          roleIds: [roles.find((r) => r.name === role)!.id],
+          roles: [
+            { roleId: roles.find((r) => r.name === role)!.id, branchId: where.at ?? where.home ?? main.id },
+          ],
         }),
       );
       const client = anon();
@@ -174,6 +196,7 @@ export async function createWorld(): Promise<World> {
         regOpensAt: inHours(-24),
         regClosesAt: inHours(2),
         capacity: null,
+        branchId: main.id,
         ...changes,
       };
       const { id } = ok(await by.post('/events', body));

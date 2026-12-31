@@ -9,10 +9,22 @@ export interface Me {
   id: string;
   email: string;
   fullName: string;
+  attendeeId: string;
   roles: string[];
+  /** At the chosen place, or anywhere when none is chosen. */
   permissions: Permission[];
+  home: { id: string; name: string };
+  /** The church, hubs and satellites where they have a role, parents first. One or none: there is nothing to choose. */
+  places: Place[];
   mfaEnabled: boolean;
   csrfToken: string;
+}
+export type BranchKind = 'church' | 'hub' | 'satellite';
+export interface Place {
+  id: string;
+  name: string;
+  kind: BranchKind;
+  parentId: string | null;
 }
 export interface Role {
   id: string;
@@ -30,7 +42,9 @@ export interface User {
   /** The church record this account belongs to. */
   attendeeId: string;
   churchId: string;
-  roles: { id: string; name: string }[];
+  /** Their own satellite. */
+  branchName: string;
+  roles: { id: string; name: string; branchId: string; branchName: string }[];
 }
 /** Shown once. The token goes after # in the link, so it never reaches server logs. */
 export interface OneTimeLink {
@@ -42,9 +56,16 @@ export interface Branch {
   code: string;
   name: string;
   isActive: boolean;
+  kind: BranchKind;
+  parentId: string | null;
+  address: string | null;
+  contact: string | null;
+  dgroupWarningMonths: number;
 }
 export interface Location {
   id: string;
+  branchId: string;
+  branchName: string;
   name: string;
   address: string | null;
   /** Events held here cannot register more people than this. */
@@ -54,7 +75,8 @@ export interface Location {
 /** A time at which a listed location is taken by an event. */
 export interface Booking {
   locationId: string;
-  eventId: string;
+  /** Null for a GLC class. */
+  eventId: string | null;
   /** Null for someone else's draft. */
   eventName: string | null;
   sessionName: string | null;
@@ -67,6 +89,8 @@ export interface PublicSettings {
   about: string;
   privacyNotice: string;
   privacyContact: string;
+  terms: string;
+  noticeVersion: number;
 }
 export interface AuditEntry {
   id: string;
@@ -86,6 +110,12 @@ export interface AttendeeSummary {
   lastName: string;
   status: 'active' | 'inactive' | 'merged' | 'erased';
   isMinor: boolean;
+  /** Set only for people from another satellite. */
+  otherSatellite?: string | null;
+  /** When they last came to a D-group. Null when never. */
+  lastDgroupAt?: string | null;
+  /** They have not been to a D-group for as many months as their satellite allows. */
+  dgroupLate?: boolean;
 }
 export interface Guardian {
   name: string;
@@ -128,6 +158,105 @@ export interface AttendeeDetail extends Attendee {
     role: string;
   }[];
   leads: { id: string; name: string }[];
+  glc: GlcRecord[];
+}
+/** One GLC class a person is or was in. */
+export interface GlcRecord {
+  classId: string;
+  className: string;
+  courseName: string;
+  satelliteName: string;
+  status: 'enrolled' | 'completed' | 'dropped';
+  completedAt: string | null;
+  attended: number;
+  /** Sessions held so far. */
+  held: number;
+  sessionCount: number;
+  requirements: string[];
+  requirementsDone: string[];
+  nextAt: string | null;
+  locationText: string | null;
+}
+export interface GlcCourse {
+  id: string;
+  position: number;
+  name: string;
+  description: string | null;
+  requirements: string[];
+  /** Percent of the class sessions someone must attend. */
+  minAttendance: number;
+  isActive: boolean;
+}
+export interface GlcClassSummary {
+  id: string;
+  courseId: string;
+  courseName: string;
+  branchId: string;
+  branchName: string;
+  name: string;
+  teacherId: string | null;
+  teacherName: string | null;
+  locationId: string | null;
+  locationText: string | null;
+  status: 'open' | 'finished' | 'cancelled';
+  startsAt: string;
+  endsAt: string;
+  nextAt: string | null;
+  sessionCount: number;
+  studentCount: number;
+}
+export interface GlcClass extends GlcClassSummary {
+  requirements: string[];
+  minAttendance: number;
+  sessions: { id: string; topic: string | null; startsAt: string; endsAt: string; attendeeIds: string[] }[];
+  students: {
+    attendeeId: string;
+    churchId: string;
+    displayName: string;
+    /** Set only for people from another satellite. */
+    otherSatellite: string | null;
+    status: 'enrolled' | 'completed' | 'dropped';
+    requirementsDone: string[];
+    completedAt: string | null;
+  }[];
+}
+export interface DgroupMeeting {
+  id: string;
+  metAt: string;
+  topic: string;
+  notes: string | null;
+  attendeeIds: string[];
+  recordedBy: string | null;
+}
+export interface DgroupActivity {
+  id: string;
+  attendeeId: string;
+  churchId: string;
+  displayName: string;
+  dgroup: { id: string; name: string } | null;
+  lastDgroupAt: string | null;
+  late: boolean;
+  /** Serves in at least one ministry. */
+  volunteer: boolean;
+}
+export interface DgroupOverview {
+  people: number;
+  members: number;
+  /** Came within the time their satellite allows. */
+  active: number;
+  dgroups: {
+    id: string;
+    name: string;
+    leaderName: string | null;
+    memberCount: number;
+    lastMetAt: string | null;
+    branchName: string;
+  }[];
+}
+export interface BackupFile {
+  name: string;
+  bytes: number;
+  savedAt: string;
 }
 export interface MyMinistry {
   id: string;
@@ -185,6 +314,8 @@ export interface VolunteerNeed {
   role: string;
   /** People needed in this role at each session. */
   needed: number;
+  /** Empty: every session. Otherwise only these. */
+  sessionIds: string[];
 }
 export interface VolunteerRequest {
   id: string;
@@ -252,6 +383,8 @@ export interface MyVolunteering {
 export interface MinistrySummary {
   id: string;
   name: string;
+  branchId: string;
+  branchName: string;
   roles: string[];
   heads: string[];
   memberCount: number;
@@ -323,6 +456,25 @@ export interface Dgroup extends DgroupSummary {
     joinedAt: string;
   }[];
 }
+/** One row in the list of events. */
+export interface EventSummary {
+  id: string;
+  name: string;
+  branchId: string;
+  branchName: string;
+  branchKind: BranchKind;
+  locationText: string | null;
+  startsAt: string;
+  endsAt: string;
+  recurring: boolean;
+  status: EventStatus;
+  sessionCount: number;
+  weeklyTimes: WeeklyTime[];
+  capacity: number | null;
+  registeredCount: number;
+  bannerVersion: string | null;
+  assigned: boolean;
+}
 export interface ChurchEvent {
   id: string;
   eventCode: string;
@@ -359,8 +511,13 @@ export interface ChurchEvent {
   checkedInCount: number;
   /** Changes with every new banner photo, and null without one. */
   bannerVersion: string | null;
-  /** The signed-in user can open this event's dashboard, registrations and scanner. */
+  /** The signed-in user manages this event. */
   assigned: boolean;
+  branchKind: BranchKind;
+  /** What the signed-in user may do at this event, also through volunteer duty. */
+  may: Permission[];
+  /** Who made it. */
+  managedBy: string | null;
 }
 /** What the signed-in person can register for, and for whom. */
 export interface MyRegistrations {
@@ -395,12 +552,21 @@ export interface CalendarEntry {
   serving: boolean;
 }
 export type Availability = 'open' | 'not_open' | 'closed' | 'full' | 'cancelled';
-/** What anyone can see on the home page. */
+export interface PublicSatellite {
+  id: string;
+  name: string;
+  address: string | null;
+}
+/** What anyone can see on the home page: whole-church events first, then by date. */
 export interface PublicEvents {
   events: (Omit<PublicEvent, 'description' | 'sessions' | 'timezone'> & { sessionCount: number })[];
+  /** For the next page of events. */
+  nextCursor: string | null;
   weekly: {
     id: string;
     name: string;
+    branchId: string;
+    branchName: string;
     locationText: string | null;
     times: (Omit<WeeklyTime, 'id' | 'firstDate'> & { nextAt: string | null })[];
   }[];
@@ -408,6 +574,9 @@ export interface PublicEvents {
 export interface PublicEvent {
   eventCode: string;
   name: string;
+  branchId: string;
+  branchName: string;
+  branchKind: BranchKind;
   description: string | null;
   locationText: string | null;
   startsAt: string;
@@ -481,6 +650,8 @@ export interface Dashboard {
   attendedUnregistered: number;
   attendancePercent: number;
   pendingRequests: number;
+  /** Registered and attended for each satellite people came from. Empty when they all came from one. */
+  satellites: { name: string; registered: number; attended: number }[];
 }
 export interface Archive {
   id: string;

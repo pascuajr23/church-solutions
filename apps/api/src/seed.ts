@@ -4,7 +4,7 @@ import { uuidv7 } from './lib/db.js';
 
 export const SYSTEM_ADMIN = 'System Administrator';
 const ROLES: Record<string, Permission[]> = {
-  'Church Administrator': [
+  'Satellite Administrator': [
     'attendee.read',
     'attendee.create',
     'attendee.write',
@@ -26,8 +26,12 @@ const ROLES: Record<string, Permission[]> = {
     'report.view',
     'report.export',
     'audit.read',
+    'user.manage',
+    'branch.settings',
+    'glc.manage',
+    'attendee.erase',
   ],
-  'Minister Head': [
+  'Ministry Head': [
     'attendee.search_limited',
     'attendee.create',
     'event.read',
@@ -59,9 +63,12 @@ const ROLES: Record<string, Permission[]> = {
   ],
   'D-group Coordinator': ['attendee.search_limited', 'dgroup.manage'],
   'Reports Viewer': ['event.read', 'event.all', 'report.view', 'report.export'],
+  'GLC Head': ['attendee.search_limited', 'glc.manage'],
   'Facilities Manager': ['location.manage'],
   'Check-in Personnel': ['attendee.search_limited', 'event.read', 'checkin.perform'],
 };
+
+ROLES['Hub Administrator'] = [...ROLES['Satellite Administrator']!, 'branch.manage', 'volunteer.cross'];
 
 const PRIVACY_NOTICE = `We collect your name, birth date and contact details so we can register you for church events, check you in, and keep an accurate record of attendance.
 
@@ -73,10 +80,15 @@ You can ask us at any time to see, correct or remove your information.`;
 
 /** Safe to run on every deploy: it only fills in what is missing. */
 export async function seed(client: pg.Client) {
-  await client.query(
-    `INSERT INTO branches (id, code, name) SELECT $1, 'CH', 'Main church' WHERE NOT EXISTS (SELECT 1 FROM branches)`,
-    [uuidv7()],
-  );
+  if (!(await client.query('SELECT 1 FROM branches')).rowCount) {
+    const [church, satellite] = [uuidv7(), uuidv7()];
+    await client.query(
+      `INSERT INTO branches (id, code, name, kind, parent_id) VALUES
+         ($1, 'CCF', 'Christ''s Commission Fellowship', 'church', NULL), ($2, 'CH', 'Main church', 'satellite', $1)`,
+      [church, satellite],
+    );
+    await client.query('SELECT add_default_ministries($1)', [satellite]);
+  }
   await client.query(
     `INSERT INTO settings (church_name, privacy_notice, privacy_contact) VALUES ('Our Church', $1, 'the church office') ON CONFLICT DO NOTHING`,
     [PRIVACY_NOTICE],

@@ -1,26 +1,24 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { OneTimeLink, Parsed, Permission, Role, User } from '@church/api-contract';
 import { AuthService } from '../auth/auth.service.js';
+import { branchOf } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
 import type { Ctx } from '../lib/route.js';
 
-/** Nobody can hand out, or take over an account with, a permission they do not hold themselves. */
-export function assertHolds(ctx: Ctx, permissions: Permission[]) {
-  if (!permissions.every((p) => ctx.actor.permissions.has(p))) throw new AppError('FORBIDDEN');
+/** Nobody can hand out, or take over an account with, a permission they do not hold themselves at that place. */
+export function assertHolds(ctx: Ctx, permissions: Permission[], branchId: string) {
+  if (!permissions.every((p) => ctx.actor.access.can(p, branchId))) throw new AppError('FORBIDDEN');
 }
 
 /** Also counts what someone may do as a ministry head. */
 export async function assertBelow(q: Query, ctx: Ctx, userId: string) {
-  const held = await q<{ permission: Permission }>(
-    'SELECT permission FROM user_permissions WHERE user_id = $1',
+  const held = await q<{ permission: Permission; branchId: string }>(
+    'SELECT permission, branch_id FROM user_permissions WHERE user_id = $1',
     [userId],
   );
-  assertHolds(
-    ctx,
-    held.map((h) => h.permission),
-  );
+  for (const h of held) assertHolds(ctx, [h.permission], h.branchId);
 }
 
 @Injectable()
@@ -30,45 +28,43 @@ export class UsersService {
     @Inject(AuthService) private readonly auth: AuthService,
   ) {}
 
-  list() {
+  list(ctx: Ctx) {
     return this.db.query<User>(
-      `SELECT u.id, u.email, full_name, u.status, mfa_enabled, last_login_at, attendee_id, a.church_id,
-         COALESCE((SELECT json_agg(json_build_object('id', r.id, 'name', r.name) ORDER BY r.name)
-                   FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), '[]') AS roles
-       FROM users u JOIN attendees a ON a.id = u.attendee_id ORDER BY u.status, full_name`,
+      `SELECT u.id, u.email, full_name, u.status, mfa_enabled, last_login_at, attendee_id, a.church_id, h.name AS branch_name,
+         COALESCE((SELECT json_agg(json_build_object('id', r.id, 'name', r.name, 'branchId', b.id, 'branchName', b.name) ORDER BY r.name, b.name)
+                   FROM user_roles ur JOIN roles r ON r.id = ur.role_id JOIN branches b ON b.id = ur.branch_id WHERE ur.user_id = u.id), '[]') AS roles
+       FROM users u JOIN attendees a ON a.id = u.attendee_id JOIN branches h ON h.id = a.branch_id
+       WHERE a.branch_id = ANY($1) OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.branch_id = ANY($1))
+       ORDER BY u.status, full_name LIMIT 1000`,
+      [ctx.actor.access.units('user.manage')],
     );
   }
 
-  directory() {
-    return this.db.query<{ id: string; fullName: string; roles: string[] }>(
-      `SELECT u.id, full_name, ARRAY(SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id ORDER BY 1) AS roles
-       FROM users u WHERE status = 'active' ORDER BY full_name`,
+  /** Replaces the roles at places where the actor gives roles, and leaves the ones elsewhere. */
+  private async setRoles(q: Query, ctx: Ctx, userId: string, roles: Parsed<'createUser'>['roles']) {
+    for (const { roleId, branchId } of roles) {
+      const granted = await q<{ permission: Permission }>(
+        'SELECT permission FROM role_permissions WHERE role_id = $1',
+        [roleId],
+      );
+      assertHolds(ctx, ['user.manage', ...granted.map((g) => g.permission)], branchId);
+    }
+    const places = [...ctx.actor.access.places()].filter((id) => ctx.actor.access.can('user.manage', id));
+    await q('DELETE FROM user_roles WHERE user_id = $1 AND branch_id = ANY($2)', [userId, places]);
+    await q(
+      `INSERT INTO user_roles (user_id, role_id, branch_id)
+       SELECT $1, r.id, x.branch FROM unnest($2::uuid[], $3::uuid[]) x(role, branch) JOIN roles r ON r.id = x.role ON CONFLICT DO NOTHING`,
+      [userId, roles.map((r) => r.roleId), roles.map((r) => r.branchId)],
     );
-  }
-
-  private async setRoles(q: Query, ctx: Ctx, userId: string, roleIds: string[]) {
-    const granted = await q<{ permission: Permission }>(
-      'SELECT DISTINCT permission FROM role_permissions WHERE role_id = ANY($1)',
-      [roleIds],
-    );
-    assertHolds(
-      ctx,
-      granted.map((g) => g.permission),
-    );
-    await q('DELETE FROM user_roles WHERE user_id = $1', [userId]);
-    await q('INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles WHERE id = ANY($2)', [
-      userId,
-      roleIds,
-    ]);
   }
 
   /** The name on the church record. The row lock keeps the person from being erased while they are linked. */
-  private async recordName(q: Query, attendeeId: string) {
-    const [person] = await q<{ fullName: string }>(
-      `SELECT first_name || ' ' || last_name AS full_name FROM attendees WHERE id = $1 AND status = 'active' FOR KEY SHARE`,
+  private async recordName(q: Query, ctx: Ctx, attendeeId: string) {
+    const [person] = await q<{ fullName: string; branchId: string }>(
+      `SELECT first_name || ' ' || last_name AS full_name, branch_id FROM attendees WHERE id = $1 AND status = 'active' FOR KEY SHARE`,
       [attendeeId],
     );
-    if (!person) throw new AppError('ID_NOT_FOUND');
+    if (!person || !ctx.actor.access.can('user.manage', person.branchId)) throw new AppError('ID_NOT_FOUND');
     return person.fullName;
   }
 
@@ -77,7 +73,15 @@ export class UsersService {
       'SELECT id, full_name, status, attendee_id FROM users WHERE id = $1 FOR UPDATE',
       [id],
     );
-    if (!user) throw new AppError('NOT_FOUND');
+    // Someone from this satellite, or someone who works here.
+    const places = user && [
+      await branchOf(q, 'user', id),
+      ...(await q<{ branchId: string }>('SELECT branch_id FROM user_roles WHERE user_id = $1', [id])).map(
+        (r) => r.branchId,
+      ),
+    ];
+    if (!user || !places!.some((p) => ctx.actor.access.can('user.manage', p)))
+      throw new AppError('NOT_FOUND');
     await assertBelow(q, ctx, id);
     return user;
   }
@@ -88,10 +92,10 @@ export class UsersService {
       await q('INSERT INTO users (id, email, full_name, attendee_id) VALUES ($1, $2, $3, $4)', [
         id,
         body.email,
-        await this.recordName(q, body.attendeeId),
+        await this.recordName(q, ctx, body.attendeeId),
         body.attendeeId,
       ]);
-      await this.setRoles(q, ctx, id, body.roleIds);
+      await this.setRoles(q, ctx, id, body.roles);
       await assertBelow(q, ctx, id);
       await audit(q, ctx, 'user.created', 'user', id, { after: body });
       return { id, token: await this.auth.createLink(q, id) };
@@ -100,20 +104,20 @@ export class UsersService {
 
   update(ctx: Ctx, id: string, body: Parsed<'updateUser'>) {
     // Changing your own access could lock the last administrator out.
-    if (id === ctx.actor.id && (body.status || body.roleIds)) throw new AppError('FORBIDDEN');
+    if (id === ctx.actor.id && (body.status || body.roles)) throw new AppError('FORBIDDEN');
     return this.db.tx(async (q) => {
       const before = await this.lockTarget(q, ctx, id);
       const attendeeId = body.attendeeId ?? before.attendeeId;
       const relinked = attendeeId !== before.attendeeId;
-      // A church record brings the D-groups that person leads, so only someone who sees them all may pick their own.
-      if (relinked && id === ctx.actor.id && !ctx.actor.permissions.has('dgroup.manage'))
+      // A church record brings the D-groups that person leads, so only a system administrator may pick their own.
+      if (relinked && id === ctx.actor.id && !ctx.actor.permissions.has('role.manage'))
         throw new AppError('FORBIDDEN');
-      const fullName = relinked ? await this.recordName(q, attendeeId) : null;
+      const fullName = relinked ? await this.recordName(q, ctx, attendeeId) : null;
       await q(
         'UPDATE users SET full_name = COALESCE($2, full_name), status = COALESCE($3, status), attendee_id = $4 WHERE id = $1',
         [id, fullName, body.status ?? null, attendeeId],
       );
-      if (body.roleIds) await this.setRoles(q, ctx, id, body.roleIds);
+      if (body.roles) await this.setRoles(q, ctx, id, body.roles);
       if (relinked) await assertBelow(q, ctx, id);
       if (body.status === 'inactive') {
         await q('DELETE FROM sessions WHERE user_id = $1', [id]);
@@ -157,7 +161,8 @@ export class UsersService {
         [roleId],
       );
       const old = before.map((b) => b.permission);
-      assertHolds(ctx, [...old, ...body.permissions]);
+      for (const p of [...old, ...body.permissions])
+        if (!ctx.actor.access.canEverywhere(p)) throw new AppError('FORBIDDEN');
       await q('INSERT INTO roles (id, name) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET name = $2', [
         roleId,
         body.name,

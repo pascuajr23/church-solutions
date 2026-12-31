@@ -27,6 +27,15 @@ interface Options<N extends RouteName> {
   idempotencyKey?: string;
 }
 
+/** The satellite or hub the person is working in. The server narrows every list to it. Only people with more than one choose. */
+const PLACE = 'place';
+export const chosenPlace = () => localStorage.getItem(PLACE) ?? '';
+export function choosePlace(id: string) {
+  if (id) localStorage.setItem(PLACE, id);
+  else localStorage.removeItem(PLACE);
+  void queryClient.resetQueries();
+}
+
 let csrfToken = '';
 export const setCsrfToken = (token: string) => (csrfToken = token);
 
@@ -56,6 +65,7 @@ export async function call<T, N extends RouteName = RouteName>(
       headers: {
         'Content-Type': 'application/json',
         'X-CSRF-Token': csrfToken,
+        ...(chosenPlace() && { 'X-Place': chosenPlace() }),
         ...(options.idempotencyKey && { 'Idempotency-Key': options.idempotencyKey }),
       },
       body: route.method === 'GET' ? undefined : JSON.stringify(options.body ?? {}),

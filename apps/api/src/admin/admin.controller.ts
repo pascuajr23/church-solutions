@@ -12,13 +12,8 @@ export class AdminController {
   ) {}
 
   @Route('listUsers')
-  listUsers() {
-    return this.users.list();
-  }
-
-  @Route('staffDirectory')
-  directory() {
-    return this.users.directory();
+  listUsers(@Context() ctx: Ctx) {
+    return this.users.list(ctx);
   }
 
   @Route('createUser')
@@ -53,8 +48,8 @@ export class AdminController {
   }
 
   @Route('listBranches')
-  listBranches() {
-    return this.settings.branches();
+  listBranches(@Context() ctx: Ctx) {
+    return this.settings.branches(ctx);
   }
 
   @Route('createBranch')
@@ -69,8 +64,8 @@ export class AdminController {
   }
 
   @Route('listLocations')
-  listLocations() {
-    return this.settings.locations();
+  listLocations(@Context() ctx: Ctx) {
+    return this.settings.locations(ctx);
   }
 
   @Route('listBookings')
@@ -95,7 +90,7 @@ export class AdminController {
   }
 
   @Route('listAudit')
-  audit(@Query() filter: Record<string, string>) {
-    return this.settings.auditLog(filter);
+  audit(@Context() ctx: Ctx, @Query() filter: Record<string, string>) {
+    return this.settings.auditLog(ctx, filter);
   }
 }

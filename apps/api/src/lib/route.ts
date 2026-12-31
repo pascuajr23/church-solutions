@@ -11,12 +11,18 @@ import {
 } from '@nestjs/common';
 import { type Permission, type RouteDef, type RouteName, routes } from '@church/api-contract';
 import type { Request } from 'express';
+import type { Access } from './access.js';
 
 export interface Actor {
   id: string;
   email: string;
   fullName: string;
+  attendeeId: string;
+  /** Their own satellite. */
+  homeBranchId: string;
+  /** Held at the chosen place, or anywhere. Only a first check: which records they may touch comes from `access`. */
   permissions: Set<Permission>;
+  access: Access;
   sessionHash: string;
   csrfToken: string;
 }

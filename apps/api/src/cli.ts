@@ -26,10 +26,10 @@ await db.tx(async (q) => {
      ON CONFLICT (email) DO UPDATE SET status = 'active', mfa_enabled = false, mfa_secret = NULL, failed_login_count = 0, locked_until = NULL RETURNING id`,
     [uuidv7(), address.data, name.join(' '), attendeeId],
   );
-  await q('INSERT INTO user_roles SELECT $1, id FROM roles WHERE name = $2 ON CONFLICT DO NOTHING', [
-    user!.id,
-    SYSTEM_ADMIN,
-  ]);
+  await q(
+    `INSERT INTO user_roles SELECT $1, r.id, b.id FROM roles r, branches b WHERE r.name = $2 AND b.kind = 'church' ON CONFLICT DO NOTHING`,
+    [user!.id, SYSTEM_ADMIN],
+  );
   await q('DELETE FROM password_links WHERE user_id = $1', [user!.id]);
   await q(
     `INSERT INTO password_links (token_hash, user_id, expires_at) VALUES ($1, $2, now() + interval '3 days')`,

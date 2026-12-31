@@ -74,6 +74,10 @@ const weeklyTime = z
   );
 const serviceDate = { weeklyTimeId: z.uuid(), serviceDate: z.iso.date() };
 
+/** A role counts at one place and everywhere under it. */
+const grant = z.object({ roleId: z.uuid(), branchId: z.uuid() });
+const optionalId = z.uuid().nullish();
+
 export const schemas = {
   login: z.object({ email, password: z.string().min(1).max(200), code: code6.optional() }),
   changePassword: z.object({ currentPassword: z.string().min(1).max(200), password }),
@@ -81,11 +85,12 @@ export const schemas = {
   mfaCode: z.object({ code: code6 }),
   passwordOnly: z.object({ password: z.string().min(1).max(200) }),
 
-  createUser: z.object({ email, attendeeId: z.uuid(), roleIds: z.array(z.uuid()) }),
+  createUser: z.object({ email, attendeeId: z.uuid(), roles: z.array(grant).max(50) }),
   updateUser: z.object({
     attendeeId: z.uuid().optional(),
     status: z.enum(['active', 'inactive']).optional(),
-    roleIds: z.array(z.uuid()).optional(),
+    /** Replaces the roles at places where the signed-in person may give roles. Roles elsewhere stay. */
+    roles: z.array(grant).max(50).optional(),
   }),
   saveRole: z.object({ name: text(60), permissions: z.array(permission) }),
   createBranch: z.object({
@@ -95,19 +100,34 @@ export const schemas = {
       .trim()
       .toUpperCase()
       .regex(/^[A-Z]{2,5}$/, 'Use 2 to 5 letters'),
+    kind: z.enum(['hub', 'satellite']),
+    /** The church, a hub or a satellite it falls under. */
+    parentId: z.uuid(),
   }),
   saveLocation: z.object({
     name: text(120),
     address: optionalText(170),
     seats: z.number().int().min(1).max(100_000).nullish(),
     isActive: z.boolean(),
+    /** Needed for a new location, and ignored afterwards. */
+    branchId: z.uuid().optional(),
   }),
-  updateBranch: z.object({ name: text(120), isActive: z.boolean() }),
+  updateBranch: z.object({
+    name: text(120),
+    address: optionalText(300),
+    contact: optionalText(200),
+    dgroupWarningMonths: z.number().int().min(1).max(24),
+    /** Only for people who manage satellites. */
+    isActive: z.boolean().optional(),
+    kind: z.enum(['hub', 'satellite']).optional(),
+    parentId: z.uuid().optional(),
+  }),
   settings: z.object({
     churchName: text(120),
-    privacyNotice: text(10_000),
+    privacyNotice: text(20_000),
     privacyContact: text(200),
     about: z.string().trim().max(3000).optional(),
+    terms: z.string().trim().max(20_000).optional(),
   }),
 
   createAttendee: person.extend({
@@ -138,9 +158,9 @@ export const schemas = {
       checkinClosesMinutesAfter: z.number().int().min(0).max(43_200).optional(),
       version: z.number().int().optional(),
     })
-    .refine((e) => e.sessions.every((s) => e.regClosesAt <= s.startsAt), {
+    .refine((e) => e.sessions.some((s) => e.regClosesAt <= s.endsAt), {
       path: ['regClosesAt'],
-      error: 'Must be at or before the first session',
+      error: 'Must be before the event ends',
     })
     .refine((e) => e.regOpensAt < e.regClosesAt, {
       path: ['regClosesAt'],
@@ -171,7 +191,6 @@ export const schemas = {
       }),
   ]),
   eventAction: z.object({ action: z.enum(['publish', 'close', 'reopen', 'cancel', 'archive']) }),
-  eventStaff: z.object({ userIds: z.array(z.uuid()).max(200) }),
 
   assignVolunteer: z.object({
     attendeeId: z.uuid(),
@@ -188,10 +207,16 @@ export const schemas = {
       .max(1_400_000, 'This picture is too large')
       .nullable(),
   }),
-  /** For every session of the event. */
   volunteerNeeds: z.object({
     needs: z
-      .array(z.object({ role: text(80), needed: z.number().int().min(1).max(500) }))
+      .array(
+        z.object({
+          role: text(80),
+          needed: z.number().int().min(1).max(500),
+          /** Empty: every session. Otherwise only these, such as one week with a guest instrument. */
+          sessionIds: z.array(z.uuid()).max(200).default([]),
+        }),
+      )
       .max(50)
       .refine(
         (n) => new Set(n.map((x) => x.role.toLowerCase())).size === n.length,
@@ -224,10 +249,70 @@ export const schemas = {
   }),
   cancelMine: z.object({ eventId: z.uuid(), attendeeId: z.uuid() }),
 
+  dgroupMeeting: z.object({
+    metAt: z.iso.datetime(),
+    topic: text(200),
+    notes: optionalText(2000),
+    /** Members who came, and the leader. */
+    attendeeIds: z.array(z.uuid()).min(1, 'Choose who came').max(200),
+  }),
+
+  saveGlcCourse: z.object({
+    name: text(120),
+    description: optionalText(2000),
+    position: z.number().int().min(1).max(1000),
+    requirements: z.array(text(200)).max(50),
+    minAttendance: z.number().int().min(0).max(100),
+    isActive: z.boolean(),
+  }),
+  saveGlcClass: z.object({
+    /** These two cannot change later. */
+    courseId: z.uuid(),
+    branchId: z.uuid(),
+    name: text(120),
+    teacherId: optionalId,
+    locationId: optionalId,
+    locationText: optionalText(300),
+    sessions: z
+      .array(
+        z
+          .object({
+            id: z.uuid().optional(),
+            topic: optionalText(200),
+            startsAt: z.iso.datetime(),
+            endsAt: z.iso.datetime(),
+          })
+          .refine((s) => Date.parse(s.endsAt) > Date.parse(s.startsAt), {
+            path: ['endsAt'],
+            error: 'Must be after the start',
+          }),
+      )
+      .min(1)
+      .max(100),
+  }),
+  glcClassStatus: z.object({ status: z.enum(['open', 'finished', 'cancelled']) }),
+  /** By ID for people found in the search, or by scanning or typing the Church ID of anyone, from any satellite. */
+  glcEnroll: z
+    .object({ attendeeId: z.uuid().optional(), credential: credential.optional() })
+    .refine((x) => x.attendeeId || x.credential, 'Choose a person'),
+  glcEnrollment: z.object({
+    attendeeId: z.uuid(),
+    status: z.enum(['enrolled', 'completed', 'dropped']).optional(),
+    requirementsDone: z.array(text(200)).max(50).optional(),
+    /** Completes the course although attendance or requirements are missing. */
+    anyway: z.boolean().optional(),
+  }),
+  /** The full list of who came to one session. */
+  glcAttendance: z.object({ sessionId: z.uuid(), attendeeIds: z.array(z.uuid()).max(1000) }),
+
+  downloadBackup: z.object({ name: text(100), password: z.string().min(1).max(200) }),
+
   /** Null leaves the D-group they are in. */
   joinDgroup: z.object({ dgroupId: z.uuid().nullable() }),
 
   saveMinistry: z.object({
+    /** Needed for a new ministry, and ignored afterwards. */
+    branchId: z.uuid().optional(),
     name: text(80),
     roles: z
       .array(text(80))
@@ -279,7 +364,10 @@ export const schemas = {
     phone: phoneSchema,
     consent: z.literal(true, 'Please agree to the privacy notice to continue'),
     notMe: z.boolean().optional(),
+    /** Their satellite. Needed when the event is for a hub or the whole church. */
+    branchId: z.uuid().optional(),
   }),
+  /** Only the QR code on the ID card, so nobody registers someone else by typing a number. */
   publicReturning: z.object({ credential, confirm: z.boolean() }),
   publicClaim: z.object({ claim: z.string().min(20).max(500) }),
   digitalId: z.object({ token: credential }),

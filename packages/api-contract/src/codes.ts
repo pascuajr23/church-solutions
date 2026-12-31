@@ -8,7 +8,8 @@ export const PERMISSIONS = {
   'event.read': 'View events',
   'event.manage': 'Create and manage own events',
   'volunteer.manage': 'Assign volunteers and answer their requests at own events',
-  'event.all': 'Access every event, not only assigned ones',
+  'volunteer.cross': 'Find and assign volunteers from other satellites',
+  'event.all': 'Manage every event there, not only their own',
   'event.checkin_window': 'Change when check-in opens and closes',
   'registration.manage': 'Register attendees for events',
   'registration.override': 'Register people when an event is closed or full',
@@ -17,16 +18,27 @@ export const PERMISSIONS = {
   'attendance.correct': 'Void attendance records',
   'location.manage': 'Manage the list of locations',
   'dgroup.manage': 'Create and manage every D-group',
+  'glc.manage': 'Hold GLC classes, enroll people and record attendance',
+  'glc.catalog': 'Change the GLC courses for the whole church',
   'ministry.manage': 'Create ministries and choose their members and heads (heads can also make events)',
   'report.view': 'View event totals',
   'report.export': 'Download and save reports',
-  'user.manage': 'Manage staff accounts',
+  'user.manage': 'Manage accounts and give roles',
   'role.manage': 'Change what each role can do',
-  'branch.manage': 'Manage satellites',
+  'branch.manage': 'Add satellites and hubs, and move them',
+  'branch.settings': "Change the satellite's own details",
   'settings.manage': 'Change the church name and privacy notice',
   'audit.read': 'View the audit log',
+  'backup.download': 'Download full backups of the database',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
+/** These reach the whole church, so they only count in a role given for the whole church. */
+export const CHURCH_WIDE: readonly Permission[] = [
+  'role.manage',
+  'settings.manage',
+  'glc.catalog',
+  'backup.download',
+];
 
 export const ERRORS = {
   VALIDATION_FAILED: [400, 'Some details need fixing.'],
@@ -48,6 +60,10 @@ export const ERRORS = {
   CODE_TAKEN: [409, 'That code is already in use.'],
   ALREADY_REGISTERED: [409, 'Already registered for this event.'],
   DUPLICATE_ATTENDEE_CANDIDATES: [409, 'We may already have a record for this person.'],
+  SCAN_REQUIRED: [
+    422,
+    'Scan the QR code on your Church ID, or upload a picture of it. Typing the number is not enough.',
+  ],
   GUARDIAN_REQUIRED: [422, 'A parent or guardian must be named and must agree for anyone under 18.'],
   EVENT_NOT_OPEN: [409, 'Registration has not opened yet.'],
   EVENT_CLOSED: [409, 'Registration is closed.'],
@@ -71,6 +87,9 @@ export const ERRORS = {
   ROLE_TAKEN: [409, 'Another ministry already has one of these roles.'],
   ROLE_IN_USE: [409, 'A role you are removing is still needed or assigned at an upcoming event.'],
   LOCATION_EXISTS: [409, 'There is already a location with that name.'],
+  BRANCH_LOOP: [409, 'A satellite cannot be placed under itself.'],
+  ALREADY_ENROLLED: [409, 'Already enrolled in this class.'],
+  NOT_FINISHED: [409, 'Attendance or requirements are not complete yet.'],
   DGROUP_LOOP: [409, 'That would place a leader somewhere under their own D-group.'],
   PERSON_HAS_ACCOUNT: [409, 'This person already has a staff account.'],
   REASON_REQUIRED: [422, 'Please give a reason.'],

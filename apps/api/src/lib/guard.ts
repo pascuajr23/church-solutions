@@ -1,6 +1,7 @@
 import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
-import { type RouteDef, schemas } from '@church/api-contract';
+import { type Permission, type RouteDef, schemas } from '@church/api-contract';
 import { AuthService } from '../auth/auth.service.js';
+import { branchOf, eventAccess } from './access.js';
 import { Db } from './db.js';
 import { AppError } from './errors.js';
 import { type AppRequest, ROUTE } from './route.js';
@@ -47,23 +48,28 @@ export class AccessGuard implements CanActivate {
   }
 
   private async authorize(route: RouteDef, req: AppRequest) {
-    const actor = await this.auth.authenticate(req.headers.cookie);
+    const actor = await this.auth.authenticate(req.headers.cookie, req.headers['x-place']?.toString());
     if (!actor) throw new AppError('UNAUTHENTICATED');
     req.actor = actor;
     if (route.method !== 'GET' && !safeEqual(req.headers['x-csrf-token']?.toString() ?? '', actor.csrfToken))
       throw new AppError('CSRF_FAILED');
-    if (route.access !== 'session') {
-      const accepted = [route.access].flat();
-      if (!accepted.some((p) => actor.permissions.has(p as never))) throw new AppError('FORBIDDEN');
+    if (route.access === 'session') return;
+    const accepted = [route.access].flat() as Permission[];
+    const id = String(req.params.id);
+    if ((route.eventScoped || route.on) && !UUID.test(id)) throw new AppError('NOT_FOUND');
+    if (route.eventScoped) {
+      const event = await eventAccess(this.db.query, actor, id);
+      if (accepted.some((p) => event?.may.has(p))) return;
+      // An event of another satellite gives no hint that it exists.
+      const elsewhere = !event || !accepted.some((p) => actor.access.can(p, event.branchId));
+      throw new AppError(actor.access.holdsAny(accepted) && elsewhere ? 'NOT_FOUND' : 'FORBIDDEN');
     }
-    if (route.eventScoped && !actor.permissions.has('event.all')) {
-      const id = String(req.params.id);
-      if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      const assigned = await this.db.query('SELECT 1 FROM event_staff WHERE event_id = $1 AND user_id = $2', [
-        id,
-        actor.id,
-      ]);
-      if (!assigned.length) throw new AppError('FORBIDDEN');
+    if (route.on) {
+      if (!actor.access.holdsAny(accepted)) throw new AppError('FORBIDDEN');
+      const branchId = await branchOf(this.db.query, route.on, id);
+      if (!accepted.some((p) => actor.access.can(p, branchId))) throw new AppError('NOT_FOUND');
+      return;
     }
+    if (!accepted.some((p) => actor.permissions.has(p))) throw new AppError('FORBIDDEN');
   }
 }

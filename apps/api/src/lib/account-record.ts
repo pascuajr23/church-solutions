@@ -16,7 +16,7 @@ export async function recordFor(q: Query, email: string, fullName: string) {
   const lastName = words.length > 1 ? words.pop()! : '';
   await q(
     `INSERT INTO attendees (id, id_prefix, id_body, first_name, last_name, email, branch_id)
-     SELECT $1, code, $2, $3, $4, $5, id FROM branches ORDER BY is_active DESC, created_at LIMIT 1`,
+     SELECT $1, code, $2, $3, $4, $5, id FROM branches WHERE kind = 'satellite' ORDER BY is_active DESC, created_at LIMIT 1`,
     [id, newIdBody(), words.join(' '), lastName, email],
   );
   await audit(q, {}, 'attendee.created_for_account', 'attendee', id);

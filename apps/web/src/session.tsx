@@ -16,6 +16,8 @@ export const useSettings = (): PublicSettings =>
     about: '',
     privacyNotice: '',
     privacyContact: '',
+    terms: '',
+    noticeVersion: 0,
   };
 
 export function RequireLogin({ children }: { children: ReactNode }) {
