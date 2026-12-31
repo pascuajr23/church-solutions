@@ -1,77 +1,120 @@
-import type { Body, ChurchEvent } from '@church/api-contract';
-import { useState } from 'react';
+import './events.css';
+import type { ChurchEvent } from '@church/api-contract';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useParams } from 'react-router';
-import { useAction, useApi } from '../api';
-import { Dialog, ErrorBanner, Loaded, Status } from '../components/ui';
-import { longDate, time } from '../lib';
+import { useApi } from '../api';
+import { Split } from '../components/Split';
+import { Loaded, Status } from '../components/ui';
 import { useCan } from '../session';
-import { ApprovalsTab } from './ApprovalsTab';
 import { AttendanceTab } from './AttendanceTab';
+import { EventActions } from './EventActions';
+import { EventList, EventSearch, type When } from './EventList';
 import { OverviewTab } from './OverviewTab';
-import { RegisterTab } from './RegisterTab';
 import { RegistrationsTab } from './RegistrationsTab';
 import { ReportsTab } from './ReportsTab';
-import { StaffTab } from './StaffTab';
+import { mayAt, PlaceTag, useInView } from './shared';
 import { PendingRequests, VolunteersTab } from './VolunteersTab';
 
 export function EventPage() {
   const { id = '' } = useParams();
-  return <Loaded of={useApi<ChurchEvent>('getEvent', { id })}>{(event) => <Details event={event} />}</Loaded>;
+  const can = useCan();
+  const open = (
+    <Loaded of={useApi<ChurchEvent>('getEvent', { id })}>
+      {(event) => <Details key={event.id} event={event} />}
+    </Loaded>
+  );
+  // Someone who only serves at this event may open it, but has no list.
+  return (
+    <div className="events-page">
+      {can('event.read') ? (
+        <Split label="Events" list={<SideList open={id} />}>
+          {open}
+        </Split>
+      ) : (
+        open
+      )}
+    </div>
+  );
+}
+
+function SideList({ open }: { open: string }) {
+  const [q, setQ] = useState('');
+  const [when, setWhen] = useState<When>('upcoming');
+  return (
+    <>
+      <div className="tabs" role="group" aria-label="Which events">
+        <button aria-pressed={when === 'upcoming'} onClick={() => setWhen('upcoming')}>
+          Coming
+        </button>
+        <button aria-pressed={when === 'past'} onClick={() => setWhen('past')}>
+          Past
+        </button>
+      </div>
+      <EventSearch q={q} onChange={setQ} />
+      <EventList when={when} q={q} open={open} empty={when === 'past' ? 'No past events.' : undefined} />
+    </>
+  );
 }
 
 function Details({ event }: { event: ChurchEvent }) {
   const { tab = 'overview' } = useParams();
-  const can = useCan();
-  const mine = event.assigned;
+  const top = useRef<HTMLDivElement>(null);
+  const row = useInView<HTMLElement>(tab);
+  // Another event starts at its top, not where the last one was scrolled to.
+  useEffect(() => {
+    top.current!.closest('.split-open')?.scrollTo(0, 0);
+    scrollTo(0, 0);
+  }, []);
+  const may = mayAt(event);
   const checksIn = !event.recurring;
-  const reports = checksIn && mine && can('event.manage', 'report.export');
   const live = event.status === 'published' || event.status === 'closed';
   const tabs = [
     { key: 'overview', label: 'Overview', show: true, view: OverviewTab },
     {
-      key: 'register',
-      label: 'Register people',
-      show: checksIn && live && can('registration.manage'),
-      view: RegisterTab,
+      key: 'registrations',
+      label: 'Registrations',
+      show: checksIn && (may('event.manage', 'report.export') || (live && may('registration.manage'))),
+      view: RegistrationsTab,
     },
-    { key: 'registrations', label: 'Registrations', show: reports, view: RegistrationsTab },
-    { key: 'attendance', label: 'Attendance', show: reports, view: AttendanceTab },
+    { key: 'volunteers', label: 'Volunteers', show: may('volunteer.manage'), view: VolunteersTab },
     {
-      key: 'approvals',
-      label: 'Approvals',
-      show: checksIn && mine && can('attendance.override'),
-      view: ApprovalsTab,
+      key: 'attendance',
+      label: 'Attendance',
+      show: checksIn && may('event.manage', 'report.export', 'attendance.override'),
+      view: AttendanceTab,
     },
-    { key: 'volunteers', label: 'Volunteers', show: mine && can('volunteer.manage'), view: VolunteersTab },
-    { key: 'staff', label: 'Event staff', show: mine && can('event.manage'), view: StaffTab },
-    { key: 'reports', label: 'Reports', show: mine && can('report.export'), view: ReportsTab },
+    { key: 'reports', label: 'Reports', show: may('report.export', 'report.view'), view: ReportsTab },
   ].filter((t) => t.show);
   const View = (tabs.find((t) => t.key === tab) ?? tabs[0]!).view;
   return (
-    <>
-      <p className="no-print">
-        <Link to="/events">All events</Link>
-      </p>
+    <div className="event-open" ref={top}>
+      <Link className="back no-print" to="/events">
+        All events
+      </Link>
       <div className="title-row">
         <div>
           <h1>{event.name}</h1>
-          <p>
-            {event.recurring && event.status === 'published' && 'Next on '}
-            {longDate(event.startsAt)}, {time(event.startsAt)}
-            {event.locationText && `, ${event.locationText}`} <Status value={event.status} />
+          <p className="tags">
+            <Status value={event.status} />
+            <PlaceTag event={event} />
           </p>
         </div>
         <div className="actions no-print">
-          {checksIn && mine && live && can('checkin.perform') && (
+          {may('event.manage') && (
+            <>
+              <EditLink event={event} />
+              <EventActions event={event} only={['publish']} />
+            </>
+          )}
+          {checksIn && live && may('checkin.perform') && (
             <Link className="button primary" to={`/checkin/${event.id}`}>
               Open scanner
             </Link>
           )}
-          {mine && can('event.manage') && <EventActions event={event} />}
         </div>
       </div>
       {tabs.length > 1 && (
-        <nav className="tabs no-print" aria-label="Event sections">
+        <nav className="tabs no-print" aria-label="Event sections" ref={row}>
           {tabs.map((t) => (
             <NavLink key={t.key} end to={`/events/${event.id}${t.key === 'overview' ? '' : '/' + t.key}`}>
               {t.label}
@@ -81,80 +124,13 @@ function Details({ event }: { event: ChurchEvent }) {
         </nav>
       )}
       <View event={event} />
-    </>
+    </div>
   );
 }
 
-type Action = Body<'eventAction'>['action'];
-const ACTIONS: Record<Action, { label: string; from: string[]; explain: string }> = {
-  publish: {
-    label: 'Publish',
-    from: ['draft'],
-    explain: 'The registration page goes live and people can register during the registration period.',
-  },
-  close: {
-    label: 'Close registration',
-    from: ['published'],
-    explain: 'Nobody can register online any more. Check-in keeps working.',
-  },
-  reopen: {
-    label: 'Reopen registration',
-    from: ['closed'],
-    explain: 'People can register again until the closing time.',
-  },
-  archive: {
-    label: 'Archive',
-    from: ['closed'],
-    explain:
-      'The event can no longer be changed and check-in stops. All records are kept. This cannot be undone.',
-  },
-  cancel: {
-    label: 'Cancel event',
-    from: ['draft', 'published'],
-    explain:
-      'Registration and check-in stop, and the public page says the event was cancelled. Volunteers do not get a notice, so tell them yourself. This cannot be undone.',
-  },
-};
-const STOP_WEEKLY = {
-  label: 'Stop this service',
-  from: ['published'],
-  explain:
-    'No more dates are planned and volunteers can no longer be changed. Volunteers do not get a notice, so tell them yourself. This cannot be undone.',
-};
-
-function EventActions({ event }: { event: ChurchEvent }) {
-  const [asking, setAsking] = useState<Action | null>(null);
-  const act = useAction('eventAction', () => setAsking(null));
-  const actions: Partial<typeof ACTIONS> = event.recurring ? { cancel: STOP_WEEKLY } : ACTIONS;
-  const available = (Object.keys(actions) as Action[]).filter((a) => actions[a]!.from.includes(event.status));
-  return (
-    <>
-      {!['archived', 'cancelled'].includes(event.status) && (
-        <Link className="button" to={`/events/${event.id}/edit`}>
-          Edit
-        </Link>
-      )}
-      {available.map((a) => (
-        <button key={a} className={a === 'publish' ? 'primary' : ''} onClick={() => setAsking(a)}>
-          {actions[a]!.label}
-        </button>
-      ))}
-      {asking && (
-        <Dialog
-          title={actions[asking]!.label}
-          confirm={actions[asking]!.label}
-          danger={asking === 'cancel'}
-          busy={act.isPending}
-          onClose={() => {
-            setAsking(null);
-            act.reset();
-          }}
-          onConfirm={() => act.mutate({ params: { id: event.id }, body: { action: asking } })}
-        >
-          <p>{actions[asking]!.explain}</p>
-          <ErrorBanner error={act.error} />
-        </Dialog>
-      )}
-    </>
+const EditLink = ({ event }: { event: ChurchEvent }) =>
+  ['archived', 'cancelled'].includes(event.status) ? null : (
+    <Link className="button" to={`/events/${event.id}/edit`}>
+      Edit
+    </Link>
   );
-}

@@ -2,9 +2,10 @@ import type { ChurchEvent, EventSession } from '@church/api-contract';
 import { useState } from 'react';
 import { useAction } from '../api';
 import { Dialog, ErrorBanner, Field } from '../components/ui';
-import { dayAndTime, fieldText, fromInput, sessionLabel, toInput } from '../lib';
+import { DateTile, timeRange } from '../components/When';
+import { dayAndTime, fieldText, fromInput, longDate, sessionLabel, toInput } from '../lib';
 
-const SHOWN = 8;
+const SHOWN = 6;
 
 /** The coming dates of a service. Whoever manages it can leave one out or move it, without changing the others. */
 export function ServiceDates({ event, editable }: { event: ChurchEvent; editable: boolean }) {
@@ -33,9 +34,13 @@ export function ServiceDates({ event, editable }: { event: ChurchEvent; editable
       <ul className="service-dates">
         {dates.slice(0, all ? undefined : SHOWN).map((d) => (
           <li key={d.weeklyTimeId + d.startsAt}>
-            <span>
-              {d.session ? sessionLabel(d) : <s>{sessionLabel(d)}</s>}
-              {!d.session && ' No service'}
+            <DateTile iso={d.startsAt} />
+            <span className="service-date">
+              <strong>{d.session ? longDate(d.startsAt) : <s>{longDate(d.startsAt)}</s>}</strong>
+              <span className="hint">
+                {d.name && `${d.name}, `}
+                {d.session ? timeRange(d.startsAt, d.endsAt) : 'no service'}
+              </span>
               {d.movedFrom && <span className="hint">Moved from {dayAndTime(d.movedFrom)}</span>}
             </span>
             {editable && d.weeklyTimeId && Date.parse(d.startsAt) > Date.now() && (

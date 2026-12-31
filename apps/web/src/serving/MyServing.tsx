@@ -1,65 +1,125 @@
 import type { MyVolunteering, ServingSlot, VolunteerNotice } from '@church/api-contract';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { queryClient, useAction, useApi } from '../api';
+import { useAction, useApi } from '../api';
 import { Banner, Dialog, ErrorBanner, Loaded, Reason } from '../components/ui';
-import { fieldText, longDate, time } from '../lib';
+import { DateTile, timeRange } from '../components/When';
+import { fieldText, longDate, sameText, time } from '../lib';
 import { Availability } from './Availability';
+import { OpenSlots } from './OpenSlots';
+import { refresh } from './refresh';
 
 type Assignment = MyVolunteering['assignments'][number];
 type OpenSlot = MyVolunteering['open'][number];
 
-const when = (s: ServingSlot) => `${longDate(s.startsAt)}, ${time(s.startsAt)} to ${time(s.endsAt)}`;
+const when = (s: ServingSlot) => `${longDate(s.startsAt)}, ${time(s.startsAt)}`;
 const slotLabel = (s: ServingSlot) => `${s.role}, ${s.sessionName ? `${s.sessionName}, ` : ''}${when(s)}`;
-/** Not Map.groupBy: phones from before 2024 do not have it. */
-const sessionsOf = (slots: OpenSlot[]) =>
-  [...new Set(slots.map((s) => s.sessionId))].map((id) => slots.filter((s) => s.sessionId === id));
-/** After a refusal the slots on screen are out of date. */
-const refresh = () => void queryClient.invalidateQueries({ queryKey: ['myVolunteering'] });
+const DOOR = ['Registration', 'Check-in'];
+const FIRST = 6;
 
-/** Part of the Events page. */
+/** Date, role and place of one time someone serves. */
+function Slot({ slot: s, children }: { slot: ServingSlot; children?: React.ReactNode }) {
+  return (
+    <li>
+      <DateTile iso={s.startsAt} />
+      <div>
+        <strong>{s.role}</strong>
+        <span>
+          {s.eventName}
+          {s.sessionName && `, ${s.sessionName}`}
+        </span>
+        <span className="hint">{longDate(s.startsAt)}</span>
+        <span className="hint">{timeRange(s.startsAt, s.endsAt)}</span>
+        {s.locationText && <span className="hint">{s.locationText}</span>}
+        {children}
+      </div>
+    </li>
+  );
+}
+
+/** Serving at the door opens the scanner of that event, also for people without any other access. */
+const DoorLink = ({ slot }: { slot: ServingSlot }) =>
+  DOOR.some((r) => sameText(r, slot.role)) ? (
+    <span className="actions">
+      <Link className="button" to={`/checkin/${slot.eventId}`}>
+        Open scanner
+      </Link>
+      {sameText(slot.role, DOOR[0]!) && (
+        <Link className="button" to={`/events/${slot.eventId}/registrations`}>
+          Register people
+        </Link>
+      )}
+    </span>
+  ) : null;
+
+/** The short version, above the list of events. Nothing for people who do not serve. */
+export function Glance({ onAll }: { onAll: () => void }) {
+  const mine = useApi<MyVolunteering>('myVolunteering').data;
+  if (!mine) return null;
+  const next = mine.assignments.slice(0, 3);
+  const waiting =
+    mine.signups.length + mine.assignments.filter((a) => a.request?.status === 'pending').length;
+  return (
+    <div className="glances">
+      {(next.length > 0 || waiting > 0) && (
+        <section className="panel glance">
+          <div className="title-row">
+            <h2>You serve next</h2>
+            <button className="link" onClick={onAll}>
+              My serving
+            </button>
+          </div>
+          {next.length > 0 ? (
+            <ul className="serve-list">
+              {next.map((a) => (
+                <Slot key={a.sessionId} slot={a}>
+                  <DoorLink slot={a} />
+                </Slot>
+              ))}
+            </ul>
+          ) : (
+            <p>No dates yet.</p>
+          )}
+          {waiting > 0 && (
+            <p>
+              <span className="status warn">
+                {waiting} {waiting === 1 ? 'request waits' : 'requests wait'} for an answer
+              </span>
+            </p>
+          )}
+        </section>
+      )}
+      {(mine.notices.length > 0 || mine.ministries.some((m) => m.pending)) && (
+        <div>
+          <Pending mine={mine} />
+          {mine.notices.length > 0 && <Notices notices={mine.notices} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** For ministry heads. */
+const Pending = ({ mine }: { mine: MyVolunteering }) =>
+  mine.ministries
+    .filter((m) => m.pending)
+    .map((m) => (
+      <Banner key={m.id} tone="warn">
+        <Link to={`/ministries/${m.id}`}>
+          {m.name}: {m.pending} {m.pending === 1 ? 'request is' : 'requests are'} waiting for you
+        </Link>
+      </Banner>
+    ));
+
 export const MyServing = () => (
   <Loaded of={useApi<MyVolunteering>('myVolunteering')}>{(mine) => <Serving mine={mine} />}</Loaded>
 );
 
 function Serving({ mine }: { mine: MyVolunteering }) {
   const [changing, setChanging] = useState<Assignment | null>(null);
-  const [taking, setTaking] = useState<OpenSlot | null>(null);
+  const [all, setAll] = useState(false);
   const [done, setDone] = useState('');
   const serving = new Set([...mine.assignments, ...mine.signups].map((a) => a.sessionId));
-  const isServing = (eventId: string) => mine.assignments.some((a) => a.eventId === eventId);
-  const take = useAction('takeSlot', () => {
-    setDone(`Your request was sent: ${taking!.role} at ${taking!.eventName}. You serve once it is approved.`);
-    setTaking(null);
-  });
-
-  const assignments = (list: Assignment[]) => (
-    <div className="slots">
-      <ul>
-        {list.map((a) => (
-          <li key={a.sessionId}>
-            <div>
-              <strong>{a.role}</strong>, {a.sessionName && `${a.sessionName}, `}
-              {when(a)}
-              {a.request && <Request assignment={a} mine={mine} />}
-            </div>
-            {a.request?.status !== 'pending' && Date.parse(a.startsAt) > Date.now() && (
-              <button
-                aria-label={`Ask for a change: ${slotLabel(a)}`}
-                onClick={() => {
-                  setDone('');
-                  setChanging(a);
-                }}
-              >
-                Ask for a change
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-
   if (!mine.linked)
     return (
       <Banner tone="info">
@@ -68,120 +128,76 @@ function Serving({ mine }: { mine: MyVolunteering }) {
     );
   return (
     <>
+      <Pending mine={mine} />
       {mine.notices.length > 0 && <Notices notices={mine.notices} />}
       {done && <Banner tone="good">{done}</Banner>}
-      {mine.signups.length > 0 && (
-        <section className="panel">
-          <h2>Waiting for approval</h2>
-          <ul>
-            {mine.signups.map((s) => (
-              <li key={s.sessionId}>
-                {s.eventName}: {slotLabel(s)}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <section className="panel">
-        <h2>My ministries</h2>
-        {mine.ministries.length ? (
-          <ul>
-            {mine.ministries.map((m) => (
-              <li key={m.id}>
-                {m.isHead ? <Link to={`/ministries/${m.id}`}>{m.name}</Link> : <strong>{m.name}</strong>}
-                {m.isHead && ', you lead it'}
-                {m.roles.length > 0 && `: ${m.roles.join(', ')}`}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>You are not in a ministry yet. Ask a ministry head to add you.</p>
-        )}
-        <details>
-          <summary>When I can serve</summary>
-          <Availability availability={mine.availability} />
-        </details>
-      </section>
-      {!mine.events.length && <p>No upcoming events.</p>}
-      {[...mine.events]
-        .sort((a, b) => Number(isServing(b.id)) - Number(isServing(a.id)))
-        .map((event) => {
-          const own = mine.assignments.filter((a) => a.eventId === event.id);
-          const open = mine.open.filter((s) => s.eventId === event.id && !serving.has(s.sessionId));
-          return (
-            <section key={event.id} className="panel">
-              <h2>{event.name}</h2>
-              <p>
-                <span className={own.length ? 'status good' : 'status'}>
-                  {own.length ? 'You serve here' : 'Not signed up'}
-                </span>{' '}
-                {Date.parse(event.startsAt) > Date.now() ? 'Next on' : 'Now on, since'}{' '}
-                {longDate(event.startsAt)}, {time(event.startsAt)}
-                {event.locationText && `, ${event.locationText}`}
-              </p>
-              {own.length > 0 && assignments(own.slice(0, 3))}
-              {own.length > 3 && (
-                <details>
-                  <summary>{own.length - 3} more dates you serve</summary>
-                  {assignments(own.slice(3))}
-                </details>
-              )}
-              {open.length > 0 && (
-                <details>
-                  <summary>Dates that need volunteers</summary>
-                  {sessionsOf(open).map((roles) => (
-                    <div key={roles[0]!.sessionId} className="slots">
-                      <h3>
-                        {roles[0]!.sessionName && `${roles[0]!.sessionName}, `}
-                        {when(roles[0]!)}
-                      </h3>
-                      <ul>
-                        {roles.map((s) => (
-                          <li key={s.role}>
-                            <span>
-                              <strong>{s.role}</strong>, {s.left} {s.left === 1 ? 'place' : 'places'} left
-                            </span>
-                            <button
-                              className="primary"
-                              aria-label={`Ask to serve: ${slotLabel(s)}`}
-                              onClick={() => {
-                                setDone('');
-                                setTaking(s);
-                              }}
-                            >
-                              Ask to serve
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </details>
-              )}
+      <div className="overview">
+        <div>
+          <section className="panel">
+            <h2>My schedule</h2>
+            {!mine.assignments.length && <p>You do not serve on any coming date yet.</p>}
+            <ul className="serve-list">
+              {mine.assignments.slice(0, all ? undefined : FIRST).map((a) => (
+                <Slot key={a.sessionId} slot={a}>
+                  {a.request && <Request assignment={a} mine={mine} />}
+                  <DoorLink slot={a} />
+                  {a.request?.status !== 'pending' && Date.parse(a.startsAt) > Date.now() && (
+                    <button
+                      className="link"
+                      aria-label={`Ask for a change: ${slotLabel(a)}`}
+                      onClick={() => {
+                        setDone('');
+                        setChanging(a);
+                      }}
+                    >
+                      Ask for a change
+                    </button>
+                  )}
+                </Slot>
+              ))}
+            </ul>
+            {!all && mine.assignments.length > FIRST && (
+              <button onClick={() => setAll(true)}>Show all {mine.assignments.length} dates</button>
+            )}
+          </section>
+          {mine.signups.length > 0 && (
+            <section className="panel">
+              <h2>Waiting for approval</h2>
+              <ul className="serve-list">
+                {mine.signups.map((s) => (
+                  <Slot key={s.sessionId} slot={s} />
+                ))}
+              </ul>
             </section>
-          );
-        })}
-      {taking && (
-        <Dialog
-          title={`Serve as ${taking.role}?`}
-          confirm="Send request"
-          busy={take.isPending}
-          error={take.error}
-          onClose={() => {
-            setTaking(null);
-            take.reset();
-          }}
-          onConfirm={() =>
-            take.mutate({ body: { sessionId: taking.sessionId, role: taking.role } }, { onError: refresh })
-          }
-        >
-          <p>
-            {taking.eventName}, {taking.sessionName && `${taking.sessionName}, `}
-            {when(taking)}
-          </p>
-          <p>A ministry head approves it first. To change or leave later, you ask in the same way.</p>
-        </Dialog>
-      )}
+          )}
+        </div>
+        <div>
+          <section className="panel">
+            <h2>Where help is needed</h2>
+            <OpenSlots mine={mine} />
+          </section>
+          <section className="panel">
+            <h2>My ministries</h2>
+            {mine.ministries.length ? (
+              <ul className="ministry-list">
+                {mine.ministries.map((m) => (
+                  <li key={m.id}>
+                    {m.isHead ? <Link to={`/ministries/${m.id}`}>{m.name}</Link> : <strong>{m.name}</strong>}{' '}
+                    {m.isHead && <span className="status good">You lead it</span>}
+                    {m.roles.length > 0 && <span className="hint">{m.roles.join(', ')}</span>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>You are not in a ministry yet. Ask a ministry head to add you.</p>
+            )}
+            <details>
+              <summary>When I can serve</summary>
+              <Availability availability={mine.availability} />
+            </details>
+          </section>
+        </div>
+      </div>
       {changing && (
         <ChangeDialog
           assignment={changing}
@@ -199,28 +215,26 @@ function Serving({ mine }: { mine: MyVolunteering }) {
 }
 
 /** Notices about the same thing on several dates read as one. */
-function noticeTexts(notices: VolunteerNotice[]) {
+function group(notices: VolunteerNotice[]) {
   const same = (n: VolunteerNotice) => [n.kind, n.role, n.eventName, n.sessionName].join('\n');
   return [...new Set(notices.map(same))].map((key) => {
-    const group = notices.filter((n) => same(n) === key);
-    const { kind, role, eventName, sessionName } = group[0]!;
-    const dates = group.map((n) => n.startsAt).sort((a, b) => Date.parse(a) - Date.parse(b));
-    const day = (d: string) => `${longDate(d)}, ${time(d)}`;
-    const dateText =
-      dates.length > 3
-        ? `${dates.length} dates, from ${day(dates[0]!)} to ${longDate(dates.at(-1)!)}`
-        : dates.map(day).join('; ');
-    const place = `${eventName}, ${sessionName ? `${sessionName}, ` : ''}${dateText}`;
+    const own = notices.filter((n) => same(n) === key);
+    const { kind, role, eventName, sessionName } = own[0]!;
     return {
-      assigned: `You were assigned to serve as ${role} at ${place}.`,
-      role_changed: `Your role is now ${role} at ${place}.`,
-      removed: `You no longer serve as ${role} at ${place}.`,
-      approved: `Your request was approved. You now serve as ${role} at ${place}.`,
-      declined: `Your request was declined. You still serve as ${role} at ${place}.`,
-      cancelled: `There is no service at ${place}, so you do not serve as ${role} then.`,
-      moved: `${eventName}${sessionName ? `, ${sessionName}` : ''}, where you serve as ${role}, moved to ${dateText}.`,
-      signup_declined: `Your request to serve as ${role} at ${place} was declined.`,
-    }[kind];
+      key,
+      title: {
+        assigned: `You were assigned to serve as ${role}`,
+        role_changed: `Your role is now ${role}`,
+        removed: `You no longer serve as ${role}`,
+        approved: `Your request was approved. You now serve as ${role}`,
+        declined: `Your request was declined. You still serve as ${role}`,
+        cancelled: `No service, so you do not serve as ${role}`,
+        moved: `Moved to a new time. You still serve as ${role}`,
+        signup_declined: `Your request to serve as ${role} was declined`,
+      }[kind],
+      place: eventName + (sessionName ? `, ${sessionName}` : ''),
+      dates: own.map((n) => n.startsAt).sort((a, b) => Date.parse(a) - Date.parse(b)),
+    };
   });
 }
 
@@ -228,11 +242,20 @@ function Notices({ notices }: { notices: VolunteerNotice[] }) {
   const read = useAction('readNotices');
   const shown = notices.slice(0, 200); // the most the server marks at once
   return (
-    <Banner tone="info">
+    <section className="panel sky-panel">
       <h2>New for you</h2>
-      <ul className="notices">
-        {noticeTexts(shown).map((text) => (
-          <li key={text}>{text}</li>
+      <ul className="notice-list">
+        {group(shown).map((n) => (
+          <li key={n.key}>
+            <strong>{n.title}</strong>
+            <span>{n.place}</span>
+            {n.dates.slice(0, 3).map((d) => (
+              <span key={d} className="hint">
+                {longDate(d)}, {time(d)}
+              </span>
+            ))}
+            {n.dates.length > 3 && <span className="hint">and {n.dates.length - 3} more dates</span>}
+          </li>
         ))}
       </ul>
       <button
@@ -242,7 +265,7 @@ function Notices({ notices }: { notices: VolunteerNotice[] }) {
         Mark as read
       </button>
       <ErrorBanner error={read.error} />
-    </Banner>
+    </section>
   );
 }
 

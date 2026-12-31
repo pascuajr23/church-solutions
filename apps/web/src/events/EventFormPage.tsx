@@ -1,10 +1,11 @@
-import { type Branch, type ChurchEvent, REPEATS, type Repeats } from '@church/api-contract';
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import './events.css';
+import { type ChurchEvent, REPEATS, type Repeats } from '@church/api-contract';
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { type ApiError, useAction, useApi } from '../api';
-import { ErrorBanner, Field, Loaded } from '../components/ui';
-import { fieldText, fromInput, longDate, toInput, WEEKDAYS } from '../lib';
-import { useCan } from '../session';
+import { type ApiError, chosenPlace, useAction, useApi } from '../api';
+import { ErrorBanner, Field, Headline, Loaded } from '../components/ui';
+import { addDays, fieldText, fromInput, longDate, toInput, WEEKDAYS } from '../lib';
+import { useCan, useMe } from '../session';
 import { comingDates, heldOn, PlaceField, type Slot, weeklySlots } from './PlaceField';
 
 export function EventFormPage() {
@@ -25,12 +26,6 @@ const EditEvent = ({ id }: { id: string }) => (
   </Loaded>
 );
 
-interface Session {
-  id?: string;
-  name?: string;
-  startsAt?: string;
-  endsAt?: string;
-}
 interface FormRow {
   key: number;
   id?: string;
@@ -46,21 +41,60 @@ export function useRows<T extends object>(initial: T[]) {
   };
 }
 
+/** Details on the left, and the place with its bookings on the right. On a phone the place comes after the times. */
+const FormLayout = ({
+  title,
+  place,
+  children,
+  end,
+}: {
+  title: string;
+  place: ReactNode;
+  children: ReactNode;
+  end: ReactNode;
+}) => (
+  <>
+    <Headline>{title}</Headline>
+    <div className="event-form">
+      <div className="form-start">{children}</div>
+      <div className="form-place">{place}</div>
+      <div className="form-end">{end}</div>
+    </div>
+  </>
+);
+
+/** Only people who work at more than one place choose. For the others it is always their own. */
+function useAudience(event?: ChurchEvent) {
+  const { home, places } = useMe();
+  const start = event?.branchId ?? places.find((p) => p.id === chosenPlace())?.id;
+  const [branchId, setBranchId] = useState(
+    start ?? (places.some((p) => p.id === home.id) ? home.id : (places[0]?.id ?? '')),
+  );
+  return { branchId, setBranchId, places };
+}
+
 function BasicFields({
   event,
   weekly,
+  audience: { branchId, setBranchId, places },
   error,
 }: {
   event?: ChurchEvent;
   weekly?: boolean;
+  audience: ReturnType<typeof useAudience>;
   error: ApiError | null;
 }) {
-  const branches = useApi<Branch[]>('listBranches');
-  const active = branches.data?.filter((b) => b.isActive || b.id === event?.branchId) ?? [];
+  const kinds = [
+    ['church', 'Whole church'],
+    ['hub', 'A hub and its satellites'],
+    ['satellite', 'One satellite'],
+  ] as const;
+  const kind = places.find((p) => p.id === branchId)?.kind ?? event?.branchKind;
   return (
-    <>
+    <section className="panel">
+      <h2>What it is</h2>
       <Field
-        label="Event name"
+        label={weekly ? 'Service name' : 'Event name'}
         name="name"
         defaultValue={event?.name}
         required
@@ -78,24 +112,43 @@ function BasicFields({
         />
         {!weekly && <span className="hint">Shown on the public registration page.</span>}
       </div>
-      {active.length > 1 && (
+      {places.length > 1 && (
         <div className="field">
-          <label htmlFor="branchId">Satellite</label>
-          <select id="branchId" name="branchId" defaultValue={event?.branchId}>
-            {active.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
+          <label htmlFor="branchId">Who is it for?</label>
+          <select
+            id="branchId"
+            name="branchId"
+            value={branchId}
+            onChange={(e) => setBranchId(e.target.value)}
+          >
+            {event && !places.some((p) => p.id === event.branchId) && (
+              <option value={event.branchId}>{event.branchName}</option>
+            )}
+            {kinds.map(([k, label]) => {
+              const own = places.filter((p) => p.kind === k);
+              return (
+                own.length > 0 && (
+                  <optgroup key={k} label={label}>
+                    {own.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )
+              );
+            })}
           </select>
-          {!weekly && (
-            <span className="hint">
-              People who register for the first time at this event get this satellite's ID letters.
-            </span>
-          )}
+          <span className="hint">
+            {kind === 'church'
+              ? 'Every satellite sees it.'
+              : kind === 'hub'
+                ? 'Every satellite of this hub sees it.'
+                : 'Only this satellite sees it in its own list.'}
+          </span>
         </div>
       )}
-    </>
+    </section>
   );
 }
 
@@ -112,34 +165,63 @@ function useSlots(rows: unknown[], read: (text: (name: string) => string, row: n
   return { form, slots, refresh };
 }
 
+interface Session {
+  key: number;
+  id?: string;
+  name: string;
+  /** As in the inputs, in Manila time. */
+  startsAt: string;
+  endsAt: string;
+}
+const nextDay = (value: string) => value && addDays(value.slice(0, 10), 1) + value.slice(10);
+
 function EventForm({ event }: { event?: ChurchEvent }) {
   const navigate = useNavigate();
   const can = useCan();
-  const { rows, add, remove } = useRows<Session>(
-    event?.sessions.map((s) => ({
-      id: s.id,
-      name: s.name ?? '',
-      startsAt: toInput(s.startsAt),
-      endsAt: toInput(s.endsAt),
-    })) ?? [{}],
+  const audience = useAudience(event);
+  const nextKey = useRef(event?.sessions.length ?? 1);
+  const [rows, setRows] = useState<Session[]>(
+    () =>
+      event?.sessions.map((s, key) => ({
+        key,
+        id: s.id,
+        name: s.name ?? '',
+        startsAt: toInput(s.startsAt),
+        endsAt: toInput(s.endsAt),
+      })) ?? [{ key: 0, name: '', startsAt: '', endsAt: '' }],
   );
-  const {
-    form: formRef,
-    slots,
-    refresh,
-  } = useSlots(rows, (text, i) => {
-    const slot = {
-      startsAt: fromInput(text(`sessions.${i}.startsAt`)),
-      endsAt: fromInput(text(`sessions.${i}.endsAt`)),
-    };
-    return slot.startsAt && slot.startsAt < slot.endsAt ? [slot] : [];
-  });
+  const [closes, setCloses] = useState(event?.regClosesAt ? toInput(event.regClosesAt) : '');
   const create = useAction<'createEvent', { id: string }>(
     'createEvent',
     ({ id }) => void navigate(`/events/${id}`),
   );
   const update = useAction('updateEvent', () => void navigate(`/events/${event!.id}`));
   const { error, isPending } = event ? update : create;
+
+  // These compare as text, because they are all written the same way.
+  const firstStart = rows.map((r) => r.startsAt).sort()[0] ?? '';
+  const lastEnd =
+    rows
+      .map((r) => r.endsAt)
+      .sort()
+      .at(-1) ?? '';
+  const slots = rows
+    .filter((r) => r.startsAt && r.startsAt < r.endsAt)
+    .map((r) => ({ startsAt: fromInput(r.startsAt), endsAt: fromInput(r.endsAt) }));
+  const change = (key: number, part: Partial<Session>) =>
+    setRows(rows.map((r) => (r.key === key ? { ...r, ...part } : r)));
+  const add = (row: Omit<Session, 'key'>) => setRows([...rows, { ...row, key: nextKey.current++ }]);
+  const last = rows.at(-1)!;
+  /** Starts when the last one ends and is just as long. */
+  const addAfter = () => {
+    const end = fromInput(last.endsAt);
+    const length = Date.parse(end) - Date.parse(fromInput(last.startsAt));
+    add({
+      name: '',
+      startsAt: length > 0 ? last.endsAt : '',
+      endsAt: length > 0 ? toInput(new Date(Date.parse(end) + length).toISOString()) : '',
+    });
+  };
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -150,16 +232,16 @@ function EventForm({ event }: { event?: ChurchEvent }) {
       description: text('description'),
       locationText: text('locationText'),
       locationId: text('locationId') || null,
-      sessions: rows.map((row, i) => ({
-        id: row.id,
-        name: text(`sessions.${i}.name`),
-        startsAt: fromInput(text(`sessions.${i}.startsAt`)),
-        endsAt: fromInput(text(`sessions.${i}.endsAt`)),
+      sessions: rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        startsAt: fromInput(r.startsAt),
+        endsAt: fromInput(r.endsAt),
       })),
       regOpensAt: fromInput(text('regOpensAt')),
-      regClosesAt: fromInput(text('regClosesAt')),
+      regClosesAt: fromInput(closes || firstStart),
       capacity: text('capacity') ? Number(text('capacity')) : null,
-      branchId: text('branchId') || undefined,
+      branchId: audience.branchId || undefined,
       ...(can('event.checkin_window') && {
         checkinOpensMinutesBefore: Math.round(Number(text('opensHours')) * 60),
         checkinClosesMinutesAfter: Math.round(Number(text('closesHours')) * 60),
@@ -168,148 +250,172 @@ function EventForm({ event }: { event?: ChurchEvent }) {
     if (event) update.mutate({ params: { id: event.id }, body: { ...body, version: event.version } });
     else create.mutate({ body });
   };
-  /** The next session starts when the last one ends and is just as long. */
-  const addSession = () => {
-    const form = new FormData(formRef.current!);
-    const last = rows.length - 1;
-    const start = fromInput(fieldText(form, `sessions.${last}.startsAt`));
-    const end = fromInput(fieldText(form, `sessions.${last}.endsAt`));
-    const length = Date.parse(end) - Date.parse(start);
-    add(
-      length > 0
-        ? { startsAt: toInput(end), endsAt: toInput(new Date(Date.parse(end) + length).toISOString()) }
-        : {},
-    );
-  };
-  const when = (iso?: string | null) => (iso ? toInput(iso) : undefined);
   return (
-    <form ref={formRef} onSubmit={submit} onChange={refresh} className="form">
-      <h1>{event ? 'Edit event' : 'New event'}</h1>
-      <BasicFields event={event} error={error} />
-      {rows.map((row, i) => (
-        <fieldset key={row.key}>
-          <legend>{rows.length > 1 ? `Session ${i + 1} (Manila time)` : 'Event time (Manila)'}</legend>
-          {(rows.length > 1 || row.name) && (
-            <Field
-              label="Session name (optional)"
-              name={`sessions.${i}.name`}
-              defaultValue={row.name}
-              maxLength={80}
-              placeholder="Morning"
-              error={error}
-            />
-          )}
-          <div className="pair">
-            <Field
-              label="Starts"
-              name={`sessions.${i}.startsAt`}
-              type="datetime-local"
-              defaultValue={row.startsAt}
-              required
-              error={error}
-            />
-            <Field
-              label="Ends"
-              name={`sessions.${i}.endsAt`}
-              type="datetime-local"
-              defaultValue={row.endsAt}
-              required
-              error={error}
-            />
-          </div>
-          {rows.length > 1 && (
-            <button type="button" onClick={() => remove(row.key)}>
-              Remove session {i + 1}
-            </button>
-          )}
-        </fieldset>
-      ))}
-      <button type="button" disabled={rows.length >= 50} onClick={addSession}>
-        Add session
-      </button>
-      <p className="hint">
-        People register once and check in at every session.
-        {event && ' Removing a session also removes the volunteers assigned to it.'}
-      </p>
-      <PlaceField event={event} slots={slots} error={error} />
-      <fieldset>
-        <legend>Registration</legend>
-        <div className="pair">
-          <Field
-            label="Opens"
-            name="regOpensAt"
-            type="datetime-local"
-            defaultValue={when(
-              event?.regOpensAt ?? new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString(),
+    <form onSubmit={submit}>
+      <FormLayout
+        title={event ? 'Edit event' : 'New event'}
+        place={<PlaceField event={event} branchId={audience.branchId} slots={slots} error={error} />}
+        end={
+          <>
+            <section className="panel">
+              <h2>Registration</h2>
+              <div className="pair">
+                <Field
+                  label="Opens"
+                  name="regOpensAt"
+                  type="datetime-local"
+                  defaultValue={toInput(
+                    event?.regOpensAt ?? new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString(),
+                  )}
+                  required
+                  error={error}
+                />
+                <Field
+                  label="Closes"
+                  name="regClosesAt"
+                  type="datetime-local"
+                  value={closes || firstStart}
+                  max={lastEnd || undefined}
+                  onChange={(e) => setCloses(e.target.value)}
+                  required
+                  error={error}
+                />
+              </div>
+              <p className="hint">
+                Closes when the event starts, unless you choose another time. It can stay open until the event
+                ends, for people who come late. You can also close and open it by hand at any time.
+              </p>
+              <Field
+                label="Places"
+                name="capacity"
+                type="number"
+                min={1}
+                max={100000}
+                defaultValue={event?.capacity ?? ''}
+                hint="Leave empty for no limit. A location with a set number of seats limits it by itself."
+                error={error}
+              />
+            </section>
+            {can('event.checkin_window') && (
+              <section className="panel">
+                <h2>Check-in</h2>
+                <div className="pair">
+                  <Field
+                    label="Opens, hours before the start"
+                    name="opensHours"
+                    type="number"
+                    min={0}
+                    max={720}
+                    step="any"
+                    defaultValue={(event?.checkinOpensMinutesBefore ?? 1440) / 60}
+                    required
+                    error={error}
+                  />
+                  <Field
+                    label="Closes, hours after the end"
+                    name="closesHours"
+                    type="number"
+                    min={0}
+                    max={720}
+                    step="any"
+                    defaultValue={(event?.checkinClosesMinutesAfter ?? 120) / 60}
+                    required
+                    error={error}
+                  />
+                </div>
+              </section>
             )}
-            required
-            error={error}
-          />
-          <Field
-            label="Closes"
-            name="regClosesAt"
-            type="datetime-local"
-            defaultValue={when(event?.regClosesAt)}
-            hint="At or before the first session starts."
-            required
-            error={error}
-          />
-        </div>
-        <Field
-          label="Capacity"
-          name="capacity"
-          type="number"
-          min={1}
-          max={100000}
-          defaultValue={event?.capacity ?? ''}
-          hint="Leave empty for no limit. A location with a set number of seats limits it by itself."
-          error={error}
-        />
-      </fieldset>
-      {can('event.checkin_window') && (
-        <fieldset>
-          <legend>Check-in</legend>
-          <div className="pair">
-            <Field
-              label="Opens, hours before the start"
-              name="opensHours"
-              type="number"
-              min={0}
-              max={720}
-              step="any"
-              defaultValue={(event?.checkinOpensMinutesBefore ?? 1440) / 60}
-              required
-              error={error}
-            />
-            <Field
-              label="Closes, hours after the end"
-              name="closesHours"
-              type="number"
-              min={0}
-              max={720}
-              step="any"
-              defaultValue={(event?.checkinClosesMinutesAfter ?? 120) / 60}
-              required
-              error={error}
-            />
+            <ErrorBanner error={error} />
+            <div className="actions">
+              <button className="primary" disabled={isPending}>
+                {event ? 'Save changes' : 'Create event'}
+              </button>
+              <Link className="button" to={event ? `/events/${event.id}` : '/events'}>
+                Cancel
+              </Link>
+            </div>
+          </>
+        }
+      >
+        <BasicFields event={event} audience={audience} error={error} />
+        <section className="panel">
+          <h2>When</h2>
+          <p className="hint">
+            Manila time.{rows.length > 1 && ' People register once and check in at every session.'}
+          </p>
+          {rows.map((row, i) => (
+            <fieldset key={row.key}>
+              {rows.length > 1 && (
+                <legend>
+                  Session {i + 1}
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label={`Remove session ${i + 1}`}
+                    onClick={() => setRows(rows.filter((r) => r.key !== row.key))}
+                  >
+                    Remove
+                  </button>
+                </legend>
+              )}
+              {(rows.length > 1 || row.name) && (
+                <Field
+                  label="Session name (optional)"
+                  name={`sessions.${i}.name`}
+                  value={row.name}
+                  onChange={(e) => change(row.key, { name: e.target.value })}
+                  maxLength={80}
+                  placeholder="Morning"
+                  error={error}
+                />
+              )}
+              <div className="pair">
+                <Field
+                  label="Starts"
+                  name={`sessions.${i}.startsAt`}
+                  type="datetime-local"
+                  value={row.startsAt}
+                  onChange={(e) => change(row.key, { startsAt: e.target.value })}
+                  required
+                  error={error}
+                />
+                <Field
+                  label="Ends"
+                  name={`sessions.${i}.endsAt`}
+                  type="datetime-local"
+                  value={row.endsAt}
+                  min={row.startsAt || undefined}
+                  onChange={(e) => change(row.key, { endsAt: e.target.value })}
+                  required
+                  error={error}
+                />
+              </div>
+            </fieldset>
+          ))}
+          <div className="actions">
+            <button
+              type="button"
+              disabled={rows.length >= 50}
+              onClick={() =>
+                add({ name: last.name, startsAt: nextDay(last.startsAt), endsAt: nextDay(last.endsAt) })
+              }
+            >
+              Same time, next day
+            </button>
+            <button type="button" disabled={rows.length >= 50} onClick={addAfter}>
+              Another session after this
+            </button>
           </div>
-        </fieldset>
-      )}
-      <ErrorBanner error={error} />
-      <div className="actions">
-        <button className="primary" disabled={isPending}>
-          {event ? 'Save changes' : 'Create event'}
-        </button>
-        <Link className="button" to={event ? `/events/${event.id}` : '/events'}>
-          Cancel
-        </Link>
-      </div>
+          {event && <p className="hint">Removing a session also removes the volunteers assigned to it.</p>}
+        </section>
+      </FormLayout>
     </form>
   );
 }
 
 function WeeklyForm({ event }: { event?: ChurchEvent }) {
   const navigate = useNavigate();
+  const audience = useAudience(event);
   const { rows, add, remove } = useRows<{
     id?: string;
     name?: string | null;
@@ -344,7 +450,7 @@ function WeeklyForm({ event }: { event?: ChurchEvent }) {
       description: text('description'),
       locationText: text('locationText'),
       locationId: text('locationId') || null,
-      branchId: text('branchId') || undefined,
+      branchId: audience.branchId || undefined,
       weeklyTimes: rows.map((row, i) => ({
         id: row.id,
         name: text(`weeklyTimes.${i}.name`),
@@ -359,69 +465,86 @@ function WeeklyForm({ event }: { event?: ChurchEvent }) {
     else create.mutate({ body });
   };
   return (
-    <form ref={form} onSubmit={submit} onChange={refresh} className="form">
-      <h1>{event ? 'Edit regular service' : 'New regular service'}</h1>
-      <p>
-        For services held every week, every two weeks or every month. Nobody registers or checks in, but you
-        can assign volunteers.
-      </p>
-      <BasicFields event={event} weekly error={error} />
-      {rows.map((row, i) => (
-        <fieldset key={row.key}>
-          <legend>{rows.length > 1 ? `Service ${i + 1} (Manila time)` : 'When (Manila time)'}</legend>
-          <Field
-            label="Service name (optional)"
-            name={`weeklyTimes.${i}.name`}
-            defaultValue={row.name ?? ''}
-            maxLength={80}
-            placeholder="First service"
-            error={error}
-          />
-          <DayFields name={`weeklyTimes.${i}`} time={row} onChange={refresh} />
-          <div className="pair">
-            <Field
-              label="Starts"
-              name={`weeklyTimes.${i}.startTime`}
-              type="time"
-              defaultValue={row.startTime}
-              required
-              error={error}
-            />
-            <Field
-              label="Ends"
-              name={`weeklyTimes.${i}.endTime`}
-              type="time"
-              defaultValue={row.endTime}
-              required
-              error={error}
-            />
-          </div>
-          {rows.length > 1 && (
-            <button type="button" onClick={() => remove(row.key)}>
-              Remove service {i + 1}
-            </button>
+    <form ref={form} onSubmit={submit} onChange={refresh}>
+      <FormLayout
+        title={event ? 'Edit regular service' : 'New regular service'}
+        place={<PlaceField event={event} branchId={audience.branchId} slots={slots} error={error} />}
+        end={
+          <>
+            <ErrorBanner error={error} />
+            <div className="actions">
+              <button className="primary" disabled={isPending}>
+                {event ? 'Save changes' : 'Create regular service'}
+              </button>
+              <Link className="button" to={event ? `/events/${event.id}` : '/events'}>
+                Cancel
+              </Link>
+            </div>
+          </>
+        }
+      >
+        <BasicFields event={event} weekly audience={audience} error={error} />
+        <section className="panel">
+          <h2>When</h2>
+          <p className="hint">
+            Manila time. Nobody registers or checks in, but you can assign volunteers to each date.
+          </p>
+          {rows.map((row, i) => (
+            <fieldset key={row.key}>
+              {rows.length > 1 && (
+                <legend>
+                  Service {i + 1}
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label={`Remove service ${i + 1}`}
+                    onClick={() => remove(row.key)}
+                  >
+                    Remove
+                  </button>
+                </legend>
+              )}
+              <Field
+                label="Service name (optional)"
+                name={`weeklyTimes.${i}.name`}
+                defaultValue={row.name ?? ''}
+                maxLength={80}
+                placeholder="First service"
+                error={error}
+              />
+              <DayFields name={`weeklyTimes.${i}`} time={row} onChange={refresh} />
+              <div className="pair">
+                <Field
+                  label="Starts"
+                  name={`weeklyTimes.${i}.startTime`}
+                  type="time"
+                  defaultValue={row.startTime}
+                  required
+                  error={error}
+                />
+                <Field
+                  label="Ends"
+                  name={`weeklyTimes.${i}.endTime`}
+                  type="time"
+                  defaultValue={row.endTime}
+                  required
+                  error={error}
+                />
+              </div>
+            </fieldset>
+          ))}
+          <button type="button" disabled={rows.length >= 20} onClick={() => add({})}>
+            Add another time
+          </button>
+          {event && (
+            <p className="hint">
+              Volunteers stay on coming dates that still fit. Dates that no longer fit are removed with their
+              volunteers, who do not get a notice. To change only one date, use Next dates on the service's
+              page.
+            </p>
           )}
-        </fieldset>
-      ))}
-      <button type="button" disabled={rows.length >= 20} onClick={() => add({})}>
-        Add another time
-      </button>
-      {event && (
-        <p className="hint">
-          Volunteers stay on coming dates that still fit. Dates that no longer fit are removed with their
-          volunteers, who do not get a notice. To change only one date, use Next dates on the service's page.
-        </p>
-      )}
-      <PlaceField event={event} slots={slots} error={error} />
-      <ErrorBanner error={error} />
-      <div className="actions">
-        <button className="primary" disabled={isPending}>
-          {event ? 'Save changes' : 'Create regular service'}
-        </button>
-        <Link className="button" to={event ? `/events/${event.id}` : '/events'}>
-          Cancel
-        </Link>
-      </div>
+        </section>
+      </FormLayout>
     </form>
   );
 }
