@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { useApi } from '../api';
 import { QrImage } from '../components/IdCard';
 import { Banner, Loaded } from '../components/ui';
+import { ServiceDates } from './ServiceDates';
 import { dateTime, sessionLabel, weeklyLabel } from '../lib';
 import { useCan } from '../session';
 import { BannerPhoto } from './BannerPhoto';
@@ -75,11 +76,11 @@ export function OverviewTab({ event }: { event: ChurchEvent }) {
 }
 
 function Weekly({ event }: { event: ChurchEvent }) {
-  const next = event.sessions.filter((s) => Date.parse(s.endsAt) > Date.now()).slice(0, 6);
+  const can = useCan();
   return (
     <div className="columns">
       <section className="panel">
-        <h2>Every week</h2>
+        <h2>When</h2>
         {event.description && <p className="prose">{event.description}</p>}
         <ul>
           {event.weeklyTimes.map((w) => (
@@ -95,14 +96,7 @@ function Weekly({ event }: { event: ChurchEvent }) {
         <p className="hint">Nobody registers or checks in. You can assign volunteers to each date.</p>
       </section>
       {event.status === 'published' && (
-        <section className="panel">
-          <h2>Next dates</h2>
-          <ul>
-            {next.map((s) => (
-              <li key={s.id}>{sessionLabel(s)}</li>
-            ))}
-          </ul>
-        </section>
+        <ServiceDates event={event} editable={event.assigned && can('event.manage')} />
       )}
     </div>
   );

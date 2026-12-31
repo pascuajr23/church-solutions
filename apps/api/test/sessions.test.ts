@@ -311,3 +311,142 @@ test('the seats of a location limit how many can register', async () => {
   ok(await join());
   expectError(await join(), 'EVENT_FULL');
 });
+
+test('services repeat every two weeks or monthly, and one date can be left out or moved', async () => {
+  const day = 86_400_000;
+  const coming = (weekday: number, n: number) => {
+    const today = Date.parse(new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10));
+    const days = Array.from({ length: 28 }, (_, i) => new Date(today + (i + 1) * day));
+    return days
+      .filter((d) => d.getUTCDay() === weekday)
+      [n]!.toISOString()
+      .slice(0, 10);
+  };
+  const time = (name: string, repeats: string, weekday = 0) => ({
+    name,
+    weekday,
+    startTime: '09:00',
+    endTime: '10:00',
+    repeats,
+  });
+  const { id: locationId } = ok(await w.admin.post('/locations', { name: 'Room 9', isActive: true }));
+  const body = {
+    name: 'Family service',
+    locationId,
+    weeklyTimes: [
+      { ...time('Two', 'biweekly'), firstDate: coming(0, 1) },
+      time('First', 'first'),
+      time('Third', 'third', 6),
+      time('Last', 'last', 3),
+    ],
+  };
+  const wrong = { ...body, weeklyTimes: [{ ...time('Two', 'biweekly'), firstDate: coming(1, 0) }] };
+  expectError(await w.admin.post('/recurring-events', wrong), 'VALIDATION_FAILED');
+  const { id } = ok(await w.admin.post('/recurring-events', body));
+  const dates = async (name: string) =>
+    (await get(id)).sessions.filter((s) => s.name === name).map((s) => s.serviceDate!);
+  const two = await dates('Two');
+  assert.equal(two[0], coming(0, 1));
+  assert.ok(two.slice(1).every((d, i) => Date.parse(d) - Date.parse(two[i]!) === 14 * day));
+  const monthly = async (name: string, fits: (d: Date) => boolean) => {
+    const list = await dates(name);
+    assert.ok([5, 6, 7].includes(list.length), `${name}: ${list}`);
+    assert.equal(new Set(list.map((d) => d.slice(0, 7))).size, list.length, 'once a month');
+    assert.ok(
+      list.every((d) => fits(new Date(d))),
+      `${name}: ${list}`,
+    );
+  };
+  await monthly('First', (d) => d.getUTCDate() <= 7);
+  await monthly('Third', (d) => d.getUTCDate() > 14 && d.getUTCDate() <= 21);
+  await monthly('Last', (d) => new Date(d.getTime() + 7 * day).getUTCMonth() !== d.getUTCMonth());
+
+  const v = await w.staff('Volunteer');
+  const event = await get(id);
+  const [first, second] = event.sessions.filter((s) => s.name === 'Two');
+  for (const s of [first!, second!])
+    await w.owner.query(
+      `INSERT INTO session_volunteers (session_id, attendee_id, role) VALUES ($1, $2, 'Usher')`,
+      [s.id, v.attendeeId],
+    );
+  const change = (serviceDate: string, what: object, by = w.admin) =>
+    by.post(`/recurring-events/${id}/dates`, {
+      weeklyTimeId: first!.weeklyTimeId,
+      serviceDate,
+      ...what,
+    });
+  expectError(await change(two[0]!, { change: 'skip' }, v.client), 'FORBIDDEN');
+  expectError(await change(two[0]!, { change: 'restore' }), 'NOT_FOUND');
+  ok(await change(two[0]!, { change: 'skip' }));
+  expectError(await change(two[0]!, { change: 'skip' }), 'NOT_FOUND');
+  // The week after, at another hour.
+  const later = (hours: number) =>
+    new Date(Date.parse(second!.startsAt) + 7 * day + hours * 3_600_000).toISOString();
+  expectError(
+    await change(two[1]!, { change: 'move', startsAt: inHours(-5), endsAt: inHours(-4) }),
+    'VALIDATION_FAILED',
+  );
+  ok(await change(two[1]!, { change: 'move', startsAt: later(2), endsAt: later(3) }));
+  await w.app.get(Db).tx((q) => w.app.get(EventsService).planAhead(q));
+  let now = await get(id);
+  assert.ok(!(await dates('Two')).includes(two[0]!));
+  assert.deepEqual(
+    now.skippedDates.map((d) => d.serviceDate),
+    [two[0]],
+  );
+  const moved = now.sessions.find((s) => s.id === second!.id)!;
+  assert.deepEqual([moved.startsAt, moved.movedFrom], [later(2), second!.startsAt]);
+  const booked = async () =>
+    ok(
+      await w.admin.get(
+        `/location-bookings?from=${new Date(Date.parse(first!.startsAt) - 1).toISOString()}&to=${later(4)}`,
+      ),
+    )
+      .filter((b: { sessionName: string }) => b.sessionName === 'Two')
+      .map((b: { startsAt: string }) => new Date(b.startsAt).toISOString());
+  assert.deepEqual(await booked(), [later(2)]);
+  const notices = ok(await v.client.get('/my/volunteering')).notices;
+  assert.deepEqual(
+    notices
+      .map((n: { kind: string; startsAt: string }) => [n.kind, new Date(n.startsAt).toISOString()])
+      .sort(),
+    [
+      ['cancelled', first!.startsAt],
+      ['moved', later(2)],
+    ],
+  );
+
+  // Editing the hours keeps the changed dates as they are.
+  const weeklyTimes = now.weeklyTimes.map((t) => ({ ...t, startTime: '08:00' }));
+  ok(await w.admin.send('PATCH', `/recurring-events/${id}`, { ...body, weeklyTimes, version: now.version }));
+  now = await get(id);
+  assert.equal(now.sessions.find((s) => s.id === second!.id)!.startsAt, later(2));
+  assert.equal(now.skippedDates.length, 1);
+
+  ok(await change(two[0]!, { change: 'restore' }));
+  ok(await change(two[1]!, { change: 'restore' }));
+  assert.deepEqual(await dates('Two'), two);
+  now = await get(id);
+  assert.equal(now.sessions.find((s) => s.id === second!.id)!.movedFrom, null);
+  assert.equal(
+    Date.parse(now.sessions.find((s) => s.id === second!.id)!.startsAt),
+    Date.parse(second!.startsAt) - 3_600_000,
+  );
+
+  // Every week again: the dates already planned stay, with their volunteers.
+  const weekly = now.weeklyTimes.map((t) => (t.name === 'Two' ? { ...t, repeats: 'weekly' } : t));
+  ok(
+    await w.admin.send('PATCH', `/recurring-events/${id}`, {
+      ...body,
+      weeklyTimes: weekly,
+      version: now.version,
+    }),
+  );
+  now = await get(id);
+  assert.ok(now.sessions.some((s) => s.id === second!.id));
+  assert.ok((await dates('Two')).length > 24);
+  const listed = ok(await w.anon().get('/public/events')).weekly.find(
+    (x: { name: string }) => x.name === 'Family service',
+  );
+  assert.ok(listed.times.every((t: { nextAt: string }) => Date.parse(t.nextAt) > Date.now()));
+});

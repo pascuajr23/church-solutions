@@ -1,4 +1,4 @@
-import type { Permission } from './codes.js';
+import type { Permission, Repeats } from './codes.js';
 
 export type EventStatus = 'draft' | 'published' | 'closed' | 'cancelled' | 'archived';
 export interface Page<T> {
@@ -154,6 +154,11 @@ export interface EventSession {
   startsAt: string;
   endsAt: string;
   checkedInCount: number;
+  /** Which date of which weekly time this is. Empty for one-time events. */
+  weeklyTimeId: string | null;
+  serviceDate: string | null;
+  /** The usual start, when this date was moved. */
+  movedFrom: string | null;
 }
 export interface WeeklyTime {
   id: string;
@@ -163,6 +168,9 @@ export interface WeeklyTime {
   /** HH:MM */
   startTime: string;
   endTime: string;
+  repeats: Repeats;
+  /** Every two weeks is counted from here. */
+  firstDate: string | null;
 }
 export interface Volunteer {
   sessionId: string;
@@ -207,7 +215,15 @@ export interface ServingSlot {
 }
 export interface VolunteerNotice {
   id: string;
-  kind: 'assigned' | 'role_changed' | 'removed' | 'approved' | 'declined' | 'signup_declined';
+  kind:
+    | 'assigned'
+    | 'role_changed'
+    | 'removed'
+    | 'approved'
+    | 'declined'
+    | 'signup_declined'
+    | 'cancelled'
+    | 'moved';
   eventName: string;
   sessionName: string | null;
   startsAt: string;
@@ -324,6 +340,8 @@ export interface ChurchEvent {
   sessions: EventSession[];
   /** Empty unless recurring. */
   weeklyTimes: WeeklyTime[];
+  /** Coming dates without a service, by their usual start. */
+  skippedDates: { weeklyTimeId: string; serviceDate: string; name: string | null; startsAt: string }[];
   /** Null only for recurring events. */
   regOpensAt: string | null;
   regClosesAt: string | null;
@@ -380,7 +398,12 @@ export type Availability = 'open' | 'not_open' | 'closed' | 'full' | 'cancelled'
 /** What anyone can see on the home page. */
 export interface PublicEvents {
   events: (Omit<PublicEvent, 'description' | 'sessions' | 'timezone'> & { sessionCount: number })[];
-  weekly: { id: string; name: string; locationText: string | null; times: Omit<WeeklyTime, 'id'>[] }[];
+  weekly: {
+    id: string;
+    name: string;
+    locationText: string | null;
+    times: (Omit<WeeklyTime, 'id' | 'firstDate'> & { nextAt: string | null })[];
+  }[];
 }
 export interface PublicEvent {
   eventCode: string;

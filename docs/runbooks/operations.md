@@ -21,6 +21,8 @@ Set `VERSION` to the previous commit and run `docker compose up -d --no-deps app
 
 `003_sessions_volunteers_dgroups.sql` and `004_ministries_availability.sql` are the exceptions: versions from before them do not work with the changed database. To go back past one of them, set `VERSION` to the previous commit and restore the backup taken during the deploy (see below), which loses everything recorded since. Do not deploy either in the days before an event.
 
+Versions from before `006_service_dates.sql` run, but plan every regular service each week again, also the ones held every two weeks or monthly.
+
 ## First administrator, or a locked-out one
 
 `docker compose exec app node dist/src/cli.js create-admin EMAIL Full Name`

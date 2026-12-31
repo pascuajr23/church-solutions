@@ -34,7 +34,7 @@ export function EventsPage() {
         {can('event.manage') && (
           <div className="actions">
             <Link className="button" to="/events/new?recurring">
-              New weekly service
+              New regular service
             </Link>
             <Link className="button primary" to="/events/new">
               New event
@@ -83,7 +83,7 @@ function Events({ when }: { when: 'upcoming' | 'past' }) {
           <>
             {weekly.length > 0 && (
               <section>
-                <h2>Weekly services</h2>
+                <h2>Regular services</h2>
                 <EventList events={weekly} />
               </section>
             )}

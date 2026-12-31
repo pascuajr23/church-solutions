@@ -217,6 +217,8 @@ function noticeTexts(notices: VolunteerNotice[]) {
       removed: `You no longer serve as ${role} at ${place}.`,
       approved: `Your request was approved. You now serve as ${role} at ${place}.`,
       declined: `Your request was declined. You still serve as ${role} at ${place}.`,
+      cancelled: `There is no service at ${place}, so you do not serve as ${role} then.`,
+      moved: `${eventName}${sessionName ? `, ${sessionName}` : ''}, where you serve as ${role}, moved to ${dateText}.`,
       signup_declined: `Your request to serve as ${role} at ${place} was declined.`,
     }[kind];
   });

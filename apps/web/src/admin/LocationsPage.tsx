@@ -21,7 +21,7 @@ export function LocationsPage() {
         )}
       </div>
       <p>
-        Rooms and halls you can choose when you create an event or a weekly service. Outside venues do not
+        Rooms and halls you can choose when you create an event or a regular service. Outside venues do not
         need to be listed.
       </p>
       {!!locations.data?.length && <LocationCalendar locations={locations.data} />}

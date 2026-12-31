@@ -78,3 +78,7 @@ export const ERRORS = {
   INTERNAL: [500, 'Something went wrong. Nothing was saved. Try again.'],
 } as const;
 export type ErrorCode = keyof typeof ERRORS;
+
+/** Weekly, every two weeks, or once a month on the first to fourth or last of that weekday. */
+export const REPEATS = ['weekly', 'biweekly', 'first', 'second', 'third', 'fourth', 'last'] as const;
+export type Repeats = (typeof REPEATS)[number];

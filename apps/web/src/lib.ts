@@ -1,3 +1,5 @@
+import type { Repeats } from '@church/api-contract';
+
 // shortcut: every event is entered and shown in Manila time, store a zone per event when a satellite is abroad
 export const TIME_ZONE = 'Asia/Manila';
 
@@ -30,12 +32,20 @@ export const sessionLabel = (s: { name: string | null; startsAt: string }) =>
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 /** 09:00 becomes 9:00 AM. */
 const clock = (value: string) => time(`2000-01-01T${value}:00+08:00`);
+const dayRule = (repeats: Repeats, day: string) =>
+  repeats === 'weekly'
+    ? `Every ${day}`
+    : repeats === 'biweekly'
+      ? `${day} every two weeks`
+      : `${repeats[0]!.toUpperCase()}${repeats.slice(1)} ${day} of the month`;
 export const weeklyLabel = (w: {
   name: string | null;
   weekday: number;
   startTime: string;
   endTime: string;
-}) => `${w.name ? `${w.name}: ` : ''}${WEEKDAYS[w.weekday]}, ${clock(w.startTime)} to ${clock(w.endTime)}`;
+  repeats: Repeats;
+}) =>
+  `${w.name ? `${w.name}: ` : ''}${dayRule(w.repeats, WEEKDAYS[w.weekday]!)}, ${clock(w.startTime)} to ${clock(w.endTime)}`;
 
 export const toInput = (iso: string) =>
   new Date(iso).toLocaleString('sv-SE', { timeZone: TIME_ZONE }).slice(0, 16).replace(' ', 'T');

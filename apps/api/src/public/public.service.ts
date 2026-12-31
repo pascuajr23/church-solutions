@@ -41,7 +41,8 @@ export class PublicService {
     );
     const weekly = await this.db.query<PublicEvents['weekly'][number]>(
       `SELECT id, name, location_text, (SELECT json_agg(json_build_object('name', w.name, 'weekday', w.weekday,
-           'startTime', to_char(w.start_time, 'HH24:MI'), 'endTime', to_char(w.end_time, 'HH24:MI')) ORDER BY w.weekday, w.start_time, w.id)
+           'startTime', to_char(w.start_time, 'HH24:MI'), 'endTime', to_char(w.end_time, 'HH24:MI'), 'repeats', w.repeats,
+           'nextAt', (SELECT min(s.starts_at) FROM event_sessions s WHERE s.weekly_time_id = w.id AND s.ends_at > now())) ORDER BY w.weekday, w.start_time, w.id)
          FROM weekly_times w WHERE w.event_id = e.id) AS times
        FROM events e WHERE recurring AND status = 'published' ORDER BY lower(name), id`,
     );

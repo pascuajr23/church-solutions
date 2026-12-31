@@ -56,7 +56,7 @@ function Details({ event }: { event: ChurchEvent }) {
         <div>
           <h1>{event.name}</h1>
           <p>
-            {event.recurring && event.status === 'published' && 'Every week, next on '}
+            {event.recurring && event.status === 'published' && 'Next on '}
             {longDate(event.startsAt)}, {time(event.startsAt)}
             {event.locationText && `, ${event.locationText}`} <Status value={event.status} />
           </p>
@@ -116,7 +116,7 @@ const ACTIONS: Record<Action, { label: string; from: string[]; explain: string }
   },
 };
 const STOP_WEEKLY = {
-  label: 'Stop weekly service',
+  label: 'Stop this service',
   from: ['published'],
   explain:
     'No more dates are planned and volunteers can no longer be changed. Volunteers do not get a notice, so tell them yourself. This cannot be undone.',

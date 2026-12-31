@@ -274,7 +274,7 @@ export const routes = {
   createRecurringEvent: {
     method: 'POST',
     path: '/recurring-events',
-    summary: 'Create an event held every week, such as a Sunday service',
+    summary: 'Create an event held every week, every two weeks or every month',
     access: 'event.manage',
     body: 'saveRecurringEvent',
   },
@@ -286,6 +286,15 @@ export const routes = {
     eventScoped: true,
     body: 'saveRecurringEvent',
     errors: ['CONFLICT', 'NOT_FOUND'],
+  },
+  changeServiceDate: {
+    method: 'POST',
+    path: '/recurring-events/:id/dates',
+    summary: 'Leave out, move or put back one date of a recurring event',
+    access: 'event.manage',
+    eventScoped: true,
+    body: 'changeServiceDate',
+    errors: ['CONFLICT', 'NOT_FOUND', 'INVALID_TRANSITION'],
   },
   eventCalendar: {
     method: 'GET',

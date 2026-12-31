@@ -38,6 +38,12 @@ export class EventsController {
     return this.events.createRecurring(ctx, body);
   }
 
+  @Route('changeServiceDate')
+  async changeDate(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'changeServiceDate'>) {
+    await this.events.changeDate(ctx, id, body);
+    return {};
+  }
+
   @Route('updateRecurringEvent')
   async updateRecurring(
     @Context() ctx: Ctx,

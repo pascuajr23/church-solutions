@@ -1,11 +1,11 @@
-import type { Branch, ChurchEvent } from '@church/api-contract';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type Branch, type ChurchEvent, REPEATS, type Repeats } from '@church/api-contract';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { type ApiError, useAction, useApi } from '../api';
 import { ErrorBanner, Field, Loaded } from '../components/ui';
-import { fieldText, fromInput, toInput, WEEKDAYS } from '../lib';
+import { fieldText, fromInput, longDate, toInput, WEEKDAYS } from '../lib';
 import { useCan } from '../session';
-import { PlaceField, type Slot, weeklySlots } from './PlaceField';
+import { comingDates, heldOn, PlaceField, type Slot, weeklySlots } from './PlaceField';
 
 export function EventFormPage() {
   const { id } = useParams();
@@ -316,12 +316,16 @@ function WeeklyForm({ event }: { event?: ChurchEvent }) {
     weekday?: number;
     startTime?: string;
     endTime?: string;
+    repeats?: Repeats;
+    firstDate?: string | null;
   }>(event?.weeklyTimes ?? [{}]);
   const { form, slots, refresh } = useSlots(rows, (text, i) =>
     weeklySlots(
       Number(text(`weeklyTimes.${i}.weekday`)),
       text(`weeklyTimes.${i}.startTime`),
       text(`weeklyTimes.${i}.endTime`),
+      text(`weeklyTimes.${i}.repeats`) as Repeats,
+      text(`weeklyTimes.${i}.firstDate`),
     ),
   );
   const create = useAction<'createRecurringEvent', { id: string }>(
@@ -347,6 +351,8 @@ function WeeklyForm({ event }: { event?: ChurchEvent }) {
         weekday: Number(text(`weeklyTimes.${i}.weekday`)),
         startTime: text(`weeklyTimes.${i}.startTime`),
         endTime: text(`weeklyTimes.${i}.endTime`),
+        repeats: text(`weeklyTimes.${i}.repeats`) as Repeats,
+        firstDate: text(`weeklyTimes.${i}.firstDate`) || null,
       })),
     };
     if (event) update.mutate({ params: { id: event.id }, body: { ...body, version: event.version } });
@@ -354,12 +360,15 @@ function WeeklyForm({ event }: { event?: ChurchEvent }) {
   };
   return (
     <form ref={form} onSubmit={submit} onChange={refresh} className="form">
-      <h1>{event ? 'Edit weekly service' : 'New weekly service'}</h1>
-      <p>For services held every week. Nobody registers or checks in, but you can assign volunteers.</p>
+      <h1>{event ? 'Edit regular service' : 'New regular service'}</h1>
+      <p>
+        For services held every week, every two weeks or every month. Nobody registers or checks in, but you
+        can assign volunteers.
+      </p>
       <BasicFields event={event} weekly error={error} />
       {rows.map((row, i) => (
         <fieldset key={row.key}>
-          <legend>{rows.length > 1 ? `Service ${i + 1} (Manila time)` : 'Every week (Manila time)'}</legend>
+          <legend>{rows.length > 1 ? `Service ${i + 1} (Manila time)` : 'When (Manila time)'}</legend>
           <Field
             label="Service name (optional)"
             name={`weeklyTimes.${i}.name`}
@@ -368,20 +377,7 @@ function WeeklyForm({ event }: { event?: ChurchEvent }) {
             placeholder="First service"
             error={error}
           />
-          <div className="field">
-            <label htmlFor={`weekday-${row.key}`}>Day</label>
-            <select
-              id={`weekday-${row.key}`}
-              name={`weeklyTimes.${i}.weekday`}
-              defaultValue={row.weekday ?? 0}
-            >
-              {WEEKDAYS.map((day, n) => (
-                <option key={day} value={n}>
-                  {day}
-                </option>
-              ))}
-            </select>
-          </div>
+          <DayFields name={`weeklyTimes.${i}`} time={row} onChange={refresh} />
           <div className="pair">
             <Field
               label="Starts"
@@ -412,20 +408,101 @@ function WeeklyForm({ event }: { event?: ChurchEvent }) {
       </button>
       {event && (
         <p className="hint">
-          Changing the day, or removing a time, also removes the volunteers already assigned to its coming
-          dates. Changing only the hours keeps them.
+          Volunteers stay on coming dates that still fit. Dates that no longer fit are removed with their
+          volunteers, who do not get a notice. To change only one date, use Next dates on the service's page.
         </p>
       )}
       <PlaceField event={event} slots={slots} error={error} />
       <ErrorBanner error={error} />
       <div className="actions">
         <button className="primary" disabled={isPending}>
-          {event ? 'Save changes' : 'Create weekly service'}
+          {event ? 'Save changes' : 'Create regular service'}
         </button>
         <Link className="button" to={event ? `/events/${event.id}` : '/events'}>
           Cancel
         </Link>
       </div>
     </form>
+  );
+}
+
+const REPEAT_LABELS: Record<Repeats, string> = {
+  weekly: 'Every week',
+  biweekly: 'Every two weeks',
+  first: 'Monthly, the first one',
+  second: 'Monthly, the second one',
+  third: 'Monthly, the third one',
+  fourth: 'Monthly, the fourth one',
+  last: 'Monthly, the last one',
+};
+
+function DayFields({
+  name,
+  time,
+  onChange,
+}: {
+  name: string;
+  time: { weekday?: number; repeats?: Repeats; firstDate?: string | null };
+  onChange: () => void;
+}) {
+  const id = useId();
+  const [weekday, setWeekday] = useState(time.weekday ?? 0);
+  const [repeats, setRepeats] = useState<Repeats>(time.repeats ?? 'weekly');
+  // The first date appears only after this renders, so the form is read again.
+  useEffect(onChange, [weekday, repeats]);
+  const next = comingDates(weekday, 2);
+  return (
+    <>
+      <div className="pair">
+        <div className="field">
+          <label htmlFor={`${id}-day`}>Day</label>
+          <select
+            id={`${id}-day`}
+            name={`${name}.weekday`}
+            value={weekday}
+            onChange={(e) => setWeekday(Number(e.target.value))}
+          >
+            {WEEKDAYS.map((day, n) => (
+              <option key={day} value={n}>
+                {day}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-repeats`}>Repeats</label>
+          <select
+            id={`${id}-repeats`}
+            name={`${name}.repeats`}
+            value={repeats}
+            onChange={(e) => setRepeats(e.target.value as Repeats)}
+          >
+            {REPEATS.map((r) => (
+              <option key={r} value={r}>
+                {REPEAT_LABELS[r]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      {repeats === 'biweekly' && (
+        <div className="field">
+          <label htmlFor={`${id}-first`}>Next date</label>
+          <select
+            id={`${id}-first`}
+            name={`${name}.firstDate`}
+            key={weekday}
+            defaultValue={next.find((d) => heldOn(d, 'biweekly', time.firstDate ?? null)) ?? next[0]}
+          >
+            {next.map((d) => (
+              <option key={d} value={d}>
+                {longDate(fromInput(`${d}T00:00`))}
+              </option>
+            ))}
+          </select>
+          <span className="hint">Then every two weeks after that.</span>
+        </div>
+      )}
+    </>
   );
 }

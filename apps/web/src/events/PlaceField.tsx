@@ -1,4 +1,4 @@
-import type { Booking, ChurchEvent, Location } from '@church/api-contract';
+import type { Booking, ChurchEvent, Location, Repeats } from '@church/api-contract';
 import { useState } from 'react';
 import { type ApiError, useApi } from '../api';
 import { Banner, ErrorBanner, Field } from '../components/ui';
@@ -12,14 +12,35 @@ const DAY = 86_400_000;
 const overlaps = (a: Slot, b: Slot) =>
   Date.parse(a.startsAt) < Date.parse(b.endsAt) && Date.parse(b.startsAt) < Date.parse(a.endsAt);
 
+export function comingDates(weekday: number, weeks: number) {
+  const today = Date.parse(dateOf(new Date().toISOString()));
+  return Array.from({ length: weeks * 7 }, (_, i) => new Date(today + i * DAY))
+    .filter((d) => d.getUTCDay() === weekday)
+    .map((d) => d.toISOString().slice(0, 10));
+}
+
+/** The same rule as held_on in the database, for a date on the right day of the week. */
+export function heldOn(date: string, repeats: Repeats, firstDate: string | null) {
+  const day = Number(date.slice(8));
+  if (repeats === 'weekly') return true;
+  if (repeats === 'biweekly')
+    return !!firstDate && ((Date.parse(date) - Date.parse(firstDate)) / DAY) % 14 === 0;
+  if (repeats === 'last') return new Date(Date.parse(date) + 7 * DAY).getUTCDate() < day;
+  return Math.ceil(day / 7) === ['first', 'second', 'third', 'fourth'].indexOf(repeats) + 1;
+}
+
 /** The dates a weekly time falls on. */
 // shortcut: checks clashes for the coming 12 weeks only, look further when events are booked earlier than that
-export function weeklySlots(weekday: number, startTime: string, endTime: string): Slot[] {
+export function weeklySlots(
+  weekday: number,
+  startTime: string,
+  endTime: string,
+  repeats: Repeats,
+  firstDate: string,
+): Slot[] {
   if (!startTime || startTime >= endTime) return [];
-  const today = Date.parse(dateOf(new Date().toISOString()));
-  return Array.from({ length: 84 }, (_, i) => new Date(today + i * DAY))
-    .filter((d) => d.getUTCDay() === weekday)
-    .map((d) => d.toISOString().slice(0, 10))
+  return comingDates(weekday, 12)
+    .filter((d) => heldOn(d, repeats, firstDate))
     .map((d) => ({ startsAt: fromInput(`${d}T${startTime}`), endsAt: fromInput(`${d}T${endTime}`) }));
 }
 

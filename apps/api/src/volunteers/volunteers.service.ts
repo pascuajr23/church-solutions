@@ -207,10 +207,11 @@ export class VolunteersService {
         availability: { weekdays: [0, 1, 2, 3, 4, 5, 6], away: [] },
       };
     const notices = await this.db.query<VolunteerNotice>(
-      `SELECT n.id, n.kind, e.name AS event_name, s.name AS session_name, s.starts_at, n.role, n.created_at
-       FROM volunteer_notices n JOIN event_sessions s ON s.id = n.session_id JOIN events e ON e.id = s.event_id
+      `SELECT n.id, n.kind, e.name AS event_name, COALESCE(s.name, n.session_name) AS session_name,
+         COALESCE(s.starts_at, n.starts_at) AS starts_at, n.role, n.created_at
+       FROM volunteer_notices n LEFT JOIN event_sessions s ON s.id = n.session_id JOIN events e ON e.id = COALESCE(s.event_id, n.event_id)
        WHERE n.attendee_id = $1 AND n.read_at IS NULL AND e.status NOT IN ('draft', 'cancelled')
-       ORDER BY n.created_at DESC, s.starts_at LIMIT 100`,
+       ORDER BY n.created_at DESC, 5 LIMIT 100`,
       [me],
     );
     const events = await this.db.query<MyVolunteering['events'][number]>(

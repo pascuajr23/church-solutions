@@ -56,7 +56,10 @@ export function HomePage() {
                     <li key={w.id}>
                       <h3>{w.name}</h3>
                       {w.times.map((x) => (
-                        <p key={weeklyLabel(x)}>{weeklyLabel(x)}</p>
+                        <p key={weeklyLabel(x)}>
+                          {weeklyLabel(x)}
+                          {x.nextAt && <span className="hint">{t.next(longDate(x.nextAt))}</span>}
+                        </p>
                       ))}
                       {w.locationText && <p>{w.locationText}</p>}
                     </li>

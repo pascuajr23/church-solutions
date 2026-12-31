@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PERMISSIONS, type Permission } from './codes.js';
+import { PERMISSIONS, type Permission, REPEATS } from './codes.js';
 
 const text = (max: number) => z.string().trim().min(1, 'Required').max(max);
 const optionalText = (max: number) =>
@@ -60,8 +60,19 @@ const weeklyTime = z
     weekday: z.number().int().min(0).max(6),
     startTime: clock,
     endTime: clock,
+    repeats: z.enum(REPEATS).default('weekly'),
+    /** A date it is held, for every two weeks. */
+    firstDate: z.iso.date().nullish(),
   })
-  .refine((t) => t.endTime > t.startTime, { path: ['endTime'], error: 'Must be after the start' });
+  .refine((t) => t.endTime > t.startTime, { path: ['endTime'], error: 'Must be after the start' })
+  .refine(
+    (t) => t.repeats !== 'biweekly' || (t.firstDate && new Date(t.firstDate).getUTCDay() === t.weekday),
+    {
+      path: ['firstDate'],
+      error: 'Choose a date on that day of the week',
+    },
+  );
+const serviceDate = { weeklyTimeId: z.uuid(), serviceDate: z.iso.date() };
 
 export const schemas = {
   login: z.object({ email, password: z.string().min(1).max(200), code: code6.optional() }),
@@ -145,6 +156,20 @@ export const schemas = {
     branchId: z.uuid().optional(),
     version: z.number().int().optional(),
   }),
+  changeServiceDate: z.discriminatedUnion('change', [
+    z.object({ ...serviceDate, change: z.enum(['skip', 'restore']) }),
+    z
+      .object({
+        ...serviceDate,
+        change: z.literal('move'),
+        startsAt: z.iso.datetime(),
+        endsAt: z.iso.datetime(),
+      })
+      .refine((s) => Date.parse(s.endsAt) > Date.parse(s.startsAt), {
+        path: ['endsAt'],
+        error: 'Must be after the start',
+      }),
+  ]),
   eventAction: z.object({ action: z.enum(['publish', 'close', 'reopen', 'cancel', 'archive']) }),
   eventStaff: z.object({ userIds: z.array(z.uuid()).max(200) }),
 

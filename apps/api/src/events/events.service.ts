@@ -29,11 +29,18 @@ const SELECT = `SELECT e.id, event_code, e.name, description, location_text, loc
      WHERE s.event_id = e.id AND (NOT e.recurring OR s.ends_at > now())) AS volunteer_count,
     recurring, (SELECT extract(epoch FROM updated_at)::text FROM event_banners WHERE event_id = e.id) AS banner_version,
     COALESCE((SELECT json_agg(json_build_object('id', s.id, 'name', s.name, 'startsAt', ${iso('s.starts_at')}, 'endsAt', ${iso('s.ends_at')},
-        'checkedInCount', (SELECT count(*) FROM attendance_records t WHERE t.session_id = s.id AND t.status = 'valid')) ORDER BY s.starts_at, s.id)
+        'checkedInCount', (SELECT count(*) FROM attendance_records t WHERE t.session_id = s.id AND t.status = 'valid'),
+        'weeklyTimeId', s.weekly_time_id, 'serviceDate', s.service_date, 'movedFrom', (SELECT ${iso('(c.service_date + w.start_time) AT TIME ZONE e.timezone')}
+          FROM service_changes c JOIN weekly_times w ON w.id = c.weekly_time_id
+          WHERE c.weekly_time_id = s.weekly_time_id AND c.service_date = s.service_date)) ORDER BY s.starts_at, s.id)
       FROM event_sessions s WHERE s.event_id = e.id AND (NOT e.recurring OR s.ends_at > now() - interval '30 days')), '[]') AS sessions,
     COALESCE((SELECT json_agg(json_build_object('id', w.id, 'name', w.name, 'weekday', w.weekday,
-        'startTime', to_char(w.start_time, 'HH24:MI'), 'endTime', to_char(w.end_time, 'HH24:MI')) ORDER BY w.weekday, w.start_time, w.id)
+        'startTime', to_char(w.start_time, 'HH24:MI'), 'endTime', to_char(w.end_time, 'HH24:MI'), 'repeats', w.repeats, 'firstDate', w.first_date) ORDER BY w.weekday, w.start_time, w.id)
       FROM weekly_times w WHERE w.event_id = e.id), '[]') AS weekly_times,
+    COALESCE((SELECT json_agg(json_build_object('weeklyTimeId', w.id, 'serviceDate', c.service_date, 'name', w.name,
+        'startsAt', ${iso('(c.service_date + w.start_time) AT TIME ZONE e.timezone')}) ORDER BY c.service_date)
+      FROM service_changes c JOIN weekly_times w ON w.id = c.weekly_time_id
+      WHERE w.event_id = e.id AND c.starts_at IS NULL AND (c.service_date + w.start_time) AT TIME ZONE e.timezone > now()), '[]') AS skipped_dates,
     ($1 OR EXISTS (SELECT 1 FROM event_staff s WHERE s.event_id = e.id AND s.user_id = $2)) AS assigned
   FROM events e JOIN branches b ON b.id = e.branch_id`;
 
@@ -80,7 +87,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
        SELECT gen_random_uuid(), e.id, w.id, d::date, w.name, (d::date + w.start_time) AT TIME ZONE e.timezone, (d::date + w.end_time) AT TIME ZONE e.timezone
        FROM events e JOIN weekly_times w ON w.event_id = e.id
        CROSS JOIN LATERAL generate_series((now() AT TIME ZONE e.timezone)::date, (now() AT TIME ZONE e.timezone)::date + 182, interval '1 day') d
-       WHERE e.id = ANY($1) AND extract(dow FROM d) = w.weekday AND (d::date + w.start_time) AT TIME ZONE e.timezone > now()
+       WHERE e.id = ANY($1) AND held_on(w, d::date) AND (d::date + w.start_time) AT TIME ZONE e.timezone > now()
+         AND NOT EXISTS (SELECT 1 FROM service_changes c WHERE c.weekly_time_id = w.id AND c.service_date = d::date)
        ON CONFLICT (weekly_time_id, service_date) DO NOTHING`,
       [ids],
     );
@@ -282,14 +290,11 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     eventId: string,
     times: Parsed<'saveRecurringEvent'>['weeklyTimes'],
   ) {
-    const current = await q<{ id: string; weekday: number }>(
-      'SELECT id, weekday FROM weekly_times WHERE event_id = $1',
-      [eventId],
-    );
+    const current = await q<{ id: string }>('SELECT id FROM weekly_times WHERE event_id = $1', [eventId]);
     if (times.some((t) => t.id && !current.some((c) => c.id === t.id))) throw new AppError('NOT_FOUND');
-    const moved = current.filter((c) => times.find((t) => t.id === c.id)?.weekday !== c.weekday);
+    const removed = current.filter((c) => !times.some((t) => t.id === c.id));
     await q('DELETE FROM event_sessions WHERE weekly_time_id = ANY($1) AND starts_at > now()', [
-      moved.map((m) => m.id),
+      removed.map((r) => r.id),
     ]);
     await q('DELETE FROM weekly_times WHERE event_id = $1 AND id <> ALL($2)', [
       eventId,
@@ -297,16 +302,120 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     ]);
     for (const t of times)
       await q(
-        `INSERT INTO weekly_times (id, event_id, name, weekday, start_time, end_time) VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (id) DO UPDATE SET name = $3, weekday = $4, start_time = $5, end_time = $6`,
-        [t.id ?? uuidv7(), eventId, t.name, t.weekday, t.startTime, t.endTime],
+        `INSERT INTO weekly_times (id, event_id, name, weekday, start_time, end_time, repeats, first_date) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (id) DO UPDATE SET name = $3, weekday = $4, start_time = $5, end_time = $6, repeats = $7, first_date = $8`,
+        [
+          t.id ?? uuidv7(),
+          eventId,
+          t.name,
+          t.weekday,
+          t.startTime,
+          t.endTime,
+          t.repeats,
+          t.repeats === 'biweekly' ? t.firstDate : null,
+        ],
       );
+    // Dates that no longer fit the rule go. The ones that still do keep their volunteers and changes.
     await q(
-      `UPDATE event_sessions s SET name = w.name, starts_at = (s.service_date + w.start_time) AT TIME ZONE e.timezone,
-         ends_at = (s.service_date + w.end_time) AT TIME ZONE e.timezone
-       FROM weekly_times w JOIN events e ON e.id = w.event_id
+      `DELETE FROM event_sessions s USING weekly_times w
+       WHERE w.id = s.weekly_time_id AND w.event_id = $1 AND s.starts_at > now() AND NOT held_on(w, s.service_date)`,
+      [eventId],
+    );
+    await q(
+      `DELETE FROM service_changes c USING weekly_times w
+       WHERE w.id = c.weekly_time_id AND w.event_id = $1 AND NOT held_on(w, c.service_date)
+         AND NOT EXISTS (SELECT 1 FROM event_sessions s WHERE s.weekly_time_id = w.id AND s.service_date = c.service_date)`,
+      [eventId],
+    );
+    await q(
+      `UPDATE event_sessions s SET name = w.name FROM weekly_times w
        WHERE s.weekly_time_id = w.id AND w.event_id = $1 AND s.starts_at > now()`,
       [eventId],
+    );
+    await q(
+      `UPDATE event_sessions s SET starts_at = (s.service_date + w.start_time) AT TIME ZONE e.timezone,
+         ends_at = (s.service_date + w.end_time) AT TIME ZONE e.timezone
+       FROM weekly_times w JOIN events e ON e.id = w.event_id
+       WHERE s.weekly_time_id = w.id AND w.event_id = $1 AND s.starts_at > now()
+         AND NOT EXISTS (SELECT 1 FROM service_changes c WHERE c.weekly_time_id = w.id AND c.service_date = s.service_date)`,
+      [eventId],
+    );
+  }
+
+  /** Changes one date and tells its volunteers. The rule, and every other date, stay as they are. */
+  changeDate(ctx: Ctx, id: string, body: Parsed<'changeServiceDate'>) {
+    return this.db.tx(async (q) => {
+      const [event] = await q<{ status: EventStatus }>(
+        'SELECT status FROM events WHERE id = $1 AND recurring FOR UPDATE',
+        [id],
+      );
+      if (!event) throw new AppError('NOT_FOUND');
+      if (event.status !== 'published') throw new AppError('INVALID_TRANSITION');
+      const date = [body.weeklyTimeId, body.serviceDate];
+      const [found] = await q<{
+        sessionId: string | null;
+        started: boolean;
+        changed: boolean;
+        usualStart: string;
+        usualEnd: string;
+        usualPassed: boolean;
+      }>(
+        `SELECT s.id AS session_id, COALESCE(s.starts_at <= now(), false) AS started, c.service_date IS NOT NULL AS changed,
+           u.usual_start, u.usual_end, u.usual_start <= now() AS usual_passed
+         FROM weekly_times w JOIN events e ON e.id = w.event_id
+         CROSS JOIN LATERAL (SELECT ($2::date + w.start_time) AT TIME ZONE e.timezone AS usual_start,
+           ($2::date + w.end_time) AT TIME ZONE e.timezone AS usual_end) u
+         LEFT JOIN event_sessions s ON s.weekly_time_id = w.id AND s.service_date = $2
+         LEFT JOIN service_changes c ON c.weekly_time_id = w.id AND c.service_date = $2
+         WHERE w.id = $1 AND w.event_id = $3`,
+        [...date, id],
+      );
+      if (!found || !(body.change === 'restore' ? found.changed : found.sessionId))
+        throw new AppError('NOT_FOUND');
+      if (found.started) throw new AppError('CONFLICT', { title: 'This service has already started.' });
+      const { sessionId } = found;
+      if (body.change === 'skip') {
+        await this.tellVolunteers(q, ctx, sessionId!, 'cancelled');
+        await q('DELETE FROM event_sessions WHERE id = $1', [sessionId]);
+      } else {
+        const [start, end] =
+          body.change === 'move' ? [body.startsAt, body.endsAt] : [found.usualStart, found.usualEnd];
+        if (body.change === 'move' && Date.parse(body.startsAt) <= Date.now())
+          throw new AppError('VALIDATION_FAILED', {
+            fields: { startsAt: 'Choose a time that is still to come.' },
+          });
+        if (body.change === 'restore' && found.usualPassed)
+          throw new AppError('CONFLICT', { title: 'The usual time of this service has passed.' });
+        if (sessionId) {
+          await q('UPDATE event_sessions SET starts_at = $2, ends_at = $3 WHERE id = $1', [
+            sessionId,
+            start,
+            end,
+          ]);
+          await this.tellVolunteers(q, ctx, sessionId, 'moved');
+        }
+      }
+      if (body.change === 'restore')
+        await q('DELETE FROM service_changes WHERE weekly_time_id = $1 AND service_date = $2', date);
+      else
+        await q(
+          `INSERT INTO service_changes (weekly_time_id, service_date, starts_at, ends_at) VALUES ($1, $2, $3, $4)
+           ON CONFLICT (weekly_time_id, service_date) DO UPDATE SET starts_at = $3, ends_at = $4`,
+          [...date, ...(body.change === 'move' ? [body.startsAt, body.endsAt] : [null, null])],
+        );
+      await this.planAhead(q, id);
+      await audit(q, ctx, 'event.service_date_changed', 'event', id, { after: body });
+    });
+  }
+
+  /** The notice keeps the details itself, because a date without a service has no session left. */
+  private tellVolunteers(q: Query, ctx: Ctx, sessionId: string, kind: 'cancelled' | 'moved') {
+    return q(
+      `INSERT INTO volunteer_notices (id, attendee_id, event_id, session_name, starts_at, kind, role)
+       SELECT gen_random_uuid(), v.attendee_id, s.event_id, s.name, s.starts_at, $2, v.role
+       FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id
+       WHERE s.id = $1 AND v.attendee_id IS DISTINCT FROM (SELECT attendee_id FROM users WHERE id = $3)`,
+      [sessionId, kind, ctx.actor.id],
     );
   }
 

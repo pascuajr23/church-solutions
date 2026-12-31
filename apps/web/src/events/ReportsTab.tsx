@@ -30,7 +30,7 @@ function VolunteerReport({ event }: { event: ChurchEvent }) {
         </div>
       )}
       <a className="button" href={urlFor('volunteersCsv', params)} download>
-        {event.recurring ? 'Download every week' : 'Download volunteer report'}
+        {event.recurring ? 'Download every date' : 'Download volunteer report'}
       </a>
     </section>
   );

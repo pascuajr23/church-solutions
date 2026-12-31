@@ -72,7 +72,11 @@ export class SettingsService {
          SELECT w.name, (d::date + w.start_time) AT TIME ZONE e.timezone, (d::date + w.end_time) AT TIME ZONE e.timezone
          FROM weekly_times w
          CROSS JOIN generate_series(($1::timestamptz AT TIME ZONE e.timezone)::date, ($2::timestamptz AT TIME ZONE e.timezone)::date, interval '1 day') d
-         WHERE w.event_id = e.id AND e.recurring AND extract(dow FROM d) = w.weekday AND d >= (e.created_at AT TIME ZONE e.timezone)::date) s
+         WHERE w.event_id = e.id AND e.recurring AND held_on(w, d::date) AND d >= (e.created_at AT TIME ZONE e.timezone)::date
+           AND NOT EXISTS (SELECT 1 FROM service_changes c WHERE c.weekly_time_id = w.id AND c.service_date = d::date)
+         UNION ALL
+         SELECT w.name, c.starts_at, c.ends_at FROM service_changes c JOIN weekly_times w ON w.id = c.weekly_time_id
+         WHERE w.event_id = e.id AND c.starts_at IS NOT NULL) s
        CROSS JOIN LATERAL (SELECT e.status <> 'draft' OR $3 OR EXISTS (
          SELECT 1 FROM event_staff f WHERE f.event_id = e.id AND f.user_id = $4) AS may_see) v
        WHERE e.location_id IS NOT NULL AND e.status IN ('draft', 'published', 'closed') AND s.starts_at < $2 AND s.ends_at > $1

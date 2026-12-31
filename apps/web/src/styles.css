@@ -1519,3 +1519,21 @@ section > :is(dl, table, form) {
     transition: none;
   }
 }
+
+.service-dates {
+  padding: 0;
+  list-style: none;
+}
+.service-dates li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--line);
+}
+.service-dates .hint,
+.weekly-list .hint {
+  display: block;
+}
