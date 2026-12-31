@@ -65,7 +65,11 @@ export function MinistriesPanel({ person }: { person: AttendeeDetail }) {
       )}
       {choices && (
         <MemberDialog
-          person={{ id: person.id, name: `${person.firstName} ${person.lastName}` }}
+          person={{
+            id: person.id,
+            name: `${person.firstName} ${person.lastName}`,
+            dgroupLate: person.dgroupLate,
+          }}
           ministries={choices}
           memberOf={person.ministries}
           onClose={() => setChoices(null)}

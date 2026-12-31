@@ -1,6 +1,7 @@
 import './events.css';
 import { Link, useSearchParams } from 'react-router';
 import { Headline } from '../components/ui';
+import { MyGlc } from '../glc/MyGlc';
 import { Elsewhere } from '../serving/Elsewhere';
 import { Glance, MyServing } from '../serving/MyServing';
 import { useCan } from '../session';
@@ -59,7 +60,10 @@ export function EventsPage() {
         )}
       </div>
       {view === 'mine' ? (
-        <MyServing />
+        <>
+          <MyServing />
+          <MyGlc />
+        </>
       ) : view === 'attend' ? (
         <Attend />
       ) : view === 'elsewhere' ? (

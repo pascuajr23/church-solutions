@@ -55,8 +55,8 @@ export class EventsController {
   }
 
   @Route('myRegistrations')
-  myRegistrations(@Context() ctx: Ctx, @Query('elsewhere') elsewhere?: string) {
-    return this.registrations.mine(ctx, elsewhere);
+  myRegistrations(@Context() ctx: Ctx, @Query('elsewhere') elsewhere?: string, @Query('code') code?: string) {
+    return this.registrations.mine(ctx, elsewhere, code);
   }
 
   @Route('registerMine')

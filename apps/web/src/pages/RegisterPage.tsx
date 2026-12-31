@@ -65,7 +65,8 @@ export function RegisterPage() {
       </Banner>
     );
   else if (me.isPending) body = <Skeleton lines={2} />;
-  else if (me.data && !forOther) body = <SignedIn me={me.data} event={e} onOther={() => setForOther(true)} />;
+  else if (me.data && !forOther)
+    body = <SignedIn me={me.data} code={code} onOther={() => setForOther(true)} />;
   else if (step === 'new') body = <NewPerson code={code} event={e} back={back} onDone={setDone} />;
   else if (step === 'returning') body = <Returning code={code} back={back} onDone={setDone} />;
   else
@@ -130,12 +131,11 @@ function Already() {
 }
 
 /** Someone with an account registers with one button, and may tick the members of D-groups they lead. */
-function SignedIn({ me, event, onOther }: { me: Me; event: PublicEvent; onOther: () => void }) {
+function SignedIn({ me, code, onOther }: { me: Me; code: string; onOther: () => void }) {
   return (
-    <Loaded of={useApi<MyRegistrations>('myRegistrations')}>
+    <Loaded of={useApi<MyRegistrations>('myRegistrations', undefined, { code })}>
       {({ people, events }) => {
-        // shortcut: the two lists share no code or id, so this compares name and start. Use the event code once both have it.
-        const mine = events.find((x) => x.name === event.name && x.startsAt === event.startsAt);
+        const mine = events[0];
         return (
           <section>
             {mine && people.length ? (

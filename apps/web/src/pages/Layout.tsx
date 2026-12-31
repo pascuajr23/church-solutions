@@ -59,7 +59,14 @@ function PlaceSwitcher() {
   const { places, home } = useMe();
   const here = useHere();
   if (places.length < 2) return <p className="place">{places[0]?.name ?? home.name}</p>;
-  const options = inTree(places).map((p) => ({ ...p, hint: KINDS[p.kind] }));
+  const options = inTree(places).map(({ id, name, kind, parentId, depth }) => ({
+    id,
+    name,
+    kind,
+    parentId,
+    depth,
+    hint: KINDS[kind],
+  }));
   // Without one place above the others, there has to be a way back to seeing them all.
   if (topPlaces(places).length > 1)
     options.unshift({ id: '', name: 'All my satellites', kind: 'hub', parentId: null, depth: 0, hint: null });

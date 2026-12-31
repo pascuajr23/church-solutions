@@ -134,8 +134,8 @@ export class RegistrationsService {
     );
   }
 
-  /** Events for them, or with `elsewhere` those of another satellite they look at. */
-  async mine(ctx: Ctx, elsewhere?: string): Promise<MyRegistrations> {
+  /** Events for them, or with `elsewhere` those of another satellite they look at, or with `code` just the event whose link they opened. */
+  async mine(ctx: Ctx, elsewhere?: string, code?: string): Promise<MyRegistrations> {
     const places = placesFor(ctx, elsewhere);
     const people = await this.people(this.db.query, ctx);
     const rows = await this.db.query<
@@ -145,10 +145,10 @@ export class RegistrationsService {
          (SELECT count(*)::int FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered') AS registered_count,
          ARRAY(SELECT attendee_id FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered' AND r.attendee_id = ANY($1)) AS registered
        FROM events e WHERE status IN ('published', 'closed') AND NOT recurring AND ends_at > now()
-         AND (branch_id = ANY($2) OR (NOT $3 AND e.id IN (
-           SELECT event_id FROM event_registrations WHERE attendee_id = ANY($1) AND status = 'registered')))
+         AND CASE WHEN $4::text IS NOT NULL THEN event_code = $4 ELSE branch_id = ANY($2) OR (NOT $3 AND e.id IN (
+           SELECT event_id FROM event_registrations WHERE attendee_id = ANY($1) AND status = 'registered')) END
        ORDER BY starts_at, e.id LIMIT 200`,
-      [people.map((p) => p.attendeeId), places, !!elsewhere],
+      [people.map((p) => p.attendeeId), places, !!elsewhere, code?.toLowerCase() ?? null],
     );
     const events = rows.map((e) => ({
       id: e.id,
