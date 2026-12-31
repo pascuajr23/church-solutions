@@ -442,6 +442,9 @@ tbody tr:last-child td {
   .row-links {
     white-space: nowrap;
   }
+  .row-links button + button {
+    margin-left: 0.75rem;
+  }
 }
 td[data-label='Church ID'] {
   white-space: nowrap;

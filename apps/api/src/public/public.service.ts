@@ -18,7 +18,7 @@ import { AppError } from '../lib/errors.js';
 import { isMinor, mask } from '../lib/people.js';
 import { rateLimit } from '../lib/rate-limit.js';
 
-const PUBLIC_PAGE = 24;
+const PUBLIC_PAGE = 12;
 const SHARED_MS = 3000;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
