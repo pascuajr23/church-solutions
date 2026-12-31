@@ -225,8 +225,11 @@ test('volunteers are assigned per session, with one role each', async () => {
   assert.deepEqual(Object.keys(list[0]).sort(), [
     'attendeeId',
     'churchId',
+    'dgroupLate',
     'displayName',
     'hasAccount',
+    'lastDgroupAt',
+    'otherSatellite',
     'role',
     'sessionId',
   ]);
@@ -1105,7 +1108,7 @@ test('the home page lists published events only, without an account', async () =
       weeklyTimes: [{ name: null, weekday: 5, startTime: '19:00', endTime: '21:00' }],
     }),
   );
-  const list = ok(await w.anon().get('/public/events'));
+  const list = ok(await w.anon().get(`/public/events?satellite=${w.main.id}`));
   const codes = list.events.map((e: { eventCode: string }) => e.eventCode);
   assert.ok(codes.includes(shown.code) && !codes.includes(draft.code));
   assert.equal(

@@ -4,6 +4,7 @@ import { AttendeesService } from '../attendees/attendees.service.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
+import { glcRecords } from '../lib/people.js';
 import type { Ctx } from '../lib/route.js';
 
 const CLASS = `SELECT c.id, c.course_id, k.name AS course_name, c.branch_id, b.name AS branch_name, c.name, c.teacher_id,
@@ -313,17 +314,6 @@ export class GlcService {
 
   /** Every class someone is or was in, newest first. */
   records(attendeeId: string) {
-    return this.db.query<GlcRecord>(
-      `SELECT c.id AS class_id, c.name AS class_name, k.name AS course_name, b.name AS satellite_name, e.status, e.completed_at,
-         s.attended, s.held, s.session_count, k.requirements, e.requirements_done,
-         CASE WHEN c.status = 'open' AND e.status = 'enrolled' THEN s.next_at END AS next_at, c.location_text
-       FROM glc_enrollments e JOIN glc_classes c ON c.id = e.class_id JOIN glc_courses k ON k.id = c.course_id JOIN branches b ON b.id = c.branch_id
-       CROSS JOIN LATERAL (
-         SELECT count(t.session_id)::int AS attended, count(*) FILTER (WHERE x.starts_at <= now())::int AS held, count(*)::int AS session_count,
-           min(x.starts_at) FILTER (WHERE x.ends_at > now()) AS next_at, min(x.starts_at) AS starts_at
-         FROM glc_sessions x LEFT JOIN glc_attendance t ON t.session_id = x.id AND t.attendee_id = e.attendee_id WHERE x.class_id = c.id) s
-       WHERE e.attendee_id = $1 AND c.status <> 'cancelled' ORDER BY s.starts_at DESC, c.id`,
-      [attendeeId],
-    );
+    return glcRecords(this.db.query, attendeeId);
   }
 }
