@@ -938,7 +938,8 @@
         "summary": "Places where events are held",
         "x-permission": [
           "event.manage",
-          "location.manage"
+          "location.manage",
+          "glc.manage"
         ],
         "x-event-scoped": false,
         "parameters": [],
@@ -1041,7 +1042,8 @@
         "summary": "When locations are taken, between ?from= and ?to= (at most 400 days)",
         "x-permission": [
           "event.manage",
-          "location.manage"
+          "location.manage",
+          "glc.manage"
         ],
         "x-event-scoped": false,
         "parameters": [],

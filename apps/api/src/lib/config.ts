@@ -14,6 +14,7 @@ export function loadConfig() {
     port: Number(process.env.PORT ?? 3000),
     webDir: process.env.WEB_DIR,
     exportDir: process.env.EXPORT_DIR,
+    backupDir: process.env.BACKUP_DIR,
   };
 }
 export type Config = ReturnType<typeof loadConfig>;

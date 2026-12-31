@@ -186,7 +186,7 @@ export class AuthService {
     });
   }
 
-  private async confirmPassword(ctx: Ctx, password: string): Promise<UserRow> {
+  async confirmPassword(ctx: Ctx, password: string): Promise<UserRow> {
     rateLimit('confirm', ctx.actor.id, 10);
     const [user] = await this.db.query<UserRow>(`${USER} WHERE id = $1`, [ctx.actor.id]);
     if (!user?.passwordHash || !(await verify(user.passwordHash, password)))

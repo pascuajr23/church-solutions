@@ -170,6 +170,10 @@ export class SettingsService {
            WHERE location_id = $1 AND (ends_at > now() OR (recurring AND status = 'published'))`,
           [id, body.name, body.address],
         );
+        await q(
+          `UPDATE glc_classes SET location_text = concat_ws(', ', $2::text, $3::text) WHERE location_id = $1 AND status = 'open'`,
+          [id, body.name, body.address],
+        );
       } else {
         if (!ctx.actor.access.can('location.manage', body.branchId)) throw new AppError('NOT_FOUND');
         await q(

@@ -14,11 +14,14 @@ import { AttendeesController } from './attendees/attendees.controller.js';
 import { AttendeesService } from './attendees/attendees.service.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthService } from './auth/auth.service.js';
+import { BackupsController } from './backups/backups.controller.js';
 import { DgroupsController } from './dgroups/dgroups.controller.js';
 import { DgroupsService } from './dgroups/dgroups.service.js';
 import { EventsController } from './events/events.controller.js';
 import { EventsService } from './events/events.service.js';
 import { RegistrationsService } from './events/registrations.service.js';
+import { GlcController } from './glc/glc.controller.js';
+import { GlcService } from './glc/glc.service.js';
 import { CONFIG, type Config } from './lib/config.js';
 import { Db } from './lib/db.js';
 import { ProblemFilter } from './lib/errors.js';
@@ -47,6 +50,8 @@ class AppModule {
         VolunteersController,
         DgroupsController,
         MinistriesController,
+        GlcController,
+        BackupsController,
         AttendanceController,
         ReportsController,
         PublicController,
@@ -63,6 +68,7 @@ class AppModule {
         VolunteersService,
         MinistriesService,
         DgroupsService,
+        GlcService,
         AttendanceService,
         ReportsService,
         PublicService,
