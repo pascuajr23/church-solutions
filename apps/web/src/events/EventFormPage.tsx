@@ -65,7 +65,8 @@ const FormLayout = ({
 
 /** Only people who work at more than one place choose. For the others it is always their own. */
 function useAudience(event?: ChurchEvent) {
-  const { home, places } = useMe();
+  const { home, places: all } = useMe();
+  const places = all.filter((p) => p.makesEvents);
   const start = event?.branchId ?? places.find((p) => p.id === chosenPlace())?.id;
   const [branchId, setBranchId] = useState(
     start ?? (places.some((p) => p.id === home.id) ? home.id : (places[0]?.id ?? '')),

@@ -183,7 +183,7 @@ function AccountForm({
   onClose: () => void;
   onLink: (email: string, token: string) => void;
 }) {
-  const { places } = useMe();
+  const places = useMe().places.filter((p) => p.managesAccounts);
   // Roles at places the signed-in person does not work with stay as they are, and are not sent.
   const elsewhere = user?.roles.filter((r) => !places.some((p) => p.id === r.branchId)) ?? [];
   const [grants, setGrants] = useState<Grant[]>(
@@ -257,7 +257,7 @@ function RoleTicks({
   onChange: (grants: Grant[]) => void;
 }) {
   const can = useCan();
-  const { places } = useMe();
+  const places = useMe().places.filter((p) => p.managesAccounts);
   const roles = useApi<Role[]>('listRoles');
   const [at, setAt] = useState((places.find((p) => p.id === home) ?? places[0])?.id ?? '');
   const has = (roleId: string, branchId: string) =>
