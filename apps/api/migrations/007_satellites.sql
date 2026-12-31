@@ -230,6 +230,8 @@ UPDATE roles SET name = 'Satellite Administrator' WHERE name = 'Church Administr
 UPDATE roles SET name = 'Ministry Head' WHERE name = 'Minister Head' AND NOT EXISTS (SELECT 1 FROM roles WHERE name = 'Ministry Head');
 INSERT INTO role_permissions SELECT r.id, p FROM roles r, unnest(ARRAY['user.manage', 'branch.settings', 'glc.manage', 'attendee.erase']) p
   WHERE r.name = 'Satellite Administrator' ON CONFLICT DO NOTHING;
+-- Lists of event staff are gone, so these work at every event of their place.
+INSERT INTO role_permissions SELECT id, 'event.all' FROM roles WHERE name IN ('Registration Personnel', 'Check-in Personnel') ON CONFLICT DO NOTHING;
 WITH made AS (INSERT INTO roles (id, name) SELECT gen_random_uuid(), 'Hub Administrator' WHERE EXISTS (SELECT 1 FROM roles) ON CONFLICT DO NOTHING RETURNING id)
 INSERT INTO role_permissions SELECT made.id, p.permission FROM made, (
   SELECT permission FROM role_permissions JOIN roles r ON r.id = role_id WHERE r.name = 'Satellite Administrator'

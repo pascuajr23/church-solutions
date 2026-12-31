@@ -50,6 +50,7 @@ const ROLES: Record<string, Permission[]> = {
     'attendee.write',
     'attendee.search_limited',
     'event.read',
+    'event.all',
     'registration.manage',
   ],
   // Any signed-in person can serve, so this role needs no permissions of its own.
@@ -65,7 +66,7 @@ const ROLES: Record<string, Permission[]> = {
   'Reports Viewer': ['event.read', 'event.all', 'report.view', 'report.export'],
   'GLC Head': ['attendee.search_limited', 'glc.manage'],
   'Facilities Manager': ['location.manage'],
-  'Check-in Personnel': ['attendee.search_limited', 'event.read', 'checkin.perform'],
+  'Check-in Personnel': ['attendee.search_limited', 'event.read', 'event.all', 'checkin.perform'],
 };
 
 ROLES['Hub Administrator'] = [...ROLES['Satellite Administrator']!, 'branch.manage', 'volunteer.cross'];
