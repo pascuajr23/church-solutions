@@ -33,7 +33,7 @@ const account = async (id: string) =>
 
 test('a staff account belongs to one church record and takes its name from it', async () => {
   const p = await newPerson({ firstName: 'Ana', lastName: 'Reyes' });
-  const body = { email: 'ana@example.test', attendeeId: p.id, roleIds: [] };
+  const body = { email: 'ana@example.test', attendeeId: p.id, roles: [] };
   expectError(await w.admin.post('/users', { ...body, attendeeId: randomUUID() }), 'ID_NOT_FOUND');
   const { id } = ok(await w.admin.post('/users', body));
   expectError(await w.admin.post('/users', { ...body, email: 'b@example.test' }), 'PERSON_HAS_ACCOUNT');
@@ -86,7 +86,7 @@ test('nobody deletes themselves, or an account they could not manage', async () 
     }),
   );
   const s = await w.staff('Volunteer');
-  ok(await patchUser(w.admin, s.id, { roleIds: [role] }));
+  ok(await patchUser(w.admin, s.id, { roles: [{ roleId: role, branchId: w.main.id }] }));
   expectError(await erase(s.client, mine), 'FORBIDDEN');
   const merge = (id: string, duplicateId: string) => s.client.post(`/attendees/${id}/merge`, { duplicateId });
   const plain = await newPerson();
@@ -118,7 +118,9 @@ test('merging a duplicate moves everything to the person kept, once', async () =
   ] as const)
     await attend(event, who, (await register(event, who)).rows[0].id);
   const group = await newGroup(b, 'Merged group');
-  const { id: team } = ok(await w.admin.post('/ministries', { name: 'Greeters', roles: ['Greet', 'Seat'] }));
+  const { id: team } = ok(
+    await w.admin.post('/ministries', { branchId: w.main.id, name: 'Greeters', roles: ['Greet', 'Seat'] }),
+  );
   const member = (attendeeId: string, role: string, isHead: boolean) =>
     w.admin.send('PUT', `/ministries/${team}/members`, { attendeeId, roles: [role], isHead });
   ok(await member(a, 'Greet', false));
@@ -181,7 +183,7 @@ test('someone who cannot see every D-group cannot re-link their own account', as
     }),
   );
   const s = await w.staff('Check-in Personnel');
-  ok(await patchUser(w.admin, s.id, { roleIds: [roleId] }));
+  ok(await patchUser(w.admin, s.id, { roles: [{ roleId, branchId: w.main.id }] }));
   const leader = await newPerson();
   expectError(await patchUser(s.client, s.id, { attendeeId: leader.id }), 'FORBIDDEN');
   ok(await patchUser(s.client, s.id, { attendeeId: s.attendeeId }));
@@ -192,7 +194,7 @@ test('someone who cannot see every D-group cannot re-link their own account', as
 });
 
 test('volunteers are assigned per session, with one role each', async () => {
-  const minister = await w.staff('Minister Head');
+  const minister = await w.staff('Ministry Head');
   const { id } = await w.event(minister.client, {
     sessions: [
       { name: 'Morning', startsAt: inHours(3), endsAt: inHours(4) },
@@ -235,7 +237,7 @@ test('volunteers are assigned per session, with one role each', async () => {
     await minister.client.post(`${path}/remove`, { attendeeId: p.id, sessionId: morning.id }),
     'NOT_FOUND',
   );
-  const stranger = await w.staff('Minister Head');
+  const stranger = await w.staff('Ministry Head');
   expectError(await stranger.client.get(path), 'FORBIDDEN');
   ok(await minister.client.post(`/events/${id}/actions`, { action: 'cancel' }));
   expectError(await assign([morning.id]), 'INVALID_TRANSITION');
@@ -371,10 +373,13 @@ const twoSessions = () => ({
 });
 /** A published event run by a minister, with two sessions and the roles it needs. */
 const servingEvent = async (needs: object[]) => {
-  const minister = await w.staff('Minister Head');
+  const minister = await w.staff('Ministry Head');
   const { id } = await w.event(minister.client, twoSessions());
   ok(await minister.client.send('PUT', `/events/${id}/volunteer-needs`, { needs }));
-  assert.deepEqual(ok(await minister.client.get(`/events/${id}/volunteer-needs`)), needs);
+  assert.deepEqual(
+    ok(await minister.client.get(`/events/${id}/volunteer-needs`)),
+    needs.map((n) => ({ ...n, sessionIds: [] })),
+  );
   const [morning, evening] = ok(await minister.client.get(`/events/${id}`)).sessions;
   const roster = async () =>
     ok(await minister.client.get(`/events/${id}/volunteers`)).map(
@@ -509,7 +514,7 @@ test('an assigned volunteer changes or leaves only after the ministry head appro
     reason: 'Exam week',
     status: 'pending',
   });
-  const stranger = await w.staff('Minister Head');
+  const stranger = await w.staff('Ministry Head');
   const path = `/volunteer-requests/${first}/decision`;
   expectError(await stranger.client.post(`/events/${e.id}${path}`, { approve: true }), 'FORBIDDEN');
   const theirs = await w.event(stranger.client);
@@ -685,14 +690,14 @@ test('an issued card can be shown again by those allowed, without a new QR code'
 });
 
 test('the people list shows and filters D-group, volunteer work and staff role', async () => {
-  const s = await w.staff('Minister Head');
+  const s = await w.staff('Ministry Head');
   const p = await newPerson({ firstName: 'Quirina', lastName: 'Unico' });
   ok(await patchUser(w.admin, s.id, { attendeeId: p.id }));
   const plain = await newPerson({ firstName: 'Quirina', lastName: 'Dos' });
   const group = await newGroup((await newPerson()).id, 'Quiet');
   ok(await add(w.admin, group, p.id));
   const { id: ministry } = ok(
-    await w.admin.post('/ministries', { name: 'Welcome', roles: ['Greeter', 'Host'] }),
+    await w.admin.post('/ministries', { branchId: w.main.id, name: 'Welcome', roles: ['Greeter', 'Host'] }),
   );
   ok(await w.admin.send('PUT', `/ministries/${ministry}/members`, { attendeeId: p.id, roles: ['host'] }));
   const work = [{ id: ministry, name: 'Welcome', roles: ['Host'], isHead: false }];
@@ -707,7 +712,7 @@ test('the people list shows and filters D-group, volunteer work and staff role',
   for (const show of ['staff', 'volunteers'])
     assert.deepEqual(
       (await find(show)).map((x) => [x.id, x.dgroup, x.ministries, x.staffRoles]),
-      [[p.id, { id: group, name: 'Quiet' }, work, ['Minister Head']]],
+      [[p.id, { id: group, name: 'Quiet' }, work, ['Ministry Head']]],
     );
   assert.deepEqual(
     (await find('no-dgroup')).map((x) => x.id),
@@ -716,10 +721,11 @@ test('the people list shows and filters D-group, volunteer work and staff role',
 });
 
 test('volunteers see every upcoming event, and can be assigned and told months ahead', async () => {
-  const minister = await w.staff('Minister Head');
+  const minister = await w.staff('Ministry Head');
   const v = await w.staff('Volunteer');
   const { id } = ok(
     await minister.client.post('/recurring-events', {
+      branchId: w.main.id,
       name: 'Far service',
       weeklyTimes: [{ weekday: 0, startTime: '08:00', endTime: '09:30' }],
     }),
@@ -818,11 +824,17 @@ test('a ministry head decides about their own roles only, and sees who is away',
     await w.staff('Volunteer'),
   ];
   const make = async (name: string, roles: string[]) =>
-    ok(await w.admin.post('/ministries', { name, roles })).id;
+    ok(await w.admin.post('/ministries', { branchId: w.main.id, name, roles })).id;
   const band = await make('Band', ['Drums', 'Guitar']);
   const doors = await make('Doors', ['Door']);
-  expectError(await w.admin.post('/ministries', { name: 'band', roles: ['Bass'] }), 'MINISTRY_EXISTS');
-  expectError(await w.admin.post('/ministries', { name: 'Kids', roles: ['drums'] }), 'ROLE_TAKEN');
+  expectError(
+    await w.admin.post('/ministries', { branchId: w.main.id, name: 'band', roles: ['Bass'] }),
+    'MINISTRY_EXISTS',
+  );
+  expectError(
+    await w.admin.post('/ministries', { branchId: w.main.id, name: 'Kids', roles: ['drums'] }),
+    'ROLE_TAKEN',
+  );
   const member = (by: Client, ministry: string, body: object) =>
     by.send('PUT', `/ministries/${ministry}/members`, body);
   ok(await member(w.admin, band, { attendeeId: head.attendeeId, roles: ['Guitar'], isHead: true }));
@@ -867,7 +879,7 @@ test('a ministry head decides about their own roles only, and sees who is away',
     [drums],
   );
   assert.equal((await my(head.client)).ministries[0].pending, 1);
-  assert.deepEqual((await at(e.morning)).needs, [{ role: 'Drums', needed: 1 }]);
+  assert.deepEqual((await at(e.morning)).needs, [{ role: 'Drums', needed: 1, sessionIds: [] }]);
   const decide = (by: Client, ministry: string, id: string, approve: boolean) =>
     by.post(`/ministries/${ministry}/volunteer-requests/${id}/decision`, { approve });
   expectError(await decide(drummer.client, band, drums, true), 'FORBIDDEN');
@@ -1009,7 +1021,9 @@ test('a D-group leader registers their own members, and everyone themselves', as
 test('leading a ministry is enough to make an event and staff it, until it ends', async () => {
   const [head, guest] = [await w.staff('Volunteer'), await newPerson()];
   expectError(await head.client.get('/locations'), 'FORBIDDEN');
-  const { id: ministry } = ok(await w.admin.post('/ministries', { name: 'Kids', roles: ['Teacher'] }));
+  const { id: ministry } = ok(
+    await w.admin.post('/ministries', { branchId: w.main.id, name: 'Kids', roles: ['Teacher'] }),
+  );
   const setHead = (isHead: boolean) =>
     w.admin.send('PUT', `/ministries/${ministry}/members`, {
       attendeeId: head.attendeeId,
@@ -1038,7 +1052,7 @@ test('leading a ministry is enough to make an event and staff it, until it ends'
     await w.admin.post('/roles', { name: 'Accounts only', permissions: ['user.manage'] }),
   );
   const clerk = await w.staff('Volunteer');
-  ok(await patchUser(w.admin, clerk.id, { roleIds: [role] }));
+  ok(await patchUser(w.admin, clerk.id, { roles: [{ roleId: role, branchId: w.main.id }] }));
   expectError(await clerk.client.post(`/users/${head.id}/reset`), 'FORBIDDEN');
   ok(await setHead(false));
   expectError(await head.client.get('/locations'), 'FORBIDDEN');
@@ -1046,7 +1060,9 @@ test('leading a ministry is enough to make an event and staff it, until it ends'
   // Leading would add editing to "every event", so a coordinator cannot make themselves or a report viewer a head.
   const coordinator = await w.staff('Volunteer Coordinator');
   const viewer = await w.staff('Reports Viewer');
-  const { id: team } = ok(await w.admin.post('/ministries', { name: 'Parking', roles: ['Parking'] }));
+  const { id: team } = ok(
+    await w.admin.post('/ministries', { branchId: w.main.id, name: 'Parking', roles: ['Parking'] }),
+  );
   const lead = (attendeeId: string, isHead = true) =>
     coordinator.client.send('PUT', `/ministries/${team}/members`, { attendeeId, roles: [], isHead });
   expectError(await lead(coordinator.attendeeId), 'FORBIDDEN');
@@ -1082,6 +1098,7 @@ test('the home page lists published events only, without an account', async () =
   const [shown, draft] = [await w.event(w.admin), await w.event(w.admin, {}, false)];
   ok(
     await w.admin.post('/recurring-events', {
+      branchId: w.main.id,
       name: 'Prayer night',
       description: null,
       locationText: null,

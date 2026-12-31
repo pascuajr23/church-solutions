@@ -1,4 +1,4 @@
-import { Body, Controller, Inject, Param } from '@nestjs/common';
+import { Body, Controller, Inject, Param, Query } from '@nestjs/common';
 import type { Parsed } from '@church/api-contract';
 import { Context, type Ctx, Route } from '../lib/route.js';
 import { DgroupsService } from './dgroups.service.js';
@@ -55,5 +55,46 @@ export class DgroupsController {
   async remove(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'removeDgroupMember'>) {
     await this.dgroups.removeMember(ctx, id, body.attendeeId);
     return {};
+  }
+
+  @Route('dgroupMeetings')
+  meetings(@Context() ctx: Ctx, @Param('id') id: string) {
+    return this.dgroups.meetings(ctx, id);
+  }
+
+  @Route('logDgroupMeeting')
+  logMeeting(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'dgroupMeeting'>) {
+    return this.dgroups.saveMeeting(ctx, id, null, body);
+  }
+
+  @Route('updateDgroupMeeting')
+  updateMeeting(
+    @Context() ctx: Ctx,
+    @Param('id') id: string,
+    @Param('meetingId') meetingId: string,
+    @Body() body: Parsed<'dgroupMeeting'>,
+  ) {
+    return this.dgroups.saveMeeting(ctx, id, meetingId, body);
+  }
+
+  @Route('deleteDgroupMeeting')
+  async deleteMeeting(@Context() ctx: Ctx, @Param('id') id: string, @Param('meetingId') meetingId: string) {
+    await this.dgroups.deleteMeeting(ctx, id, meetingId);
+    return {};
+  }
+
+  @Route('dgroupActivity')
+  activity(
+    @Context() ctx: Ctx,
+    @Query('q') q?: string,
+    @Query('show') show?: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    return this.dgroups.activity(ctx, q, show, cursor);
+  }
+
+  @Route('dgroupOverview')
+  overview(@Context() ctx: Ctx) {
+    return this.dgroups.overview(ctx);
   }
 }

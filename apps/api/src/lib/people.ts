@@ -1,3 +1,7 @@
+import type { GlcRecord } from '@church/api-contract';
+import { parseChurchId } from './church-id.js';
+import type { Query } from './db.js';
+
 /** Philippine mobile numbers become +639XXXXXXXXX, so 0917..., 917... and +63917... all match. */
 export function normalizePhone(phone: string | null | undefined): string | null {
   if (!phone) return null;
@@ -20,5 +24,48 @@ export function ageOn(birthDate: string, now = new Date()): number {
     Number(today.slice(0, 4)) - Number(birthDate.slice(0, 4)) - (today.slice(5) < birthDate.slice(5) ? 1 : 0)
   );
 }
+
 /** Without a birth date the record was made for a staff account, so an adult. */
 export const isMinor = (birthDate: string | null) => birthDate !== null && ageOn(birthDate) < 18;
+
+/** SQL: when person `a` last came to a D-group meeting, or null when nobody ever wrote that down. */
+export const lastDgroup = (a: string) => `(SELECT max(dm.met_at) FROM dgroup_meeting_people dp
+  JOIN dgroup_meetings dm ON dm.id = dp.meeting_id WHERE dp.attendee_id = ${a}.id)`;
+/** SQL: person `a` has not come to a D-group for as many months as their own satellite allows. Never counts too. */
+export const dgroupLate = (a: string) => `COALESCE(${lastDgroup(a)} < now() - make_interval(months =>
+  (SELECT db.dgroup_warning_months FROM branches db WHERE db.id = ${a}.branch_id)), true)`;
+
+/**
+ * SQL for people `a` with every word in their name, or with this Church ID or phone number. Adds its values to params.
+ * One condition per word and only the parts that apply, because the name index does not work with ILIKE ALL.
+ */
+export function searchClause(term: string, params: unknown[]) {
+  const bind = (value: unknown) => `$${params.push(value)}`;
+  const words = term.trim().slice(0, 100).split(/\s+/).filter(Boolean);
+  if (!words.length) return 'true';
+  const names = words.map(
+    (w) => `(a.first_name || ' ' || a.last_name) ILIKE ${bind('%' + w.replace(/[\\%_]/g, '\\$&') + '%')}`,
+  );
+  const any = [`(${names.join(' AND ')})`];
+  const idBody = parseChurchId(term);
+  if (idBody) any.push(`a.id_body = ${bind(idBody)}`);
+  if (term.replace(/\D/g, '').length >= 7) any.push(`a.phone_normalized = ${bind(normalizePhone(term))}`);
+  return `(${any.join(' OR ')})`;
+}
+
+/** The GLC classes someone is or was in, newest first. */
+export function glcRecords(q: Query, attendeeId: string) {
+  return q<GlcRecord>(
+    `SELECT c.id AS class_id, c.name AS class_name, k.name AS course_name, b.name AS satellite_name, n.status, n.completed_at,
+       (SELECT count(*)::int FROM glc_attendance t JOIN glc_sessions s ON s.id = t.session_id
+        WHERE s.class_id = c.id AND t.attendee_id = n.attendee_id) AS attended,
+       d.held, d.session_count, d.next_at, k.requirements, n.requirements_done,
+       COALESCE(c.location_text, NULLIF(concat_ws(', ', l.name, l.address), '')) AS location_text
+     FROM glc_enrollments n JOIN glc_classes c ON c.id = n.class_id JOIN glc_courses k ON k.id = c.course_id
+     JOIN branches b ON b.id = c.branch_id LEFT JOIN locations l ON l.id = c.location_id
+     CROSS JOIN LATERAL (SELECT count(*)::int AS session_count, (count(*) FILTER (WHERE starts_at <= now()))::int AS held,
+       min(starts_at) FILTER (WHERE ends_at > now()) AS next_at FROM glc_sessions WHERE class_id = c.id) d
+     WHERE n.attendee_id = $1 AND (c.status <> 'cancelled' OR n.status = 'completed') ORDER BY n.enrolled_at DESC, c.id`,
+    [attendeeId],
+  );
+}
