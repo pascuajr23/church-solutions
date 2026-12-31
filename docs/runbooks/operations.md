@@ -27,7 +27,7 @@ Versions from before `006_service_dates.sql` run, but plan every regular service
 
 `docker compose exec app node dist/src/cli.js create-admin EMAIL Full Name`
 
-It prints a one-time link for choosing a password. For everyone else, use Staff, then New sign-in link.
+It prints a one-time link for choosing a password. For everyone else, use Satellite settings, Accounts and roles, New sign-in link.
 
 ## Restore a backup
 
@@ -58,7 +58,7 @@ Do not use `restore.sh latest` on a new server that has already been running emp
 
 ## Download a backup in the app
 
-A system administrator can list and download backups in Settings, after typing their password again. Each download is in the audit log. The file holds every person's details, so keep it somewhere safe and delete it when you are done.
+A system administrator can list and download backups in System settings, after typing their password again. Each download is in the audit log. The file holds every person's details, so keep it somewhere safe and delete it when you are done.
 
 The app reads the backup folder as user and group 1000. `backup.sh` gives that group read access to the files, also to older ones, after each hourly backup. The folder itself must let the app in: if the list does not open, run `chmod 755` on it, or `chgrp 1000` and `chmod 750`. `docker compose logs backup` shows `backups_not_readable_by_app` when the folder does not accept this, as some network drives do.
 
@@ -78,6 +78,15 @@ Only on your own computer, with a local PostgreSQL 17. In `apps/api`, after `pnp
 2. Start the API on it: `DATABASE_URL=postgresql://church_app:app-test@127.0.0.1:5432/church_load APP_SECRET=any-32-characters-or-more-for-local-use node dist/src/main.js`
 3. `DATABASE_URL=postgresql://postgres@127.0.0.1:5432/church_load node load/run.mjs --users 100 --seconds 30`
 
+Measured on 1 January 2027 on one Mac, with 141 satellites, 300,000 people and 95,000 volunteers:
+
+- 100 users without a pause between requests: 257 requests a second, no errors.
+- 400 users who pause 3 seconds: most pages answered in 7 to 20 ms, one dropped connection.
+- The slowest page is the D-group overview of the whole church, about 1.3 seconds.
+- The app used about 200 MB of memory.
+
+The live server is slower and shared with other services, so measure again before many satellites join.
+
 ## Off-site backups (Cloudflare R2)
 
 `infra/r2-copy.sh` runs from cron on the host and copies the newest database backup to R2, then reads it back to check it. It is separate from the containers, so the website and the local backups keep working when R2 is down.
@@ -96,8 +105,8 @@ Send the public domain to `BIND_ADDRESS:PORT` over HTTPS. The camera only works 
 
 - Accounts made earlier without a church record get one during the upgrade: their existing record when both name and email match, otherwise a new one. If someone now has two records, open the record to keep under People and use Merge a duplicate.
 - Ministry heads can make events. Make someone a head on their page under People, or on the ministry's page.
-- The home page shows the text from Settings, Church, About the church.
-- Roles that administrators renamed or made themselves do not get the new D-group permissions. Add them under Settings, Roles.
+- The home page shows the About the church text from System settings.
+- Roles that administrators renamed or made themselves do not get the new D-group permissions. Add them under System settings, Roles.
 
 ## Before an event
 
