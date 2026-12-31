@@ -63,8 +63,8 @@ export class SettingsService {
     const [start, end] = [Date.parse(from), Date.parse(to)];
     if (!(start < end) || end - start > 400 * 86_400_000) throw new AppError('VALIDATION_FAILED');
     return this.db.query<Booking>(
-      `SELECT e.location_id, e.id AS event_id, s.name AS session_name, s.starts_at, s.ends_at,
-         CASE WHEN e.status <> 'draft' OR $3 OR EXISTS (SELECT 1 FROM event_staff f WHERE f.event_id = e.id AND f.user_id = $4) THEN e.name END AS event_name
+      `SELECT e.location_id, e.id AS event_id, CASE WHEN v.may_see THEN s.name END AS session_name, s.starts_at, s.ends_at,
+         CASE WHEN v.may_see THEN e.name END AS event_name
        FROM events e CROSS JOIN LATERAL (
          SELECT name, starts_at, ends_at FROM event_sessions WHERE event_id = e.id AND NOT e.recurring
          UNION ALL
@@ -72,6 +72,8 @@ export class SettingsService {
          FROM weekly_times w
          CROSS JOIN generate_series(($1::timestamptz AT TIME ZONE e.timezone)::date, ($2::timestamptz AT TIME ZONE e.timezone)::date, interval '1 day') d
          WHERE w.event_id = e.id AND e.recurring AND extract(dow FROM d) = w.weekday AND d >= (e.created_at AT TIME ZONE e.timezone)::date) s
+       CROSS JOIN LATERAL (SELECT e.status <> 'draft' OR $3 OR EXISTS (
+         SELECT 1 FROM event_staff f WHERE f.event_id = e.id AND f.user_id = $4) AS may_see) v
        WHERE e.location_id IS NOT NULL AND e.status IN ('draft', 'published', 'closed') AND s.starts_at < $2 AND s.ends_at > $1
        ORDER BY s.starts_at, e.id`,
       [new Date(start), new Date(end), ctx.actor.permissions.has('event.all'), ctx.actor.id],

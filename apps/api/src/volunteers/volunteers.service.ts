@@ -164,13 +164,17 @@ export class VolunteersService {
 
   async mine(ctx: Ctx): Promise<MyVolunteering> {
     const me = await this.me(this.db.query, ctx);
-    if (!me) return { linked: false, notices: [], assignments: [], open: [] };
+    if (!me) return { linked: false, notices: [], events: [], assignments: [], open: [] };
     const notices = await this.db.query<VolunteerNotice>(
       `SELECT n.id, n.kind, e.name AS event_name, s.name AS session_name, s.starts_at, n.role, n.created_at
        FROM volunteer_notices n JOIN event_sessions s ON s.id = n.session_id JOIN events e ON e.id = s.event_id
        WHERE n.attendee_id = $1 AND n.read_at IS NULL AND e.status <> 'draft'
        ORDER BY n.created_at DESC, s.starts_at LIMIT 100`,
       [me],
+    );
+    const events = await this.db.query<MyVolunteering['events'][number]>(
+      `SELECT e.id, e.name, e.location_text, min(s.starts_at) AS starts_at
+       FROM events e JOIN event_sessions s ON s.event_id = e.id WHERE ${UPCOMING} GROUP BY e.id ORDER BY 4, e.id`,
     );
     const assignments = await this.db.query<MyVolunteering['assignments'][number]>(
       `SELECT ${SLOT}, v.role,
@@ -188,10 +192,10 @@ export class VolunteersService {
          SELECT ${SLOT}, n.role, n.needed - (SELECT count(*)::int FROM session_volunteers v
                                              WHERE v.session_id = s.id AND lower(v.role) = lower(n.role)) AS "left"
          FROM volunteer_needs n JOIN events e ON e.id = n.event_id JOIN event_sessions s ON s.event_id = e.id
-         WHERE ${UPCOMING} AND s.starts_at < now() + interval '8 weeks') slots
+         WHERE ${UPCOMING} AND s.starts_at < now() + interval '26 weeks') slots
        WHERE "left" > 0 ORDER BY starts_at, event_name, lower(role)`,
     );
-    return { linked: true, notices, assignments, open };
+    return { linked: true, notices, events, assignments, open };
   }
 
   async read(ctx: Ctx, ids: string[]) {

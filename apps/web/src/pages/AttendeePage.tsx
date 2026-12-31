@@ -299,6 +299,7 @@ function ChangeDgroup({ person, onClose }: { person: AttendeeDetail; onClose: ()
   const add = useAction('addDgroupMember', onClose);
   const remove = useAction('removeDgroupMember', onClose);
   const save = (form: FormData) => {
+    if (!groups.data) return; // without the list, the empty choice would take them out of their group
     const id = fieldText(form, 'dgroup');
     if (id === (person.dgroup?.id ?? '')) onClose();
     else if (id) add.mutate({ params: { id }, body: { attendeeId: person.id, move: true } });

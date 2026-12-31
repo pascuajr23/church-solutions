@@ -42,6 +42,7 @@ test('a staff account belongs to one church record and takes its name from it', 
   user = await account(id);
   assert.deepEqual([user.fullName, user.attendeeId, user.churchId], ['Old Account', null, null]);
   assert.equal((await profile(p.id)).staffRoles, null);
+  expectError(await w.admin.post(`/attendees/${p.id}/erase`, erase), 'CONFLICT');
   const other = await newPerson({ firstName: 'Ben', lastName: 'Cruz' });
   ok(await patchUser(w.admin, id, { attendeeId: other.id }));
   assert.equal((await account(id)).fullName, 'Ben Cruz');
@@ -336,7 +337,13 @@ test('volunteers take open slots themselves and see nothing else', async () => {
   expectError(await v.client.get(`/events/${e.id}/volunteer-requests`), 'FORBIDDEN');
 
   ok(await patchUser(w.admin, other.id, { attendeeId: null }));
-  assert.deepEqual(await my(other.client), { linked: false, notices: [], assignments: [], open: [] });
+  assert.deepEqual(await my(other.client), {
+    linked: false,
+    notices: [],
+    events: [],
+    assignments: [],
+    open: [],
+  });
   expectError(await take(other.client, e.evening), 'ACCOUNT_NOT_LINKED');
 
   // Started sessions and events that are not running are never offered.
@@ -474,7 +481,7 @@ test('volunteers are told what a head changes, and only they can read it', async
   ok(await e.remove(e.minister.attendeeId, e.evening));
   assert.deepEqual(await notices(e.minister.client), []);
 
-  ok(await patchUser(w.admin, v.id, { attendeeId: null }));
+  ok(await patchUser(w.admin, v.id, { status: 'inactive' }));
   const { churchId } = await profile(v.attendeeId);
   ok(await w.admin.post(`/attendees/${v.attendeeId}/erase`, { churchId, reason: 'Asked' }));
   for (const table of ['volunteer_notices', 'volunteer_requests', 'session_volunteers']) {
@@ -578,4 +585,30 @@ test('the people list shows and filters D-group, volunteer work and staff role',
     (await find('no-dgroup')).map((x) => x.id),
     [plain.id],
   );
+});
+
+test('volunteers see every upcoming event, and can be assigned and told months ahead', async () => {
+  const minister = await w.staff('Minister Head');
+  const v = await w.staff('Volunteer');
+  const { id } = ok(
+    await minister.client.post('/recurring-events', {
+      name: 'Far service',
+      weeklyTimes: [{ weekday: 0, startTime: '08:00', endTime: '09:30' }],
+    }),
+  );
+  const sessions = ok(await minister.client.get(`/events/${id}`)).sessions as { id: string }[];
+  const sessionIds = sessions.map((s) => s.id);
+  assert.ok(sessionIds.length >= 26);
+  const body = { attendeeId: v.attendeeId, role: 'Usher', sessionIds };
+  ok(await minister.client.post(`/events/${id}/volunteers`, body));
+  const mine = await my(v.client);
+  assert.equal(mine.notices.length, sessionIds.length);
+  assert.equal(mine.assignments.length, sessionIds.length);
+  assert.ok(mine.events.some((e: { id: string }) => e.id === id));
+
+  // They only look: managing events, people and locations stays with others.
+  for (const path of ['/events', `/events/${id}`, '/attendees', '/users', '/locations'])
+    expectError(await v.client.get(path), 'FORBIDDEN');
+  expectError(await v.client.post(`/events/${id}/volunteers`, body), 'FORBIDDEN');
+  expectError(await v.client.post(`/events/${id}/actions`, { action: 'cancel' }), 'FORBIDDEN');
 });

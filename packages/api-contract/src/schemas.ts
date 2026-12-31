@@ -148,7 +148,7 @@ export const schemas = {
   assignVolunteer: z.object({
     attendeeId: z.uuid(),
     role: text(80),
-    sessionIds: z.array(z.uuid()).min(1).max(50),
+    sessionIds: z.array(z.uuid()).min(1).max(200),
   }),
   /** For every session of the event. */
   volunteerNeeds: z.object({

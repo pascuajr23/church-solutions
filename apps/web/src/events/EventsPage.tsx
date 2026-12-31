@@ -9,7 +9,7 @@ import { useCan } from '../session';
 
 const VIEWS = { upcoming: 'Current and upcoming', past: 'Past', mine: 'Where I serve' };
 
-/** Where everyone lands after signing in. Without access to events, it shows only where they serve. */
+/** Where everyone lands after signing in. Without access to events, it shows upcoming events and where they serve. */
 export function EventsPage() {
   const can = useCan();
   const all = can('event.read');

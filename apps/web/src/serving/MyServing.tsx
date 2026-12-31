@@ -10,8 +10,8 @@ type OpenSlot = MyVolunteering['open'][number];
 const when = (s: ServingSlot) => `${longDate(s.startsAt)}, ${time(s.startsAt)} to ${time(s.endsAt)}`;
 const slotLabel = (s: ServingSlot) => `${s.role}, ${s.sessionName ? `${s.sessionName}, ` : ''}${when(s)}`;
 /** Not Map.groupBy: phones from before 2024 do not have it. */
-const groupBy = (slots: OpenSlot[], key: 'eventId' | 'sessionId') =>
-  [...new Set(slots.map((s) => s[key]))].map((id) => [id, slots.filter((s) => s[key] === id)] as const);
+const sessionsOf = (slots: OpenSlot[]) =>
+  [...new Set(slots.map((s) => s.sessionId))].map((id) => slots.filter((s) => s.sessionId === id));
 /** After a refusal the slots on screen are out of date. */
 const refresh = () => void queryClient.invalidateQueries({ queryKey: ['myVolunteering'] });
 
@@ -25,10 +25,38 @@ function Serving({ mine }: { mine: MyVolunteering }) {
   const [taking, setTaking] = useState<OpenSlot | null>(null);
   const [done, setDone] = useState('');
   const serving = new Set(mine.assignments.map((a) => a.sessionId));
+  const isServing = (eventId: string) => mine.assignments.some((a) => a.eventId === eventId);
   const take = useAction('takeSlot', () => {
     setDone(`You are signed up: ${taking!.role} at ${taking!.eventName}.`);
     setTaking(null);
   });
+
+  const assignments = (list: Assignment[]) => (
+    <div className="slots">
+      <ul>
+        {list.map((a) => (
+          <li key={a.sessionId}>
+            <div>
+              <strong>{a.role}</strong>, {a.sessionName && `${a.sessionName}, `}
+              {when(a)}
+              {a.request && <Request assignment={a} mine={mine} />}
+            </div>
+            {a.request?.status !== 'pending' && (
+              <button
+                aria-label={`Ask for a change: ${slotLabel(a)}`}
+                onClick={() => {
+                  setDone('');
+                  setChanging(a);
+                }}
+              >
+                Ask for a change
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 
   if (!mine.linked)
     return (
@@ -41,84 +69,64 @@ function Serving({ mine }: { mine: MyVolunteering }) {
     <>
       {mine.notices.length > 0 && <Notices notices={mine.notices} />}
       {done && <Banner tone="good">{done}</Banner>}
-      <section>
-        <h2>Your assignments</h2>
-        {mine.assignments.length ? (
-          <ul className="event-list">
-            {mine.assignments.map((a) => (
-              <li key={a.sessionId}>
-                <div>
-                  <h3>{a.role}</h3>
-                  <p>
-                    {a.eventName}
-                    {a.sessionName && `, ${a.sessionName}`}
-                  </p>
-                  <p>
-                    {when(a)}
-                    {a.locationText && `, ${a.locationText}`}
-                  </p>
-                  {a.request && <Request assignment={a} mine={mine} />}
-                </div>
-                {a.request?.status !== 'pending' && (
-                  <div className="actions">
-                    <button
-                      aria-label={`Ask for a change: ${slotLabel(a)}`}
-                      onClick={() => {
-                        setDone('');
-                        setChanging(a);
-                      }}
-                    >
-                      Ask for a change
-                    </button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>You are not serving anywhere yet. Choose an open slot below.</p>
-        )}
-      </section>
-      <section>
-        <h2>Open slots</h2>
-        {!mine.open.length && <p>Every slot is filled for now. Check again later.</p>}
-        {groupBy(mine.open, 'eventId').map(([eventId, slots]) => (
-          <section key={eventId} className="panel">
-            <h3>{slots[0]!.eventName}</h3>
-            {slots[0]!.locationText && <p>{slots[0]!.locationText}</p>}
-            {groupBy(slots, 'sessionId').map(([sessionId, roles]) => (
-              <div key={sessionId} className="slots">
-                <h4>
-                  {roles[0]!.sessionName && `${roles[0]!.sessionName}, `}
-                  {when(roles[0]!)}
-                </h4>
-                {serving.has(sessionId) && <p className="hint">You already serve at this one.</p>}
-                <ul>
-                  {roles.map((s) => (
-                    <li key={s.role}>
-                      <span>
-                        <strong>{s.role}</strong>, {s.left} {s.left === 1 ? 'place' : 'places'} left
-                      </span>
-                      {!serving.has(sessionId) && (
-                        <button
-                          className="primary"
-                          aria-label={`Sign up: ${slotLabel(s)}`}
-                          onClick={() => {
-                            setDone('');
-                            setTaking(s);
-                          }}
-                        >
-                          Sign up
-                        </button>
-                      )}
-                    </li>
+      {!mine.events.length && <p>No upcoming events.</p>}
+      {[...mine.events]
+        .sort((a, b) => Number(isServing(b.id)) - Number(isServing(a.id)))
+        .map((event) => {
+          const own = mine.assignments.filter((a) => a.eventId === event.id);
+          const open = mine.open.filter((s) => s.eventId === event.id && !serving.has(s.sessionId));
+          return (
+            <section key={event.id} className="panel">
+              <h2>{event.name}</h2>
+              <p>
+                <span className={own.length ? 'status good' : 'status'}>
+                  {own.length ? 'You serve here' : 'Not signed up'}
+                </span>{' '}
+                Next on {longDate(event.startsAt)}, {time(event.startsAt)}
+                {event.locationText && `, ${event.locationText}`}
+              </p>
+              {own.length > 0 && assignments(own.slice(0, 3))}
+              {own.length > 3 && (
+                <details>
+                  <summary>{own.length - 3} more dates you serve</summary>
+                  {assignments(own.slice(3))}
+                </details>
+              )}
+              {open.length > 0 && (
+                <details>
+                  <summary>Dates that need volunteers</summary>
+                  {sessionsOf(open).map((roles) => (
+                    <div key={roles[0]!.sessionId} className="slots">
+                      <h3>
+                        {roles[0]!.sessionName && `${roles[0]!.sessionName}, `}
+                        {when(roles[0]!)}
+                      </h3>
+                      <ul>
+                        {roles.map((s) => (
+                          <li key={s.role}>
+                            <span>
+                              <strong>{s.role}</strong>, {s.left} {s.left === 1 ? 'place' : 'places'} left
+                            </span>
+                            <button
+                              className="primary"
+                              aria-label={`Sign up: ${slotLabel(s)}`}
+                              onClick={() => {
+                                setDone('');
+                                setTaking(s);
+                              }}
+                            >
+                              Sign up
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   ))}
-                </ul>
-              </div>
-            ))}
-          </section>
-        ))}
-      </section>
+                </details>
+              )}
+            </section>
+          );
+        })}
       {taking && (
         <Dialog
           title={`Serve as ${taking.role}?`}
@@ -156,16 +164,28 @@ function Serving({ mine }: { mine: MyVolunteering }) {
   );
 }
 
-function noticeText({ kind, role, eventName, sessionName, startsAt }: VolunteerNotice) {
-  const place = `${eventName}, ${sessionName ? `${sessionName}, ` : ''}${longDate(startsAt)}, ${time(startsAt)}`;
-  return {
-    assigned: `You were assigned to serve as ${role} at ${place}.`,
-    role_changed: `Your role is now ${role} at ${place}.`,
-    removed: `You no longer serve as ${role} at ${place}.`,
-    // Covers both a move and stepping down, which this notice does not tell apart.
-    approved: `Your request was approved: ${role} at ${place}. Your assignments below are up to date.`,
-    declined: `Your request was declined. You still serve as ${role} at ${place}.`,
-  }[kind];
+/** Notices about the same thing on several dates read as one. */
+function noticeTexts(notices: VolunteerNotice[]) {
+  const same = (n: VolunteerNotice) => [n.kind, n.role, n.eventName, n.sessionName].join('\n');
+  return [...new Set(notices.map(same))].map((key) => {
+    const group = notices.filter((n) => same(n) === key);
+    const { kind, role, eventName, sessionName } = group[0]!;
+    const dates = group.map((n) => n.startsAt).sort((a, b) => Date.parse(a) - Date.parse(b));
+    const day = (d: string) => `${longDate(d)}, ${time(d)}`;
+    const dateText =
+      dates.length > 3
+        ? `${dates.length} dates, from ${day(dates[0]!)} to ${longDate(dates.at(-1)!)}`
+        : dates.map(day).join('; ');
+    const place = `${eventName}, ${sessionName ? `${sessionName}, ` : ''}${dateText}`;
+    return {
+      assigned: `You were assigned to serve as ${role} at ${place}.`,
+      role_changed: `Your role is now ${role} at ${place}.`,
+      removed: `You no longer serve as ${role} at ${place}.`,
+      // Covers both a move and stepping down, which this notice does not tell apart.
+      approved: `Your request was approved: ${role} at ${place}. The events below are up to date.`,
+      declined: `Your request was declined. You still serve as ${role} at ${place}.`,
+    }[kind];
+  });
 }
 
 function Notices({ notices }: { notices: VolunteerNotice[] }) {
@@ -175,8 +195,8 @@ function Notices({ notices }: { notices: VolunteerNotice[] }) {
     <Banner tone="info">
       <h2>New for you</h2>
       <ul className="notices">
-        {shown.map((n) => (
-          <li key={n.id}>{noticeText(n)}</li>
+        {noticeTexts(shown).map((text) => (
+          <li key={text}>{text}</li>
         ))}
       </ul>
       <button

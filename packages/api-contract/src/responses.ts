@@ -209,6 +209,8 @@ export interface MyVolunteering {
   linked: boolean;
   /** Unread, newest first. */
   notices: VolunteerNotice[];
+  /** Every upcoming event, also where they do not serve. */
+  events: { id: string; name: string; locationText: string | null; startsAt: string }[];
   /** Upcoming sessions they serve at, each with their latest request unless it was approved. */
   assignments: (ServingSlot & {
     request: Pick<VolunteerRequest, 'toSessionId' | 'toRole' | 'reason' | 'status'> | null;

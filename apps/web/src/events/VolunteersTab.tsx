@@ -13,7 +13,7 @@ import { CardWithActions } from '../components/IdCard';
 import { PersonPicker } from '../components/PersonPicker';
 import { ReprintButton } from '../components/ReprintCard';
 import { Banner, ErrorBanner, Field, Loaded, Status } from '../components/ui';
-import { dateTime, fieldText, sessionLabel } from '../lib';
+import { byMonth, dateTime, fieldText, sessionLabel } from '../lib';
 import { useSettings } from '../session';
 import { useRows } from './EventFormPage';
 
@@ -129,7 +129,14 @@ function Volunteers({ event, onCard }: { event: ChurchEvent; onCard: (card: Issu
               />
             )}
             <ErrorBanner error={remove.error} />
-            {show(coming)}
+            {event.recurring
+              ? byMonth(coming).map(([month, sessions], i) => (
+                  <details key={month} open={i === 0}>
+                    <summary>{month}</summary>
+                    {show(sessions)}
+                  </details>
+                ))
+              : show(coming)}
             {past.length > 0 && (
               <details>
                 <summary>Past 30 days</summary>
@@ -209,11 +216,16 @@ function Assign({
       {sessions.length > 1 && (
         <fieldset>
           <legend>Serving at</legend>
-          {sessions.map((s) => (
-            <label key={s.id} className="tick">
-              <input type="checkbox" name="session" value={s.id} />
-              <span>{sessionLabel(s)}</span>
-            </label>
+          {byMonth(sessions).map(([month, list], i) => (
+            <details key={month} open={i === 0}>
+              <summary>{month}</summary>
+              {list.map((s) => (
+                <label key={s.id} className="tick">
+                  <input type="checkbox" name="session" value={s.id} />
+                  <span>{sessionLabel(s)}</span>
+                </label>
+              ))}
+            </details>
           ))}
         </fieldset>
       )}

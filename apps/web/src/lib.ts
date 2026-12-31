@@ -11,6 +11,12 @@ export const monthOf = format({ month: 'short' });
 export const dayOf = format({ day: 'numeric' });
 export const time = format({ hour: 'numeric', minute: '2-digit' });
 export const dateTime = format({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+export const monthAndYear = format({ month: 'long', year: 'numeric' });
+/** Splits a list that is in time order. */
+export const byMonth = <T extends { startsAt: string }>(list: T[]) =>
+  [...new Set(list.map((s) => monthAndYear(s.startsAt)))].map(
+    (month) => [month, list.filter((s) => monthAndYear(s.startsAt) === month)] as const,
+  );
 export const dayAndTime = format({
   weekday: 'short',
   month: 'short',

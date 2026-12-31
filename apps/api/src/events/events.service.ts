@@ -60,7 +60,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  /** Adds the coming 8 weeks of sessions to one recurring event, or to all of them. */
+  /** Adds the coming 26 weeks of sessions to one recurring event, or to all of them. */
   async planAhead(q: Query, eventId: string | null = null) {
     // Locked first, so the inserts below never work from weekly times that are being changed.
     const events = await q<{ id: string }>(
@@ -72,7 +72,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       `INSERT INTO event_sessions (id, event_id, weekly_time_id, service_date, name, starts_at, ends_at)
        SELECT gen_random_uuid(), e.id, w.id, d::date, w.name, (d::date + w.start_time) AT TIME ZONE e.timezone, (d::date + w.end_time) AT TIME ZONE e.timezone
        FROM events e JOIN weekly_times w ON w.event_id = e.id
-       CROSS JOIN LATERAL generate_series((now() AT TIME ZONE e.timezone)::date, (now() AT TIME ZONE e.timezone)::date + 56, interval '1 day') d
+       CROSS JOIN LATERAL generate_series((now() AT TIME ZONE e.timezone)::date, (now() AT TIME ZONE e.timezone)::date + 182, interval '1 day') d
        WHERE e.id = ANY($1) AND extract(dow FROM d) = w.weekday AND (d::date + w.start_time) AT TIME ZONE e.timezone > now()
        ON CONFLICT (weekly_time_id, service_date) DO NOTHING`,
       [ids],

@@ -2611,7 +2611,7 @@
                   },
                   "sessionIds": {
                     "minItems": 1,
-                    "maxItems": 50,
+                    "maxItems": 200,
                     "type": "array",
                     "items": {
                       "type": "string",

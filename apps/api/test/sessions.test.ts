@@ -156,7 +156,7 @@ test('recurring events plan their weeks ahead and keep volunteers when a time mo
     });
   const named = (e: ChurchEvent, name: string) => e.sessions.filter((s) => s.name === name);
   for (const name of ['First', 'Second', 'Third', 'Youth'])
-    assert.ok([8, 9].includes(named(event, name).length), `${name}: ${named(event, name).length}`);
+    assert.ok([26, 27].includes(named(event, name).length), `${name}: ${named(event, name).length}`);
   assert.match(local(named(event, 'First')[0]!), /Sun.*08:00/);
   assert.match(local(named(event, 'Youth')[0]!), /Fri.*19:00/);
   await w.app.get(Db).tx((q) => w.app.get(EventsService).planAhead(q));
@@ -275,7 +275,8 @@ test('bookings show when a location is taken, for weekly services on any date', 
     seen.map((b: { eventId: string; eventName: string }) => [b.eventId, b.eventName]),
     [[draft.id, 'Youth Night']],
   );
-  assert.equal(ok(await other.client.get(day))[0].eventName, null, 'the name of a draft stays private');
+  const [hidden] = ok(await other.client.get(day));
+  assert.deepEqual([hidden.eventName, hidden.sessionName], [null, null], 'a draft stays private');
 
   ok(
     await head.client.post('/recurring-events', {

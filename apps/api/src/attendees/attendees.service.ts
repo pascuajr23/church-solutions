@@ -259,7 +259,8 @@ export class AttendeesService {
         const branch = await q('SELECT 1 FROM branches WHERE id = $1', [body.branchId]);
         if (!branch.length) throw new AppError('NOT_FOUND');
       }
-      const before = present(row);
+      // The D-group's name may contain its leader's name, which erasing them could not find here.
+      const { dgroup: _, ...before } = present(row);
       const sameGuardian =
         guardian?.name === before.guardian?.name && guardian?.phone === before.guardian?.phone;
       await q(
@@ -353,6 +354,16 @@ export class AttendeesService {
       if (account.length)
         throw new AppError('CONFLICT', {
           title: 'This person has an active staff account. Deactivate it on their page first.',
+        });
+      const unlinked = await q(
+        `SELECT 1 FROM users u JOIN audit_logs l ON l.entity_type = 'user' AND l.entity_id = u.id::text
+         WHERE u.attendee_id IS NULL AND $1 IN (l.before_json->>'attendeeId', l.after_json->>'attendeeId') LIMIT 1`,
+        [id],
+      );
+      if (unlinked.length)
+        throw new AppError('CONFLICT', {
+          title:
+            'A staff account that used to belong to this person still has their details. Link it to its owner again first, under People.',
         });
       const erasedFiles = await q<{ filename: string }>('SELECT erase_attendee($1, $2) AS filename', [
         id,
