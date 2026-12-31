@@ -108,7 +108,7 @@ export function ok(res: Reply) {
   return res.body;
 }
 
-export async function createWorld(): Promise<World> {
+export async function createWorld(config: { backupDir?: string } = {}): Promise<World> {
   const name = 'church_test_' + randomUUID().replace(/-/g, '');
   const root = new pg.Client({ connectionString: ownerUrl });
   await root.connect();
@@ -131,6 +131,7 @@ export async function createWorld(): Promise<World> {
     port: 0,
     webDir: undefined,
     exportDir: undefined,
+    backupDir: config.backupDir,
   });
   await app.listen(0, '127.0.0.1');
   const origin = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;

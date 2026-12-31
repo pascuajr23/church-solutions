@@ -4,7 +4,7 @@ dist
 *.log
 .DS_Store
 exports
-backups
+infra/backups
 r2.env
 infra/r2-copy.lock
 infra/r2-copy.failed

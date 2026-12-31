@@ -25,9 +25,11 @@ services:
       DATABASE_URL: postgresql://church_app:${APP_DB_PASSWORD}@db:5432/church
       APP_SECRET: ${APP_SECRET:?}
       APP_ORIGIN: ${APP_ORIGIN:?}
+      BACKUP_DIR: /backups
     # Published ports bypass host firewalls such as UFW, so bind to a private address only.
     ports: ['${BIND_ADDRESS:-127.0.0.1}:${PORT:-3025}:3000']
-    volumes: ['${EXPORT_PATH:-exports}:/exports']
+    # The backups are read-only here. System administrators can download them in Settings.
+    volumes: ['${EXPORT_PATH:-exports}:/exports', '${BACKUP_PATH:-./backups}:/backups:ro']
     depends_on: { migrate: { condition: service_completed_successfully } }
     healthcheck:
       test:
@@ -41,7 +43,7 @@ services:
       start_period: 20s
     read_only: true
     cap_drop: [ALL]
-    mem_limit: 512m
+    mem_limit: 1g
     networks: [internal]
 
   db:
@@ -51,10 +53,24 @@ services:
       POSTGRES_USER: church
       POSTGRES_DB: church
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    # Sized for 141 satellites on a server that other services share. The numbers belong to mem_limit below.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB # a quarter of the memory limit
+      - -c
+      - effective_cache_size=1536MB # what is left for cached files; only helps the planner choose indexes
+      - -c
+      - work_mem=16MB # for each sort, so 20 busy connections stay well under the limit
+      - -c
+      - random_page_cost=1.1 # for an SSD; leave this out on a hard disk
+      - -c
+      - max_connections=50 # the app uses at most 20; the rest is for backups, upgrades and a restore
+    shm_size: 256m # large queries that use several cores share memory here, and Docker gives only 64m
     volumes: ['db:/var/lib/postgresql/data']
     healthcheck:
       { test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U church -d church'], interval: 5s, retries: 20 }
-    mem_limit: 512m
+    mem_limit: 2g
     networks: [internal]
 
   backup:
@@ -62,6 +78,7 @@ services:
     image: postgres:17-alpine
     entrypoint: ['sh', '/backup.sh']
     environment: { PGHOST: db, PGUSER: church, PGDATABASE: church, PGPASSWORD: '${POSTGRES_PASSWORD}' }
+    group_add: ['1000'] # the app's group, so backup.sh can let the app read the files
     volumes: ['./backup.sh:/backup.sh:ro', '${BACKUP_PATH:-./backups}:/backups']
     tmpfs: ['/tmp']
     read_only: true

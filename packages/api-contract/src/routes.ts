@@ -136,13 +136,13 @@ export const routes = {
     method: 'GET',
     path: '/locations',
     summary: 'Places where events are held',
-    access: ['event.manage', 'location.manage'],
+    access: ['event.manage', 'location.manage', 'glc.manage'],
   },
   listBookings: {
     method: 'GET',
     path: '/location-bookings',
     summary: 'When locations are taken, between ?from= and ?to= (at most 400 days)',
-    access: ['event.manage', 'location.manage'],
+    access: ['event.manage', 'location.manage', 'glc.manage'],
   },
   createLocation: {
     method: 'POST',

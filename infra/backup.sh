@@ -10,6 +10,9 @@ backup() {
     cp "$file" "$daily.part" && mv "$daily.part" "$daily" # the day's latest copy wins
     find /backups -name 'church-*.dump' -mmin +2880 -delete
     find /backups -name 'daily-*.dump' -mtime +30 -delete
+    # Lets the app (group 1000) read them for downloading. A folder that refuses this still has its backups.
+    chgrp 1000 /backups/church-*.dump /backups/daily-*.dump && chmod 640 /backups/church-*.dump /backups/daily-*.dump ||
+      echo '{"level":"warn","event":"backups_not_readable_by_app"}'
   else
     rm -f "$file.part"
     echo '{"level":"error","event":"backup_failed"}'
