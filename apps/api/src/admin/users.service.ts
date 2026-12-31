@@ -28,15 +28,16 @@ export class UsersService {
     @Inject(AuthService) private readonly auth: AuthService,
   ) {}
 
-  list(ctx: Ctx) {
+  list(ctx: Ctx, attendeeId?: string) {
     return this.db.query<User>(
       `SELECT u.id, u.email, full_name, u.status, mfa_enabled, last_login_at, attendee_id, a.church_id, h.name AS branch_name,
          COALESCE((SELECT json_agg(json_build_object('id', r.id, 'name', r.name, 'branchId', b.id, 'branchName', b.name) ORDER BY r.name, b.name)
                    FROM user_roles ur JOIN roles r ON r.id = ur.role_id JOIN branches b ON b.id = ur.branch_id WHERE ur.user_id = u.id), '[]') AS roles
        FROM users u JOIN attendees a ON a.id = u.attendee_id JOIN branches h ON h.id = a.branch_id
-       WHERE a.branch_id = ANY($1) OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.branch_id = ANY($1))
+       WHERE (a.branch_id = ANY($1) OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.branch_id = ANY($1)))
+         AND ($2::text IS NULL OR a.id::text = $2)
        ORDER BY u.status, full_name LIMIT 1000`,
-      [ctx.actor.access.units('user.manage')],
+      [ctx.actor.access.units('user.manage'), attendeeId || null],
     );
   }
 

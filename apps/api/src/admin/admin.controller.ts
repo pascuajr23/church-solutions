@@ -12,8 +12,8 @@ export class AdminController {
   ) {}
 
   @Route('listUsers')
-  listUsers(@Context() ctx: Ctx) {
-    return this.users.list(ctx);
+  listUsers(@Context() ctx: Ctx, @Query('attendeeId') attendeeId?: string) {
+    return this.users.list(ctx, attendeeId);
   }
 
   @Route('createUser')
