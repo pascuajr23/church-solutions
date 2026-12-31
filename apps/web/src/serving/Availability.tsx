@@ -11,7 +11,6 @@ export function Availability({ availability }: { availability: MyVolunteering['a
   const { error } = save;
   return (
     <form
-      className="form"
       onChange={() => save.isSuccess && save.reset()}
       onSubmit={(e) => {
         e.preventDefault();

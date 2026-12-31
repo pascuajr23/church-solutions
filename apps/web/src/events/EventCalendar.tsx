@@ -59,7 +59,7 @@ export function EventCalendar() {
                         </>
                       );
                       const kind = e.serving ? 'serving' : e.recurring ? 'weekly' : '';
-                      return can('event.read') ? (
+                      return can('event.read') || e.serving ? (
                         <Link key={e.sessionId} to={`/events/${e.eventId}`} className={kind}>
                           {text}
                         </Link>

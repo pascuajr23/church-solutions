@@ -1,11 +1,12 @@
+import './events.css';
 import type { Body, CheckInMatch, ChurchEvent } from '@church/api-contract';
 import { type FormEvent, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiError, call, queryClient, useAction, useApi } from '../api';
 import { Scanner } from '../components/Scanner';
 import { Dialog, Loaded, Reason } from '../components/ui';
-import { dateTime, fieldText, sessionLabel, time } from '../lib';
-import { useCan } from '../session';
+import { dateTime, fieldText, time } from '../lib';
+import { mayAt, SessionTabs } from './shared';
 
 type Scan = Body<'checkIn'>;
 interface Result {
@@ -50,7 +51,7 @@ export function CheckInPage() {
 
 function Kiosk({ event }: { event: ChurchEvent }) {
   const params = { id: event.id };
-  const can = useCan();
+  const may = mayAt(event);
   const input = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<'scan' | 'camera' | 'search'>('scan');
   const [busy, setBusy] = useState(false);
@@ -140,24 +141,15 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         </Link>
       </header>
 
-      {sessions.length > 1 && (
-        <label className="station">
-          Checking in to
-          <select
-            value={sessionId}
-            onChange={(e) => {
-              const s = sessions.find((s) => s.id === e.target.value)!;
-              setPicked({ id: s.id, over: Date.parse(s.endsAt) <= Date.now() });
-            }}
-          >
-            {sessions.map((s) => (
-              <option key={s.id} value={s.id}>
-                {sessionLabel(s)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      <SessionTabs
+        sessions={sessions}
+        value={sessionId}
+        onChange={(id) => {
+          const s = sessions.find((s) => s.id === id)!;
+          setPicked({ id, over: Date.parse(s.endsAt) <= Date.now() });
+        }}
+        note={(s) => `${s.checkedInCount} in`}
+      />
 
       <div className="tabs" role="group" aria-label="How to check in">
         {(
@@ -246,7 +238,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
                     setResult(null);
                   }}
                 >
-                  {can('attendance.override') ? 'Admit with a reason' : 'Ask for approval'}
+                  {may('attendance.override') ? 'Admit with a reason' : 'Ask for approval'}
                 </button>
               )}
               {result.tone === 'bad' && <button onClick={() => setResult(null)}>Next person</button>}
@@ -258,7 +250,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         <Admit
           eventId={event.id}
           person={asking}
-          direct={can('attendance.override')}
+          direct={may('attendance.override')}
           onClose={() => setAsking(null)}
           onDone={setResult}
         />

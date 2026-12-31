@@ -325,6 +325,10 @@ export interface VolunteerRequest {
   id: string;
   attendeeId: string;
   displayName: string;
+  /** When they last came to a D-group. Null when never. */
+  lastDgroupAt?: string | null;
+  /** They have not been to a D-group for as many months as their satellite allows. */
+  dgroupLate?: boolean;
   sessionId: string;
   /** Their role now. Null when they are no longer assigned there. */
   role: string | null;

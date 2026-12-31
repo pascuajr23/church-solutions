@@ -3,14 +3,18 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { type ApiError, call, useAction } from '../api';
-import { Dialog, ErrorBanner } from '../components/ui';
+import { Dialog, ErrorBanner, Skeleton } from '../components/ui';
 import { dateTime } from '../lib';
-import { useCan } from '../session';
+import { RegisterPanel } from './RegisterPanel';
+import { mayAt, Panes, roomForTwo } from './shared';
 
 const CHANNELS = { self: 'Online, first time', returning_id: 'Online, with Church ID', assisted: 'By staff' };
 
 export function RegistrationsTab({ event }: { event: ChurchEvent }) {
-  const can = useCan();
+  const may = mayAt(event);
+  const lists = may('event.manage', 'report.export');
+  const registers = (event.status === 'published' || event.status === 'closed') && may('registration.manage');
+  const [adding, setAdding] = useState(() => registers && (!lists || roomForTwo()));
   const [params, setParams] = useSearchParams();
   const show = params.get('show') ?? 'all';
   const [term, setTerm] = useState('');
@@ -25,6 +29,7 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
     initialPageParam: undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     select: (data) => data.pages.flatMap((p) => p.items),
+    enabled: lists,
   });
   useEffect(() => {
     if (!printing) return;
@@ -60,8 +65,20 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
         </tbody>
       </table>
     );
+  // Volunteers at the registration table register people, but do not see who else is coming.
+  if (!lists)
+    return (
+      <section className="panel">
+        <h2>Register someone</h2>
+        <RegisterPanel event={event} />
+      </section>
+    );
   return (
-    <>
+    <Panes
+      label="Register someone"
+      side={adding && <RegisterPanel event={event} />}
+      onClose={() => setAdding(false)}
+    >
       <div className="filters">
         <label className="search">
           Search name or Church ID
@@ -75,18 +92,26 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
             <option value="missing">Not checked in</option>
           </select>
         </label>
-        <button onClick={() => void printAll()}>Print full list</button>
+        <div className="actions">
+          <button onClick={() => void printAll()}>Print full list</button>
+          {registers && !adding && (
+            <button className="primary" onClick={() => setAdding(true)}>
+              Register someone
+            </button>
+          )}
+        </div>
       </div>
       <ErrorBanner error={list.error} />
-      {list.data?.length === 0 && <p>Nobody to show.</p>}
+      {!list.data && !list.error && <Skeleton />}
+      {list.data?.length === 0 && (
+        <p>{q || show !== 'all' ? 'Nobody to show.' : 'Nobody has registered yet.'}</p>
+      )}
       {!!list.data?.length && (
-        <table>
+        <table className="people">
           <thead>
             <tr>
               <th>Name</th>
-              <th>Church ID</th>
               <th>Registered</th>
-              <th>How</th>
               <th>Checked in</th>
               <th />
             </tr>
@@ -102,15 +127,21 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
                       <span className="status plain">Under 18</span>
                     </>
                   )}
+                  <small className="hint">{r.churchId}</small>
                 </td>
-                <td data-label="Church ID">{r.churchId}</td>
-                <td data-label="Registered">{dateTime(r.registeredAt)}</td>
-                <td data-label="How">{CHANNELS[r.channel]}</td>
+                <td data-label="Registered">
+                  {dateTime(r.registeredAt)}
+                  <small className="hint">{CHANNELS[r.channel]}</small>
+                </td>
                 <td data-label="Checked in">{r.checkedInAt ? dateTime(r.checkedInAt) : 'Not yet'}</td>
                 <td>
-                  {can('event.manage') && !r.checkedInAt && (
-                    <button className="link" onClick={() => setRemoving(r)}>
-                      Cancel registration
+                  {may('event.manage') && !r.checkedInAt && (
+                    <button
+                      className="link"
+                      aria-label={`Cancel the registration of ${r.firstName} ${r.lastName}`}
+                      onClick={() => setRemoving(r)}
+                    >
+                      Cancel
                     </button>
                   )}
                 </td>
@@ -139,6 +170,6 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
           </p>
         </Dialog>
       )}
-    </>
+    </Panes>
   );
 }

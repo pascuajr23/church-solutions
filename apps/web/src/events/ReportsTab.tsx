@@ -2,20 +2,32 @@ import type { Archive, ChurchEvent } from '@church/api-contract';
 import { useState } from 'react';
 import { urlFor, useAction, useApi } from '../api';
 import { ErrorBanner, Loaded } from '../components/ui';
-import { dateTime, toInput } from '../lib';
+import { dateOf, dateTime } from '../lib';
+import { mayAt } from './shared';
+import { BySatellite, Totals } from './Totals';
 
 export const ReportsTab = ({ event }: { event: ChurchEvent }) => (
   <>
-    {!event.recurring && <Attendance event={event} />}
-    <VolunteerReport event={event} />
+    {!event.recurring && mayAt(event)('report.view') && (
+      <>
+        <Totals event={event} />
+        <BySatellite event={event} />
+      </>
+    )}
+    {mayAt(event)('report.export') && (
+      <div className="columns">
+        {!event.recurring && <Attendance event={event} />}
+        <VolunteerReport event={event} />
+      </div>
+    )}
   </>
 );
 
 function VolunteerReport({ event }: { event: ChurchEvent }) {
-  const [week, setWeek] = useState(() => toInput(new Date().toISOString()).slice(0, 10));
+  const [week, setWeek] = useState(() => dateOf(new Date().toISOString()));
   const params = { id: event.id };
   return (
-    <section>
+    <section className="panel">
       <h2>Volunteers</h2>
       <p>Who serves at each {event.recurring ? 'date' : 'session'}, past and coming. Opens in Excel.</p>
       {event.recurring && (
@@ -41,14 +53,14 @@ function Attendance({ event }: { event: ChurchEvent }) {
   const save = useAction('createArchive');
   return (
     <>
-      <section>
+      <section className="panel">
         <h2>Attendance</h2>
         <p>Everyone who registered or attended, with times. Opens in Excel.</p>
         <a className="button primary" href={urlFor('attendanceCsv', params)} download>
           Download attendance report
         </a>
       </section>
-      <section>
+      <section className="panel">
         <h2>Saved attendance copies</h2>
         <p>A copy is saved by itself after check-in closes. Save another one if you correct records later.</p>
         <Loaded of={useApi<Archive[]>('listArchives', params)}>

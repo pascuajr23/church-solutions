@@ -1,146 +1,207 @@
-import type { ChurchEvent, Dashboard } from '@church/api-contract';
+import type { ChurchEvent, MyRegistrations } from '@church/api-contract';
 import QRCode from 'qrcode';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useApi } from '../api';
 import { QrImage } from '../components/IdCard';
-import { Banner, Loaded } from '../components/ui';
+import { MapPin } from '../components/icons';
+import { Banner } from '../components/ui';
+import { When } from '../components/When';
+import { dateTime } from '../lib';
+import { Join } from './Attend';
+import { BannerPhoto, bannerUrl } from './BannerPhoto';
+import { weeklyParts } from './dates';
+import { EventActions } from './EventActions';
 import { ServiceDates } from './ServiceDates';
-import { dateTime, sessionLabel, weeklyLabel } from '../lib';
-import { useCan } from '../session';
-import { BannerPhoto } from './BannerPhoto';
+import { mayAt } from './shared';
+import { Totals } from './Totals';
+
+const hours = (minutes: number) => `${minutes / 60} ${minutes === 60 ? 'hour' : 'hours'}`;
 
 export function OverviewTab({ event }: { event: ChurchEvent }) {
-  const can = useCan();
-  if (event.recurring) return <Weekly event={event} />;
+  const may = mayAt(event);
+  const manages = may('event.manage');
+  const over = event.status === 'cancelled' || event.status === 'archived';
+  if (event.recurring) return <Weekly event={event} manages={manages} />;
   return (
     <>
-      {event.assigned && can('report.view') && <Totals event={event} />}
-      <div className="columns">
-        <section className="panel">
-          <h2>Details</h2>
-          {event.description && <p className="prose">{event.description}</p>}
-          <dl>
-            <div>
-              <dt>Registration</dt>
-              <dd>
-                {dateTime(event.regOpensAt!)} to {dateTime(event.regClosesAt!)}
-              </dd>
-            </div>
-            <div>
-              <dt>Capacity</dt>
-              <dd>
-                {event.capacity === null
-                  ? 'No limit'
-                  : `${event.registeredCount} of ${event.capacity} places taken`}
-              </dd>
-            </div>
-            <div>
-              <dt>Check-in</dt>
-              <dd>
-                Opens {event.checkinOpensMinutesBefore / 60} hours before{' '}
-                {event.sessions.length > 1 ? 'each session' : 'the start'}, closes{' '}
-                {event.checkinClosesMinutesAfter / 60} hours after the end
-              </dd>
-            </div>
-            <div>
-              <dt>Satellite</dt>
-              <dd>{event.branchName}</dd>
-            </div>
-          </dl>
-          {event.sessions.length > 1 && (
-            <>
-              <h3>Sessions</h3>
-              <ul>
-                {event.sessions.map((s) => (
-                  <li key={s.id}>
-                    {sessionLabel(s)}: {s.checkedInCount} checked in
-                  </li>
-                ))}
-              </ul>
-            </>
+      {event.bannerVersion && (
+        <img className="banner-photo event-photo" src={bannerUrl(event)} alt="" loading="lazy" />
+      )}
+      {may('report.view') && <Totals event={event} />}
+      <div className="overview">
+        <div>
+          <section className="panel">
+            <h2>When and where</h2>
+            <When
+              startsAt={event.startsAt}
+              endsAt={event.endsAt}
+              place={event.locationText}
+              sessions={event.sessions}
+            />
+          </section>
+          <JoinCard event={event} />
+          <Registration event={event} manages={manages} />
+          <About event={event} manages={manages} />
+        </div>
+        <div>
+          {event.status === 'draft' ? (
+            <Banner tone="info">
+              Only people who manage this event see it now. Publish it to get its registration QR code.
+            </Banner>
+          ) : (
+            <Share event={event} />
           )}
-        </section>
-        {event.status === 'draft' ? (
-          <Banner tone="info">Publish this event to get its registration QR code.</Banner>
-        ) : (
-          <Share event={event} />
-        )}
-        {event.assigned &&
-          can('event.manage') &&
-          event.status !== 'cancelled' &&
-          event.status !== 'archived' && <BannerPhoto event={event} />}
+          {manages && !over && <BannerPhoto event={event} />}
+        </div>
       </div>
     </>
   );
 }
 
-function Weekly({ event }: { event: ChurchEvent }) {
-  const can = useCan();
+function Registration({ event, manages }: { event: ChurchEvent; manages: boolean }) {
+  const now = Date.now();
+  const ended = Date.parse(event.regClosesAt!) <= now;
+  const state =
+    event.status === 'closed'
+      ? 'Closed by hand'
+      : event.status !== 'published'
+        ? 'Not open'
+        : ended
+          ? 'Closed'
+          : Date.parse(event.regOpensAt!) > now
+            ? 'Opens later'
+            : 'Open';
   return (
-    <div className="columns">
-      <section className="panel">
-        <h2>When</h2>
-        {event.description && <p className="prose">{event.description}</p>}
-        <ul>
-          {event.weeklyTimes.map((w) => (
-            <li key={w.id}>{weeklyLabel(w)}</li>
-          ))}
-        </ul>
-        <dl>
-          <div>
-            <dt>Satellite</dt>
-            <dd>{event.branchName}</dd>
+    <section className="panel">
+      <h2>Registration</h2>
+      <p>
+        <span className={`status ${state === 'Open' ? 'good' : ''}`}>{state}</span>
+      </p>
+      <dl>
+        <div>
+          <dt>Opens</dt>
+          <dd>{dateTime(event.regOpensAt!)}</dd>
+        </div>
+        <div>
+          <dt>Closes</dt>
+          <dd>{dateTime(event.regClosesAt!)}</dd>
+        </div>
+        <div>
+          <dt>Places</dt>
+          <dd>
+            {event.capacity === null ? 'No limit' : `${event.registeredCount} of ${event.capacity} taken`}
+          </dd>
+        </div>
+      </dl>
+      {manages && (event.status === 'published' || event.status === 'closed') && (
+        <>
+          {ended && (
+            <p className="hint">
+              The closing time has passed. To let more people register, choose{' '}
+              <Link to={`/events/${event.id}/edit`}>a later closing time</Link>, up to the end of the event.
+            </p>
+          )}
+          <div className="actions no-print">
+            <EventActions event={event} only={['close', 'reopen']} />
           </div>
-        </dl>
-        <p className="hint">Nobody registers or checks in. You can assign volunteers to each date.</p>
-      </section>
-      {event.status === 'published' && (
-        <ServiceDates event={event} editable={event.assigned && can('event.manage')} />
+        </>
       )}
-    </div>
+    </section>
   );
 }
 
-function Totals({ event }: { event: ChurchEvent }) {
-  const totals = useApi<Dashboard>('dashboard', { id: event.id }, undefined, 15_000);
+function About({ event, manages }: { event: ChurchEvent; manages: boolean }) {
   return (
-    <Loaded of={totals}>
-      {(d) => (
-        <section className="turnout" aria-label="Turnout">
-          <dl className="stats">
-            <div className="sand">
-              <dt>registered</dt>
-              <dd>{d.registered}</dd>
-            </div>
-            <div className="sage">
-              <dt>of them checked in ({d.attendancePercent}%)</dt>
-              <dd>{d.attendedRegistered}</dd>
-            </div>
-            <div className="rose">
-              <dt>
-                <Link to={`/events/${event.id}/registrations?show=missing`}>
-                  {event.sessions.length > 1 ? 'not checked in to any session yet' : 'not here yet'}
-                </Link>
-              </dt>
-              <dd>{d.notAttended}</dd>
-            </div>
-            <div className="sky">
-              <dt>admitted without registration</dt>
-              <dd>{d.attendedUnregistered}</dd>
-            </div>
-          </dl>
-          {d.pendingRequests > 0 && (
-            <Banner tone="warn">
-              <Link to={`/events/${event.id}/approvals`}>
-                {d.pendingRequests} {d.pendingRequests === 1 ? 'person is' : 'people are'} waiting for
-                approval to enter
-              </Link>
-            </Banner>
-          )}
-        </section>
+    <section className="panel">
+      <h2>About</h2>
+      {event.description && <p className="prose">{event.description}</p>}
+      <dl>
+        {event.managedBy && (
+          <div>
+            <dt>Managed by</dt>
+            <dd>{event.managedBy}</dd>
+          </div>
+        )}
+        {event.branchKind !== 'satellite' && (
+          <div>
+            <dt>For</dt>
+            <dd>
+              {event.branchKind === 'church'
+                ? 'The whole church, every satellite'
+                : `Every satellite of ${event.branchName}`}
+            </dd>
+          </div>
+        )}
+        {!event.recurring && (
+          <div>
+            <dt>Check-in</dt>
+            <dd>
+              Opens {hours(event.checkinOpensMinutesBefore)} before{' '}
+              {event.sessions.length > 1 ? 'each session' : 'the start'}. Closes{' '}
+              {hours(event.checkinClosesMinutesAfter)} after the end.
+            </dd>
+          </div>
+        )}
+      </dl>
+      {manages && (
+        <div className="actions no-print">
+          <EventActions event={event} only={['archive', 'cancel']} />
+        </div>
       )}
-    </Loaded>
+    </section>
+  );
+}
+
+/** Lets the person who is looking register too, without going to another page. */
+function JoinCard({ event }: { event: ChurchEvent }) {
+  const mine = useApi<MyRegistrations>(
+    'myRegistrations',
+    undefined,
+    undefined,
+    undefined,
+    event.status === 'published',
+  ).data;
+  const own = mine?.events.find((e) => e.id === event.id);
+  if (!own || !mine!.people.length || (own.availability !== 'open' && !own.registered.length)) return null;
+  return (
+    <section className="panel no-print">
+      <h2>Are you coming?</h2>
+      <Join event={own} people={mine!.people} />
+    </section>
+  );
+}
+
+function Weekly({ event, manages }: { event: ChurchEvent; manages: boolean }) {
+  return (
+    <div className="overview">
+      <div>
+        <section className="panel">
+          <h2>When and where</h2>
+          <ul className="weekly-times">
+            {event.weeklyTimes.map((w) => {
+              const [day, time] = weeklyParts(w);
+              return (
+                <li key={w.id}>
+                  <strong>{w.name ?? day}</strong>
+                  {w.name && <span>{day}</span>}
+                  <span>{time}</span>
+                </li>
+              );
+            })}
+          </ul>
+          {event.locationText && (
+            <p className="when-place">
+              <MapPin />
+              <span>{event.locationText}</span>
+            </p>
+          )}
+          <p className="hint">Nobody registers or checks in. Volunteers are assigned to each date.</p>
+        </section>
+        <About event={event} manages={manages} />
+      </div>
+      {event.status === 'published' && <ServiceDates event={event} editable={manages} />}
+    </div>
   );
 }
 

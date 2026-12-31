@@ -1,0 +1,738 @@
+/* Events and serving. Shared surfaces and controls are in styles.css. */
+.shell > main:has(.events-page, .event-form) {
+  width: min(100rem, 100%);
+}
+.events-page,
+.event-open {
+  display: grid;
+  gap: 1.25rem;
+  align-content: start;
+  min-width: 0;
+}
+.events-page > *,
+.event-open > * {
+  min-width: 0;
+}
+.events-page > button,
+.event-open > button {
+  justify-self: start;
+}
+.events-page h3,
+.event-form h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+.event-open h1 {
+  font-size: clamp(1.7rem, 3vw, 2.3rem);
+  overflow-wrap: anywhere;
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.75rem;
+  align-items: center;
+}
+.late {
+  display: block;
+  width: fit-content;
+  padding: 0.1rem 0.6rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #5f4708 !important;
+  background: var(--butter);
+  border-radius: 10px;
+}
+.list-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.5rem;
+  align-items: end;
+  justify-content: space-between;
+}
+.list-bar .search {
+  flex: 0 1 22rem;
+}
+
+/* The list next to an open event */
+.split-list {
+  padding: 0.25rem;
+}
+.split-list > .tabs {
+  flex: none;
+}
+.back {
+  display: none;
+  min-height: 44px;
+  align-items: center;
+  width: fit-content;
+}
+@media (max-width: 1023px) {
+  .back {
+    display: inline-flex;
+  }
+}
+@media (min-width: 1024px) {
+  .events-page .split.has-open {
+    grid-template-columns: 20rem minmax(0, 1fr);
+  }
+  /* Room for shadows, which a scrolling box would cut off. */
+  .events-page .split-open {
+    padding: 0.25rem 0.5rem 2rem;
+  }
+}
+
+/* Events under their date */
+.events-lists {
+  display: grid;
+  gap: 2rem;
+  min-width: 0;
+}
+.events-lists > section,
+.day-list,
+.day-list li > div,
+.service-list {
+  width: 100%;
+  min-width: 0;
+}
+.day-list {
+  display: grid;
+  gap: 1.5rem;
+}
+.day-list > li {
+  display: grid;
+  grid-template-columns: 3.4rem minmax(0, 1fr);
+  gap: 0.6rem 1rem;
+  align-items: start;
+}
+.day-list li > div,
+.service-list {
+  display: grid;
+  gap: 0.6rem;
+}
+.day-list h3 {
+  padding-top: 0.2rem;
+}
+.event-row {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.9rem 1.15rem;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  background: #fff;
+  border: 2px solid transparent;
+  border-radius: 20px;
+  box-shadow: var(--lift);
+}
+.event-row:hover {
+  border-color: var(--stone-deep);
+}
+.event-row[aria-current] {
+  border-color: var(--ink);
+}
+.event-row > strong {
+  font-family: var(--display);
+  font-size: 1.12rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.event-row .tags:empty {
+  display: none;
+}
+.event-row .tags {
+  margin-top: 0.3rem;
+}
+@media (min-width: 1024px) {
+  .events-lists.wide:has(> :nth-child(2)) {
+    grid-template-columns: minmax(0, 1.7fr) minmax(20rem, 1fr);
+    gap: 2.5rem;
+  }
+}
+
+/* Two columns of panels */
+.events-page .panel > .title-row {
+  margin-block: -0.4rem;
+}
+.events-page .filters label:not(.search) {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.overview,
+.overview > div,
+.join-list {
+  display: grid;
+  gap: 1.25rem;
+  align-items: start;
+  min-width: 0;
+}
+.overview > * {
+  min-width: 0;
+}
+.overview {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+}
+.join-list,
+.overview section > .join-list {
+  width: 100%;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+}
+.event-photo {
+  max-height: 16rem;
+}
+.weekly-times {
+  display: grid;
+  gap: 0.75rem;
+}
+.weekly-times li {
+  padding-left: 0.9rem;
+  border-left: 3px solid var(--sand);
+}
+.weekly-times li > *,
+.service-date > * {
+  display: block;
+}
+.service-dates {
+  width: 100%;
+}
+.service-dates li {
+  justify-content: flex-start;
+}
+.service-date {
+  flex: 1 1 12rem;
+}
+
+/* Sessions as chips that scroll sideways */
+.session-tabs {
+  position: relative;
+  display: flex;
+  gap: 0.5rem;
+  max-width: 100%;
+  width: 100%;
+  padding: 0.25rem 0.25rem 0.6rem;
+  overflow-x: auto;
+}
+.session-tabs > button {
+  flex: none;
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  gap: 0;
+  min-height: 60px;
+  padding: 0.5rem 1rem;
+  text-align: left;
+  line-height: 1.3;
+  border-color: var(--line);
+  border-radius: 18px;
+}
+.session-tabs > button > span {
+  font-size: 0.88rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.session-tabs > button > .session-note {
+  font-weight: 600;
+  color: var(--gold);
+}
+.session-tabs > button[aria-pressed='true'] {
+  background: var(--sand);
+  border-color: var(--ink);
+}
+.session-tabs > button[aria-pressed='true'] > span {
+  color: #4a3a18;
+}
+.kiosk > * {
+  min-width: 0;
+}
+
+/* A list and the form that belongs to it. Decided by the room there is, not by the screen. */
+.panes {
+  container-type: inline-size;
+}
+.panes-in,
+.pane-main {
+  display: grid;
+  gap: 1.25rem;
+  align-items: start;
+  min-width: 0;
+}
+.pane-main > button {
+  justify-self: start;
+}
+.pane-side {
+  min-width: 0;
+  padding: 1.35rem;
+}
+.pane-side > * {
+  width: 100%;
+  min-width: 0;
+}
+.pane-side fieldset {
+  gap: 0.9rem;
+}
+.pane-side > button {
+  width: auto;
+}
+.pane-side .form {
+  padding: 0;
+  box-shadow: none;
+}
+.pane-side .tabs > * {
+  padding: 0 0.85rem;
+}
+@container (min-width: 46rem) {
+  .panes-in.has-side {
+    grid-template-columns: minmax(0, 1fr) minmax(22rem, 26rem);
+  }
+}
+@container (max-width: 45.99rem) {
+  .has-side > .pane-main {
+    display: none;
+  }
+}
+.people small {
+  display: block;
+  font-weight: 400;
+}
+.people .waiting td {
+  background: var(--butter);
+}
+.people .waiting .status {
+  background: #fff;
+}
+.people .waiting td:first-child {
+  padding-left: 1rem;
+  border-radius: 14px 0 0 14px;
+}
+.people .waiting td:last-child {
+  border-radius: 0 14px 14px 0;
+}
+@media (max-width: 767px) {
+  .people tr.waiting {
+    margin: 0.5rem -0.75rem;
+    padding: 0.9rem 1rem !important;
+    background: var(--butter);
+    border-radius: 16px;
+  }
+  .people .waiting td:first-child {
+    padding-left: 0;
+  }
+  .people .waiting .actions {
+    margin-top: 0.6rem;
+  }
+  .people button.link {
+    min-height: 44px;
+  }
+}
+
+/* Volunteers */
+.role-list {
+  display: grid;
+  gap: 0.75rem;
+}
+.role-list > li {
+  padding: 1rem 1.25rem;
+  background: #fff;
+  border-radius: 20px;
+  box-shadow: var(--lift);
+}
+.role-head {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+.role-head .link {
+  margin-left: auto;
+  min-height: 44px;
+}
+.role-person {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+.role-person > span:first-child {
+  flex: 1 1 12rem;
+}
+.role-person .hint {
+  display: block;
+}
+.role-person .actions > button {
+  min-height: 44px;
+  padding-inline: 0.75rem;
+  font-size: 0.92rem;
+}
+.request-list {
+  display: grid;
+  width: 100%;
+}
+.request-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.9rem 0;
+}
+.panel.requests {
+  padding: 1.25rem 1.5rem;
+  background: var(--butter);
+}
+.requests .request-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 0.75rem;
+}
+.requests .request-list li {
+  padding: 0.9rem 1.1rem;
+  background: #fff;
+  border-radius: 18px;
+}
+.request-list li > div:first-child {
+  flex: 1 1 13rem;
+}
+.request-list li > div:first-child > span:not(.status) {
+  display: block;
+}
+.chosen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 1.15rem;
+}
+.need-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem;
+  gap: 0.75rem;
+}
+.need-row ~ button.link {
+  justify-self: start;
+  min-height: 44px;
+}
+.session-picks {
+  clear: both;
+  padding-top: 0.5rem;
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.session-picks .actions button {
+  min-height: 44px;
+  padding: 0.35rem 1rem;
+  font-size: 0.92rem;
+}
+.session-picks h4 {
+  margin: 0.75rem 0 0;
+  font-size: 0.95rem;
+}
+.pick-scroll {
+  max-height: 18rem;
+  padding: 0.25rem 1rem;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 16px;
+}
+
+/* Registering oneself, and serving */
+.join {
+  width: 100%;
+}
+.join li {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 60px;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--line);
+}
+.join li > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  align-items: center;
+}
+:is(.join, .serve-list, .role-list, .service-dates) button.link {
+  min-height: 44px;
+}
+.serve-list {
+  display: grid;
+  gap: 1rem;
+  width: 100%;
+}
+.serve-list > li {
+  display: grid;
+  grid-template-columns: 3.4rem minmax(0, 1fr);
+  gap: 0.9rem;
+  align-items: start;
+}
+.serve-list > li > div {
+  display: grid;
+  gap: 0.1rem;
+  justify-items: start;
+  min-width: 0;
+}
+.serve-list .actions {
+  margin-top: 0.5rem;
+}
+.serve-role {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 0.4rem;
+}
+.serve-role .hint {
+  display: block;
+}
+.glances {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+}
+.glances:empty {
+  display: none;
+}
+.glances > * {
+  flex: 1 1 22rem;
+  min-width: 0;
+}
+.glances > div {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+.glances .panel,
+.panel.sky-panel {
+  padding: 1.25rem 1.5rem;
+}
+.glances > .glance {
+  flex: 3 1 40rem;
+}
+.glance .serve-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14.5rem), 1fr));
+}
+.panel.sky-panel {
+  background: var(--sky);
+}
+/* On a phone only the next one, so the events are not pushed far down. */
+@media (max-width: 767px) {
+  .glance .serve-list > li + li {
+    display: none;
+  }
+}
+.notice-list {
+  display: grid;
+  gap: 0.75rem;
+}
+.notice-list li > * {
+  display: block;
+}
+.glance > * {
+  width: 100%;
+}
+.ministry-list {
+  display: grid;
+  gap: 0.75rem;
+}
+.ministry-list .hint {
+  display: block;
+}
+.events-page details {
+  width: 100%;
+}
+.count-note {
+  margin-left: auto;
+  font-size: 0.9rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* Making an event */
+form:has(> .event-form) {
+  gap: 1.5rem;
+}
+.event-form,
+.event-form > div {
+  display: grid;
+  gap: 1.25rem;
+  align-content: start;
+  min-width: 0;
+}
+.event-form section > * {
+  width: 100%;
+  min-width: 0;
+}
+.event-form section > .actions > button {
+  flex: 0 1 auto;
+}
+.event-form fieldset legend {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+@media (min-width: 1024px) {
+  .event-form {
+    grid-template:
+      'start place' auto
+      'end place' 1fr / minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .form-start {
+    grid-area: start;
+  }
+  .form-place {
+    grid-area: place;
+  }
+  .form-end {
+    grid-area: end;
+  }
+  .place-panel {
+    position: sticky;
+    top: 5.5rem;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 6.5rem);
+    overflow-y: auto;
+  }
+}
+.place-panel > * {
+  flex: none;
+}
+.halls,
+.halls > ul {
+  display: grid;
+  gap: 0.6rem;
+}
+.hall-hours {
+  position: relative;
+  height: 1.4rem;
+  margin: 0 1.4rem 0 0.9rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.hall-hours span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.hall-hours span:first-child {
+  transform: none;
+}
+.hall {
+  display: grid;
+  justify-content: stretch;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.75rem 0.9rem;
+  text-align: left;
+  font-weight: 400;
+  border-color: var(--line);
+  border-radius: 18px;
+}
+.hall[aria-pressed='true'] {
+  background: var(--stone);
+  border-color: var(--ink);
+}
+.hall-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.hall-track {
+  position: relative;
+  height: 1.7rem;
+  background: var(--stone-deep);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.hall-track > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 6px;
+}
+.hall-bar {
+  background: #8f9ad0;
+}
+.hall-bar.clash {
+  background: var(--ruby);
+}
+.hall-own {
+  border: 2px dashed var(--ink);
+}
+.hall-list {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.4rem 0.9rem 0;
+  font-size: 0.92rem;
+}
+.hall-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+.hall-list li > span:first-child {
+  min-width: 10.5rem;
+  color: var(--muted);
+}
+.hall-key {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.hall-key > span {
+  width: 1.4rem;
+  height: 1rem;
+  border-radius: 4px;
+}
+.hall-key > .hall-bar {
+  margin-left: 0.75rem;
+}
+
+/* Reports */
+.by-satellite td:last-child {
+  width: 40%;
+}
+.bar {
+  display: block;
+  height: 0.6rem;
+  min-width: 2px;
+  margin: 2px 0;
+  background: #cfae74;
+  border-radius: 0 4px 4px 0;
+}
+.key {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  background: #cfae74;
+  border-radius: 3px;
+}
+.key.came,
+.bar.came {
+  background: var(--emerald);
+}
+@media (max-width: 767px) {
+  .by-satellite td:last-child {
+    width: auto;
+  }
+}
+@media print {
+  .split-list {
+    display: none !important;
+  }
+  .split.has-open {
+    display: block !important;
+  }
+  .split-open {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+}
