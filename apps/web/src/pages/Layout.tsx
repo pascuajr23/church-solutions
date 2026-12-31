@@ -1,101 +1,123 @@
-import type { MyVolunteering, Permission } from '@church/api-contract';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { queryClient, useAction, useApi } from '../api';
-import { useCan, useSettings } from '../session';
+import type { MyVolunteering } from '@church/api-contract';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router';
+import { choosePlace, chosenPlace, queryClient, useAction, useApi } from '../api';
+import { Footer } from '../components/Footer';
+import { UserIcon } from '../components/icons';
+import { inTree, PlacePicker } from '../components/PlacePicker';
+import { Popover } from '../components/Popover';
+import { maySatellite, maySystem } from '../admin/access';
+import { topPlaces, useCan, useHere, useMe, useSettings } from '../session';
 
-/** No permissions listed means every signed-in user. */
-const LINKS: [string, string, Permission[]][] = [
-  ['/events', 'Events', []],
-  ['/locations', 'Locations', ['event.manage', 'location.manage']],
-];
-
-/** One menu item each. */
-const GROUPS: { name: string; tabs?: boolean; pages: [string, string, Permission[]][] }[] = [
-  {
-    name: 'People',
-    // One list, so no tabs. D-groups and ministries open from there, or directly for those who may not see it.
-    pages: [
-      ['/attendees', 'People', ['attendee.read']],
-      ['/dgroups', 'D-groups', []],
-      ['/ministries', 'Ministries', []],
-      ['/admin/users', 'Staff', ['user.manage']],
-    ],
-  },
-  {
-    name: 'Settings',
-    tabs: true,
-    pages: [
-      ['/admin/settings', 'Church', ['settings.manage', 'branch.manage']],
-      ['/admin/roles', 'Roles', ['role.manage']],
-      ['/admin/audit-log', 'Audit log', ['audit.read']],
-      ['/account', 'My account', []],
-    ],
-  },
-];
+const KINDS = { church: 'Whole church', hub: 'Hub', satellite: null };
 
 export function Layout() {
   const can = useCan();
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
-  const allowed = ([, , needs]: [string, string, Permission[]]) => !needs.length || can(...needs);
-  const groups = GROUPS.map((g) => ({ ...g, pages: g.pages.filter(allowed) })).filter((g) => g.pages.length);
-  const open = groups.find((g) => g.pages.some(([to]) => pathname === to || pathname.startsWith(`${to}/`)));
   const { churchName } = useSettings();
   // Not polled: a request every minute would keep an unattended screen signed in.
-  const unread = useApi<MyVolunteering>('myVolunteering').data?.notices.length;
-  const logout = useAction('logout', () => {
-    queryClient.clear();
-    void navigate('/login', { replace: true });
-  });
+  const mine = useApi<MyVolunteering>('myVolunteering').data;
+  const unread = mine?.notices.length;
+  const heads = mine?.ministries.some((m) => m.isHead);
+  const people = can('attendee.read')
+    ? '/attendees'
+    : can('dgroup.manage')
+      ? '/dgroups/activity'
+      : can('glc.manage')
+        ? '/glc'
+        : heads && '/ministries';
   return (
     <div className="shell">
-      <nav aria-label="Main" className="no-print">
-        <p className="brand">
-          <img className="logo" src="/logo.png" alt="" width={34} height={34} />
+      <header className="top no-print">
+        <Link className="brand" to="/events" aria-label={`${churchName}, start page`}>
+          <img className="logo" src="/logo.png" alt="" width={36} height={36} />
           <span>{churchName}</span>
-        </p>
-        {LINKS.filter(allowed).map(([to, label]) => (
+        </Link>
+        <PlaceSwitcher />
+        <nav aria-label="Main">
           <NavLink
-            key={to}
-            to={to}
+            to="/events"
             aria-label={
-              to === '/events' && unread
-                ? `${label}, ${unread} unread ${unread === 1 ? 'notice' : 'notices'}`
-                : undefined
+              unread ? `Events, ${unread} unread ${unread === 1 ? 'notice' : 'notices'}` : undefined
             }
           >
-            {label}
-            {to === '/events' && !!unread && <span className="count">{unread}</span>}
+            Events
+            {!!unread && <span className="count">{unread}</span>}
           </NavLink>
-        ))}
-        {groups.map((g) => (
-          <Link
-            key={g.name}
-            to={g.pages[0]![0]}
-            className={g === open ? 'active' : undefined}
-            aria-current={g === open || undefined}
-          >
-            {g.name}
-          </Link>
-        ))}
-        <div className="nav-end">
-          <button className="link" onClick={() => logout.mutate({})}>
-            Sign out
-          </button>
-        </div>
-      </nav>
+          {people && <NavLink to={people}>People</NavLink>}
+        </nav>
+        <AccountMenu />
+      </header>
       <main>
-        {open?.tabs && open.pages.length > 1 && (
-          <nav className="tabs no-print" aria-label={open.name}>
-            {open.pages.map(([to, label]) => (
-              <NavLink key={to} to={to}>
-                {label}
-              </NavLink>
-            ))}
-          </nav>
-        )}
         <Outlet />
       </main>
+      <Footer small />
     </div>
   );
 }
+
+/** Only for people who work with more than one place. Everyone else sees the name of their own. */
+function PlaceSwitcher() {
+  const { places, home } = useMe();
+  const here = useHere();
+  if (places.length < 2) return <p className="place">{places[0]?.name ?? home.name}</p>;
+  const options = inTree(places).map((p) => ({ ...p, hint: KINDS[p.kind] }));
+  // Without one place above the others, there has to be a way back to seeing them all.
+  if (topPlaces(places).length > 1)
+    options.unshift({ id: '', name: 'All my satellites', kind: 'hub', parentId: null, depth: 0, hint: null });
+  return (
+    <PlacePicker
+      label="Working in"
+      search="Search satellites"
+      none="No satellite with that name."
+      options={options}
+      value={here?.id ?? ''}
+      onChange={(id) => id !== chosenPlace() && choosePlace(id)}
+    />
+  );
+}
+
+function AccountMenu() {
+  const me = useMe();
+  const can = useCan();
+  const navigate = useNavigate();
+  const logout = useAction('logout', () => {
+    choosePlace('');
+    queryClient.clear();
+    void navigate('/login', { replace: true });
+  });
+  const links: [string, string, boolean][] = [
+    [`/attendees/${me.attendeeId}`, 'My church profile', can('attendee.read') && atHome(me)],
+    ['/account', 'My account', true],
+    ['/satellite', 'Satellite settings', maySatellite(can)],
+    ['/system', can('role.manage') ? 'System settings' : 'Satellites', maySystem(can)],
+  ];
+  return (
+    <Popover className="account" label={`Account menu of ${me.fullName}`} button={<UserIcon size={22} />}>
+      {(close) => (
+        <>
+          <p className="account-who">
+            <strong>{me.fullName}</strong>
+            <span className="hint">{me.home.name}</span>
+          </p>
+          <ul>
+            {links
+              .filter(([, , shown]) => shown)
+              .map(([to, label]) => (
+                <li key={to}>
+                  <NavLink to={to} onClick={close}>
+                    {label}
+                  </NavLink>
+                </li>
+              ))}
+            <li>
+              <button disabled={logout.isPending} onClick={() => logout.mutate({})}>
+                Sign out
+              </button>
+            </li>
+          </ul>
+        </>
+      )}
+    </Popover>
+  );
+}
+/** Their own record opens only when they may read people at their home satellite. */
+const atHome = (me: ReturnType<typeof useMe>) => me.places.some((p) => p.id === me.home.id);

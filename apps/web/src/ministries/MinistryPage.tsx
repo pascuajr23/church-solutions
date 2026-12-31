@@ -1,12 +1,12 @@
 import type { Ministry, MinistrySchedule } from '@church/api-contract';
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { useAction, useApi } from '../api';
 import { MonthPicker } from '../components/MonthPicker';
-import { PeopleLinks } from '../components/PeopleLinks';
 import { PersonPicker } from '../components/PersonPicker';
+import { When } from '../components/When';
 import { Banner, Dialog, ErrorBanner, Loaded } from '../components/ui';
-import { dayAndTime, longDate, sameText, thisMonth, time } from '../lib';
+import { dayAndTime, sameText, thisMonth } from '../lib';
 import { useCan } from '../session';
 import { MemberDialog } from './MemberDialog';
 import { MinistryDialog } from './MinistriesPage';
@@ -27,13 +27,15 @@ function Details({ ministry }: { ministry: Ministry }) {
   const can = useCan();
   const navigate = useNavigate();
   const [mode, setMode] = useState<'view' | 'edit' | 'delete'>('view');
-  const [member, setMember] = useState<{ id: string; name: string } | null>(null);
+  const [member, setMember] = useState<{ id: string; name: string; dgroupLate?: boolean } | null>(null);
   const [month, setMonth] = useState(thisMonth);
   const schedule = useApi<MinistrySchedule>('ministrySchedule', params, { month });
   const destroy = useAction('deleteMinistry', () => void navigate('/ministries'));
   return (
     <>
-      <PeopleLinks />
+      <p className="crumbs">
+        <Link to="/ministries">All ministries</Link>
+      </p>
       <div className="title-row">
         <h1>{ministry.name}</h1>
         <div className="actions">
@@ -73,7 +75,12 @@ function Details({ ministry }: { ministry: Ministry }) {
               {ministry.members.map((m) => (
                 <tr key={m.attendeeId}>
                   <td data-label="Name">
-                    {m.displayName} {m.isHead && <span className="status good">Head</span>}
+                    {can('attendee.read') ? (
+                      <Link to={`/attendees/${m.attendeeId}`}>{m.displayName}</Link>
+                    ) : (
+                      m.displayName
+                    )}{' '}
+                    {m.isHead && <span className="status good">Head</span>}
                     {!m.hasAccount && <p className="hint">No account, tell them yourself</p>}
                   </td>
                   <td data-label="Church ID">{m.churchId}</td>
@@ -96,7 +103,9 @@ function Details({ ministry }: { ministry: Ministry }) {
         )}
         <PersonPicker
           label="Add a member"
-          onPick={(p) => setMember({ id: p.id, name: `${p.firstName} ${p.lastName}` })}
+          onPick={(p) =>
+            setMember({ id: p.id, name: `${p.firstName} ${p.lastName}`, dgroupLate: p.dgroupLate })
+          }
         />
       </section>
       {member && (
@@ -183,11 +192,11 @@ function Schedule({ ministry, sessions }: { ministry: Ministry; sessions: Sessio
           return (
             <li key={s.sessionId}>
               <div>
-                <h3>{s.eventName}</h3>
-                <p>
-                  {s.sessionName && `${s.sessionName}, `}
-                  {longDate(s.startsAt)}, {time(s.startsAt)} to {time(s.endsAt)}
-                </p>
+                <h3>
+                  {s.eventName}
+                  {s.sessionName && `, ${s.sessionName}`}
+                </h3>
+                <When startsAt={s.startsAt} endsAt={s.endsAt} place={s.locationText} />
                 {s.needs.length > 0 && (
                   <p>
                     {s.needs

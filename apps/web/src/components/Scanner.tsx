@@ -1,7 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
 /** Reads QR and Code 128 with the camera. The same code is ignored for 3 seconds, so one card gives one scan. */
-export function Scanner({ onScan }: { onScan: (text: string, isQr: boolean) => void }) {
+export function Scanner({
+  onScan,
+  unavailable = 'The camera is not available. Allow camera access in your browser, or type the ID.',
+}: {
+  onScan: (text: string, isQr: boolean) => void;
+  unavailable?: string;
+}) {
   const id = 'scan' + useId().replace(/\W/g, '');
   const [problem, setProblem] = useState(false);
   const latest = useRef(onScan);
@@ -44,9 +50,41 @@ export function Scanner({ onScan }: { onScan: (text: string, isQr: boolean) => v
 
   return problem ? (
     <p className="field-error" role="alert">
-      The camera is not available. Allow camera access in your browser, or type the ID.
+      {unavailable}
     </p>
   ) : (
     <div id={id} className="scanner" />
   );
+}
+
+/** Finds the QR code in a photo or screenshot, without sending the picture anywhere. Null when there is none. */
+export async function readPicture(file: File): Promise<string | null> {
+  const { Html5Qrcode, Html5QrcodeSupportedFormats: Formats } = await import('html5-qrcode');
+  const photo = await createImageBitmap(file);
+  // The library draws into an element of the page, so it gets one that nobody sees.
+  const holder = Object.assign(document.createElement('div'), { id: 'read-picture', hidden: true });
+  document.body.append(holder);
+  try {
+    const reader = new Html5Qrcode(holder.id, { formatsToSupport: [Formats.QR_CODE], verbose: false });
+    // A code can be too small in one size and too noisy in another.
+    for (const longest of [1000, 1800, 600, 2800]) {
+      const scale = Math.min(1, longest / Math.max(photo.width, photo.height));
+      const canvas = Object.assign(document.createElement('canvas'), {
+        width: Math.round(photo.width * scale),
+        height: Math.round(photo.height * scale),
+      });
+      const g = canvas.getContext('2d')!;
+      // A see-through screenshot would otherwise turn black.
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, canvas.width, canvas.height);
+      g.drawImage(photo, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
+      const text = blob && (await reader.scanFile(new File([blob], 'id.png'), false).catch(() => null));
+      if (text) return text;
+    }
+    return null;
+  } finally {
+    holder.remove();
+    photo.close();
+  }
 }

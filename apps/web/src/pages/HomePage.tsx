@@ -1,23 +1,52 @@
-import type { PublicEvents } from '@church/api-contract';
-import { Link } from 'react-router';
-import { useApi } from '../api';
+import type { PublicEvents, PublicSatellite } from '@church/api-contract';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { Link, useSearchParams } from 'react-router';
+import { type ApiError, call, useApi } from '../api';
 import { Window } from '../components/IdCard';
-import { Headline, Loaded } from '../components/ui';
+import { MapPin } from '../components/icons';
+import { PlacePicker } from '../components/PlacePicker';
+import { ErrorBanner, Headline, Skeleton } from '../components/ui';
+import { When } from '../components/When';
 import { bannerUrl } from '../events/BannerPhoto';
-import { longDate, time, weeklyLabel } from '../lib';
+import { longDate, weeklyLabel } from '../lib';
 import { useSettings } from '../session';
 import { t } from '../strings';
 import { PublicLayout } from './PublicLayout';
 
 type Event = PublicEvents['events'][number];
+const REMEMBERED = 'satellite';
+
+/** The satellite in the address, or the one chosen here last time. */
+function useSatellite() {
+  const [params, setParams] = useSearchParams();
+  const all = useApi<PublicSatellite[]>('publicSatellites').data ?? [];
+  const id = params.get(REMEMBERED) ?? localStorage.getItem(REMEMBERED) ?? '';
+  const choose = (next: string) => {
+    localStorage.setItem(REMEMBERED, next);
+    setParams(next ? { [REMEMBERED]: next } : {}, { replace: true, preventScrollReset: true });
+  };
+  // With one satellite there is nothing to choose.
+  const chosen = all.length === 1 ? all[0] : all.find((s) => s.id === id);
+  return { all, chosen, id: all.length ? (chosen?.id ?? '') : id, choose };
+}
 
 export function HomePage() {
   const { churchName, about } = useSettings();
+  const { all, chosen, id, choose } = useSatellite();
+  const events = useInfiniteQuery<PublicEvents, ApiError, PublicEvents[], string[], string | undefined>({
+    queryKey: ['publicEvents', id],
+    queryFn: ({ pageParam }) => call('publicEvents', { query: { satellite: id, cursor: pageParam } }),
+    initialPageParam: undefined,
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    select: (data) => data.pages,
+  });
+  const list = events.data?.flatMap((p) => p.events) ?? [];
+  const weekly = events.data?.[0]?.weekly ?? [];
   return (
     <PublicLayout>
       <div className="hero">
         <div className="hero-text">
-          <p className="pill">{t.satelliteOf}</p>
+          <p className="pill">{t.tagline}</p>
           <Headline>{`${t.welcome} ${churchName || t.ourChurch}`}</Headline>
           <p>{about || t.aboutDefault}</p>
           <div className="actions">
@@ -31,45 +60,80 @@ export function HomePage() {
         </div>
         <img className="logo" src="/logo.png" alt="" width={512} height={512} />
       </div>
-      <Loaded of={useApi<PublicEvents>('publicEvents')}>
-        {({ events, weekly }) => (
-          <>
-            <section id="events">
-              <h2>{t.events}</h2>
-              <p>{events.length ? t.eventsHint : t.noEvents}</p>
-              {events.length > 0 && (
-                <ul className="event-cards">
-                  {events.map((e) => (
-                    <li key={e.eventCode}>
-                      <EventCard event={e} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-            {weekly.length > 0 && (
-              <section>
-                <h2>{t.weekly}</h2>
-                <p>{t.weeklyHint}</p>
-                <ul className="weekly-list">
-                  {weekly.map((w) => (
-                    <li key={w.id}>
-                      <h3>{w.name}</h3>
-                      {w.times.map((x) => (
-                        <p key={weeklyLabel(x)}>
-                          {weeklyLabel(x)}
-                          {x.nextAt && <span className="hint">{t.next(longDate(x.nextAt))}</span>}
-                        </p>
-                      ))}
-                      {w.locationText && <p>{w.locationText}</p>}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-          </>
+      <section id="events">
+        <div className="events-head">
+          <div>
+            <h2>{chosen ? t.satelliteEvents(chosen.name) : t.events}</h2>
+            <p>{chosen && all.length > 1 ? t.satelliteEventsHint : t.eventsHint}</p>
+            {!chosen && all.length > 1 && <p className="hint">{t.weeklyChoose}</p>}
+          </div>
+          {all.length > 1 && (
+            <PlacePicker
+              label={t.chooseSatellite}
+              search={t.searchSatellites}
+              none={t.noSatellite}
+              options={[
+                { id: '', name: t.allSatellites },
+                ...all.map((s) => ({ id: s.id, name: s.name, hint: s.address })),
+              ]}
+              value={chosen?.id ?? ''}
+              onChange={choose}
+              button={
+                <>
+                  <MapPin />
+                  <span className="place-name">{chosen?.name ?? t.chooseSatellite}</span>
+                </>
+              }
+            />
+          )}
+        </div>
+        <ErrorBanner error={events.error} />
+        {events.isPending && <Skeleton lines={3} />}
+        {events.data && !list.length && <p className="panel">{t.noEvents}</p>}
+        {list.length > 0 && (
+          <ul className="event-cards">
+            {list.map((e) => (
+              <li key={e.eventCode}>
+                <EventCard event={e} place={chosen?.id} />
+              </li>
+            ))}
+          </ul>
         )}
-      </Loaded>
+        {events.hasNextPage && (
+          <button
+            className="more"
+            disabled={events.isFetchingNextPage}
+            onClick={() => void events.fetchNextPage()}
+          >
+            {t.showMore}
+          </button>
+        )}
+      </section>
+      {chosen && weekly.length > 0 && (
+        <section>
+          <h2>{t.weekly}</h2>
+          <p>{t.weeklyHint}</p>
+          <ul className="weekly-list">
+            {weekly.map((w) => (
+              <li key={w.id}>
+                <h3>{w.name}</h3>
+                {w.times.map((x) => (
+                  <p key={weeklyLabel(x)}>
+                    {weeklyLabel(x)}
+                    {x.nextAt && <span className="hint">{t.next(longDate(x.nextAt))}</span>}
+                  </p>
+                ))}
+                {w.locationText && (
+                  <p className="when-place">
+                    <MapPin />
+                    <span>{w.locationText}</span>
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="who">
         <h2>{t.whoWeAre}</h2>
         <p>{t.whoWeAreText}</p>
@@ -98,19 +162,27 @@ export function HomePage() {
   );
 }
 
-const EventCard = ({ event: e }: { event: Event }) => (
+/** Says who an event is for, unless it belongs to the satellite that is chosen anyway. */
+const EventFor = ({ event: e, place }: { event: Event; place?: string }) =>
+  e.branchKind === 'church' ? (
+    <span className="status info">{t.wholeChurch}</span>
+  ) : e.branchKind === 'hub' ? (
+    <span className="status info">{t.hubWide(e.branchName)}</span>
+  ) : e.branchId !== place ? (
+    <span className="status plain">{e.branchName}</span>
+  ) : null;
+
+const EventCard = ({ event: e, place }: { event: Event; place?: string }) => (
   <Link className="event-card" to={`/register/${e.eventCode}`}>
     {e.bannerVersion ? <img src={bannerUrl(e)} alt="" loading="lazy" /> : <Window churchId={e.eventCode} />}
     <div>
-      <span className={e.availability === 'open' ? 'status good' : 'status plain'}>
-        {t.availability[e.availability]}
-      </span>
-      <h3>{e.name}</h3>
-      <p>
-        {Date.parse(e.startsAt) <= Date.now() ? t.onNow : `${longDate(e.startsAt)}, ${time(e.startsAt)}`}
-        {e.sessionCount > 1 && `, ${t.more(e.sessionCount)}`}
+      <p className="tags">
+        <EventFor event={e} place={place} />
+        {e.availability !== 'open' && <span className="status">{t.availability[e.availability]}</span>}
+        {Date.parse(e.startsAt) <= Date.now() && <span className="status good">{t.onNow}</span>}
       </p>
-      {e.locationText && <p>{e.locationText}</p>}
+      <h3>{e.name}</h3>
+      <When startsAt={e.startsAt} endsAt={e.endsAt} place={e.locationText} sessionCount={e.sessionCount} />
       {e.availability === 'open' && <span className="go">{t.register}</span>}
     </div>
   </Link>

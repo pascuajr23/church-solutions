@@ -53,31 +53,38 @@ export function urlFor(
   return `/api/v1${path}${search && '?' + search}`;
 }
 
+async function send<N extends RouteName>(name: N, options: Options<N>, timeout: number): Promise<Response> {
+  const route: RouteDef = routes[name];
+  const res = await fetch(urlFor(name, options.params, options.query), {
+    method: route.method,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken,
+      ...(chosenPlace() && { 'X-Place': chosenPlace() }),
+      ...(options.idempotencyKey && { 'Idempotency-Key': options.idempotencyKey }),
+    },
+    body: route.method === 'GET' ? undefined : JSON.stringify(options.body ?? {}),
+    signal: AbortSignal.timeout(timeout),
+  }).catch(() => {
+    throw new ApiError({});
+  });
+  if (!res.ok) throw new ApiError(await res.json().catch(() => ({})));
+  return res;
+}
+
 export async function call<T, N extends RouteName = RouteName>(
   name: N,
   options: Options<N> = {},
 ): Promise<T> {
-  const route: RouteDef = routes[name];
-  let res: Response;
-  try {
-    res = await fetch(urlFor(name, options.params, options.query), {
-      method: route.method,
-      headers: {
-        'Content-Type': 'application/json',
-        'X-CSRF-Token': csrfToken,
-        ...(chosenPlace() && { 'X-Place': chosenPlace() }),
-        ...(options.idempotencyKey && { 'Idempotency-Key': options.idempotencyKey }),
-      },
-      body: route.method === 'GET' ? undefined : JSON.stringify(options.body ?? {}),
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch {
-    throw new ApiError({});
-  }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data);
-  return data as T;
+  const res = await send(name, options, 15_000);
+  return (await res.json().catch(() => ({}))) as T;
 }
+
+/** A backup can be large, so it gets an hour. */
+export const download = async <N extends RouteName>(name: N, options: Options<N>) =>
+  (await send(name, options, 3_600_000)).blob().catch(() => {
+    throw new ApiError({ title: 'The download stopped. Try again.' });
+  });
 
 /** When a session ends, checking who is signed in again sends the person to the sign-in page. */
 const onError = (e: Error, key?: unknown) => {
