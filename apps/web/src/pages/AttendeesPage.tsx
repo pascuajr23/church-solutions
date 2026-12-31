@@ -1,80 +1,89 @@
-import type { Attendee, IssuedId, MyMinistry, Page } from '@church/api-contract';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import type { Attendee, DgroupActivity, IssuedId, MyMinistry, Page } from '@church/api-contract';
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useDeferredValue, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { type ApiError, call } from '../api';
 import { CardWithActions } from '../components/IdCard';
 import { NewAttendeeForm } from '../components/NewAttendeeForm';
-import { ErrorBanner, Status } from '../components/ui';
+import { Split } from '../components/Split';
+import { ErrorBanner, Headline, Skeleton } from '../components/ui';
+import { PeopleTools } from '../dgroups/PeopleTools';
 import { useCan, useSettings } from '../session';
+import { AttendeePage } from './AttendeePage';
+import '../people.css';
 
 export const ministryText = (m: MyMinistry) =>
   m.name + (m.isHead ? ' (head)' : '') + (m.roles.length ? `: ${m.roles.join(', ')}` : '');
 
+interface Row {
+  id: string;
+  name: string;
+  hint: string;
+  badges: [tone: string, text: string][];
+}
+function rowOf(a: Attendee): Row {
+  const badges: Row['badges'] = [];
+  if (a.status !== 'active') badges.push(['bad', a.status === 'erased' ? 'Erased' : 'Inactive']);
+  if (a.ministries.length) badges.push(['plain', 'Volunteer']);
+  if (a.isMinor && a.guardian && !a.guardian.verifiedAt) badges.push(['warn', 'Consent to confirm']);
+  return {
+    id: a.id,
+    name: `${a.firstName} ${a.lastName}`,
+    hint: [a.churchId, a.otherSatellite].filter(Boolean).join(', '),
+    badges,
+  };
+}
+const lateRow = (a: DgroupActivity): Row => ({
+  id: a.attendeeId,
+  name: a.displayName,
+  hint: `${a.churchId}, ${a.dgroup?.name ?? 'no D-group'}`,
+  badges: a.volunteer ? [['plain', 'Volunteer']] : [],
+});
+const mapPage = <T,>({ items, nextCursor }: Page<T>, row: (item: T) => Row): Page<Row> => ({
+  items: items.map(row),
+  nextCursor,
+});
+
+/** Everyone on the left, and the person who is open on the right. /attendees/new adds someone. */
 export function AttendeesPage() {
+  const { id } = useParams();
+  if (!useCan()('attendee.read')) return <Navigate to="/dgroups" replace />;
+  return (
+    <div className="people">
+      <Split label="People" list={<PeopleList openId={id} />}>
+        {id === 'new' ? <NewPerson /> : id ? <AttendeePage /> : undefined}
+      </Split>
+    </div>
+  );
+}
+
+function PeopleList({ openId }: { openId?: string }) {
+  const can = useCan();
   const [term, setTerm] = useState('');
   const q = useDeferredValue(term);
   const [show, setShow] = useState('');
-  const [adding, setAdding] = useState(false);
-  const [issued, setIssued] = useState<IssuedId | null>(null);
-  const can = useCan();
-  const { churchName } = useSettings();
-  const list = useInfiniteQuery<Page<Attendee>, ApiError, Attendee[], string[], string | undefined>({
+  const list = useInfiniteQuery<Page<Row>, ApiError, Row[], string[], string | undefined>({
     queryKey: ['listAttendees', q, show],
-    queryFn: ({ pageParam }) => call('listAttendees', { query: { q, show, cursor: pageParam } }),
+    queryFn: async ({ pageParam: cursor }) =>
+      show === 'late'
+        ? mapPage(await call<Page<DgroupActivity>>('dgroupActivity', { query: { q, show, cursor } }), lateRow)
+        : mapPage(await call<Page<Attendee>>('listAttendees', { query: { q, show, cursor } }), rowOf),
     initialPageParam: undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     select: (data) => data.pages.flatMap((p) => p.items),
+    placeholderData: keepPreviousData,
   });
-
-  if (issued)
-    return (
-      <>
-        <h1 className="no-print">{issued.displayName} is registered</h1>
-        <p className="no-print">
-          Print or save this card now. Later, only staff who may reprint ID cards can show it again.
-        </p>
-        <CardWithActions card={issued} churchName={churchName}>
-          <button onClick={() => setIssued(null)}>Done</button>
-        </CardWithActions>
-      </>
-    );
-  if (adding)
-    return (
-      <>
-        <h1>Add person</h1>
-        <NewAttendeeForm
-          onCancel={() => setAdding(false)}
-          onCreated={(card) => {
-            setAdding(false);
-            setIssued(card);
-          }}
-          onExisting={(c) => {
-            setAdding(false);
-            setTerm(c.churchId ?? '');
-          }}
-        />
-      </>
-    );
   return (
     <>
+      <PeopleTools />
       <div className="title-row">
-        <h1>People</h1>
-        <div className="actions">
-          <Link className="button" to="/dgroups">
-            D-groups
+        <Headline>Our people</Headline>
+        {can('attendee.create') && (
+          <Link className="button primary" to="/attendees/new">
+            Add person
           </Link>
-          <Link className="button" to="/ministries">
-            Ministries
-          </Link>
-          {can('attendee.create') && (
-            <button className="primary" onClick={() => setAdding(true)}>
-              Add person
-            </button>
-          )}
-        </div>
+        )}
       </div>
-      <p>Open someone to set their D-group, ministries and roles.</p>
       <div className="filters">
         <label className="search">
           Search by name, phone or Church ID
@@ -85,12 +94,14 @@ export function AttendeesPage() {
           <select value={show} onChange={(e) => setShow(e.target.value)}>
             <option value="">Everyone</option>
             <option value="volunteers">Volunteers</option>
-            <option value="staff">Staff</option>
-            <option value="no-dgroup">Not in a D-group</option>
+            <option value="staff">With a sign-in</option>
+            <option value="no-dgroup">Without a D-group</option>
+            {can('dgroup.manage') && <option value="late">Not at a D-group lately</option>}
           </select>
         </label>
       </div>
       <ErrorBanner error={list.error} />
+      {list.isPending && <Skeleton lines={7} />}
       {list.data?.length === 0 && (
         <p>
           {q || show
@@ -98,55 +109,56 @@ export function AttendeesPage() {
             : 'Nobody is registered yet. Add the first person, or share an event registration link.'}
         </p>
       )}
-      {!!list.data?.length && (
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Church ID</th>
-              <th>Age</th>
-              <th>Phone</th>
-              <th>D-group</th>
-              <th>Ministries</th>
-              <th>Roles</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.data.map((a) => (
-              <tr key={a.id}>
-                <td data-label="Name">
-                  <Link to={`/attendees/${a.id}`}>
-                    {a.lastName}, {a.firstName}
-                  </Link>
-                </td>
-                <td data-label="Church ID">{a.churchId}</td>
-                <td data-label="Age">
-                  {a.age ?? 'Not recorded'}
-                  {a.guardian && a.isMinor && !a.guardian.verifiedAt && (
-                    <>
-                      {' '}
-                      <span className="status warn">Consent to confirm</span>
-                    </>
-                  )}
-                </td>
-                <td data-label="Phone">{a.phone ?? 'None'}</td>
-                <td data-label="D-group">{a.dgroup?.name ?? 'None'}</td>
-                <td data-label="Ministries">{a.ministries.map(ministryText).join('; ') || 'None'}</td>
-                <td data-label="Roles">{a.staffRoles ? a.staffRoles.join(', ') || 'No roles' : 'None'}</td>
-                <td data-label="Status">
-                  <Status value={a.status} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <ul className="people-list">
+        {list.data?.map((p) => (
+          <li key={p.id}>
+            <Link to={`/attendees/${p.id}`} aria-current={p.id === openId ? 'page' : undefined}>
+              <span className="who">
+                <strong>{p.name}</strong>
+                <span className="hint">{p.hint}</span>
+              </span>
+              {p.badges.map(([tone, text]) => (
+                <span key={text} className={`status ${tone}`}>
+                  {text}
+                </span>
+              ))}
+            </Link>
+          </li>
+        ))}
+      </ul>
       {list.hasNextPage && (
         <button disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
           Show more
         </button>
       )}
     </>
+  );
+}
+
+function NewPerson() {
+  const navigate = useNavigate();
+  const { churchName } = useSettings();
+  const [issued, setIssued] = useState<IssuedId | null>(null);
+  if (issued)
+    return (
+      <div className="person">
+        <h1 className="no-print">{issued.displayName} is registered</h1>
+        <p className="no-print">
+          Print or save this card now. Later, only staff who may reprint ID cards can show it again.
+        </p>
+        <CardWithActions card={issued} churchName={churchName}>
+          <button onClick={() => void navigate(`/attendees/${issued.id}`)}>Open their record</button>
+        </CardWithActions>
+      </div>
+    );
+  return (
+    <div className="person">
+      <h1>Add person</h1>
+      <NewAttendeeForm
+        onCancel={() => void navigate('/attendees')}
+        onCreated={setIssued}
+        onExisting={(c) => void navigate(c.id ? `/attendees/${c.id}` : '/attendees')}
+      />
+    </div>
   );
 }

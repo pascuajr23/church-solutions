@@ -2,13 +2,16 @@ import type { AttendeeSummary, Dgroup, DgroupSummary } from '@church/api-contrac
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useAction, useApi } from '../api';
-import { PeopleLinks } from '../components/PeopleLinks';
 import { PersonPicker } from '../components/PersonPicker';
 import { Banner, Dialog, ErrorBanner, Loaded } from '../components/ui';
 import { shortDate } from '../lib';
-import { useCan } from '../session';
+import { useCan, useMe } from '../session';
 import { DgroupDialog } from './DgroupDialog';
-import { memberCount } from './DgroupsPage';
+import { Branches, buildTree, memberCount, type Node } from './DgroupsPage';
+import { Meetings } from './Meetings';
+import { PeopleTools } from './PeopleTools';
+import { ScanPerson } from './ScanPerson';
+import '../people.css';
 
 export function DgroupPage() {
   const { id = '' } = useParams();
@@ -19,6 +22,13 @@ export function DgroupPage() {
   );
 }
 
+const findNode = (nodes: Node[], id: string): Node | undefined => {
+  for (const n of nodes) {
+    const found = n.group.id === id ? n : findNode(n.below, id);
+    if (found) return found;
+  }
+};
+
 function Details({ group }: { group: Dgroup }) {
   const params = { id: group.id };
   const can = useCan();
@@ -27,14 +37,33 @@ function Details({ group }: { group: Dgroup }) {
   const [removing, setRemoving] = useState<Dgroup['members'][number] | null>(null);
   const all = useApi<DgroupSummary[]>('listDgroups').data ?? [];
   const parent = all.find((g) => g.id === group.parentId);
-  const below = all.filter((g) => g.parentId === group.id);
+  const below = findNode(buildTree(all), group.id)?.below ?? [];
+  const several = useMe().places.length > 1;
+  const person = (id: string, name: string) =>
+    can('attendee.read') ? <Link to={`/attendees/${id}`}>{name}</Link> : <strong>{name}</strong>;
   const destroy = useAction('deleteDgroup', () => void navigate('/dgroups'));
   const remove = useAction('removeDgroupMember', () => setRemoving(null));
   return (
     <>
-      <PeopleLinks />
+      <PeopleTools />
       <div className="title-row">
-        <h1>{group.name}</h1>
+        <div>
+          <h1>{group.name}</h1>
+          <p className="hint">
+            {[
+              group.leaderName ? `Led by ${group.leaderName}` : 'No leader',
+              group.meeting,
+              several && group.branchName,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+          {parent && (
+            <p className="hint">
+              Under <Link to={`/dgroups/${parent.id}`}>{parent.name}</Link>
+            </p>
+          )}
+        </div>
         {group.canEdit && (
           <div className="actions">
             <button onClick={() => setMode('edit')}>Edit</button>
@@ -42,98 +71,42 @@ function Details({ group }: { group: Dgroup }) {
           </div>
         )}
       </div>
-      <dl>
-        <div>
-          <dt>Leader</dt>
-          <dd>
-            {group.leaderId && can('attendee.read') ? (
-              <Link to={`/attendees/${group.leaderId}`}>{group.leaderName}</Link>
-            ) : (
-              (group.leaderName ?? 'No leader')
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>Meets</dt>
-          <dd>{group.meeting ?? 'Not set'}</dd>
-        </div>
-        <div>
-          <dt>Satellite</dt>
-          <dd>{group.branchName}</dd>
-        </div>
-        {parent && (
-          <div>
-            <dt>Under</dt>
-            <dd>
-              <Link to={`/dgroups/${parent.id}`}>{parent.name}</Link>
-            </dd>
-          </div>
-        )}
-      </dl>
-      <section>
-        <h2>Members</h2>
-        {group.members.length ? (
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Church ID</th>
-                <th>Joined</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
+      <div className="columns">
+        <Meetings group={group} />
+        <section className="panel">
+          <h2>Members</h2>
+          {group.members.length ? (
+            <ul className="rows">
               {group.members.map((m) => (
-                <tr key={m.attendeeId}>
-                  <td data-label="Name">
-                    {m.lastName}, {m.firstName}
-                    {m.isMinor && (
-                      <>
-                        {' '}
-                        <span className="status plain">Under 18</span>
-                      </>
-                    )}
-                  </td>
-                  <td data-label="Church ID">{m.churchId}</td>
-                  <td data-label="Joined">{shortDate(m.joinedAt)}</td>
-                  <td>
-                    {group.canEdit && (
-                      <button
-                        className="link"
-                        aria-label={`Remove ${m.firstName} ${m.lastName}`}
-                        onClick={() => setRemoving(m)}
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </td>
-                </tr>
+                <li key={m.attendeeId}>
+                  <div>
+                    {person(m.attendeeId, `${m.firstName} ${m.lastName}`)}
+                    <span className="hint">
+                      {m.churchId}, joined {shortDate(m.joinedAt)}
+                    </span>
+                  </div>
+                  {m.isMinor && <span className="status plain">Under 18</span>}
+                  {group.canEdit && (
+                    <button
+                      className="link"
+                      aria-label={`Remove ${m.firstName} ${m.lastName}`}
+                      onClick={() => setRemoving(m)}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </li>
               ))}
-            </tbody>
-          </table>
-        ) : (
-          <p>No members yet.</p>
-        )}
-        {group.canEdit && <AddMember group={group} />}
-      </section>
+            </ul>
+          ) : (
+            <p className="hint">No members yet.</p>
+          )}
+          {group.canEdit && <AddMember group={group} />}
+        </section>
+      </div>
       <section>
         <h2>Groups under this one</h2>
-        {below.length ? (
-          <ul className="tree">
-            {below.map((g) => (
-              <li key={g.id}>
-                <p>
-                  <Link to={`/dgroups/${g.id}`}>{g.name}</Link>
-                  <span className="hint">
-                    Led by {g.leaderName}, {memberCount(g.memberCount)}
-                  </span>
-                </p>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>None of its members lead a D-group yet.</p>
-        )}
+        {below.length ? <Branches nodes={below} /> : <p>None of its members lead a D-group yet.</p>}
       </section>
       {mode === 'edit' && <DgroupDialog group={group} onClose={() => setMode('view')} />}
       {mode === 'delete' && (
@@ -189,6 +162,7 @@ function AddMember({ group }: { group: Dgroup }) {
   return (
     <>
       <PersonPicker label="Add a member" onPick={(p) => send(p)} />
+      <ScanPerson onPick={(p) => send(p)} />
       {add.isSuccess && (
         <Banner tone="good">
           {name} is now in {group.name}.

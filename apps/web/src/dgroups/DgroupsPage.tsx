@@ -2,18 +2,19 @@ import type { DgroupSummary, OpenDgroup } from '@church/api-contract';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAction, useApi } from '../api';
-import { PeopleLinks } from '../components/PeopleLinks';
 import { ErrorBanner, Headline, Loaded } from '../components/ui';
 import { useCan } from '../session';
 import { DgroupDialog } from './DgroupDialog';
+import { PeopleTools } from './PeopleTools';
+import '../people.css';
 
-interface Node {
+export interface Node {
   group: DgroupSummary;
   below: Node[];
 }
 
 /** Every group appears exactly once, even if its parent is hidden or the data has a loop. */
-function buildTree(groups: DgroupSummary[]): Node[] {
+export function buildTree(groups: DgroupSummary[]): Node[] {
   const seen = new Set<string>();
   const ids = new Set(groups.map((g) => g.id));
   const grow = (list: DgroupSummary[]): Node[] =>
@@ -26,9 +27,12 @@ function buildTree(groups: DgroupSummary[]): Node[] {
   return [...roots, ...grow(groups)];
 }
 
+const has = (g: Pick<DgroupSummary, 'name' | 'leaderName'>, term: string) =>
+  `${g.name} ${g.leaderName ?? ''}`.toLowerCase().includes(term.trim().toLowerCase());
+
 export const memberCount = (n: number) => `${n} ${n === 1 ? 'member' : 'members'}`;
 
-const Branches = ({ nodes }: { nodes: Node[] }) => (
+export const Branches = ({ nodes }: { nodes: Node[] }) => (
   <ul className="tree">
     {nodes.map(({ group: g, below }) => (
       <li key={g.id}>
@@ -49,9 +53,10 @@ export function DgroupsPage() {
   const can = useCan();
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
+  const [term, setTerm] = useState('');
   return (
     <>
-      <PeopleLinks />
+      <PeopleTools />
       <div className="title-row">
         <Headline>Our D-groups</Headline>
         <button className="primary" onClick={() => setAdding(true)}>
@@ -63,7 +68,8 @@ export function DgroupsPage() {
           groups.length ? (
             <>
               <p>A group sits under the D-group its leader is a member of.</p>
-              <Branches nodes={buildTree(groups)} />
+              {groups.length > MANY && <Search term={term} onChange={setTerm} />}
+              <Branches nodes={buildTree(term ? groups.filter((g) => has(g, term)) : groups)} />
             </>
           ) : can('dgroup.manage') ? (
             <p>No D-groups yet. Create the first one, then add its members.</p>
@@ -80,9 +86,19 @@ export function DgroupsPage() {
   );
 }
 
+const MANY = 10;
+const Search = ({ term, onChange }: { term: string; onChange: (term: string) => void }) => (
+  <label className="search">
+    Search by group or leader
+    <input type="search" value={term} onChange={(e) => onChange(e.target.value)} />
+  </label>
+);
+
 /** Everyone can choose their own D-group, but be in one at a time. */
 function Join() {
   const join = useAction('joinDgroup');
+  const [term, setTerm] = useState('');
+  const [all, setAll] = useState(false);
   const go = (dgroupId: string | null) => join.mutate({ body: { dgroupId } });
   return (
     <section>
@@ -91,6 +107,9 @@ function Join() {
       <Loaded of={useApi<OpenDgroup[]>('listOpenDgroups')}>
         {(groups) => {
           const member = groups.some((g) => g.joined);
+          const found = groups
+            .filter((g) => has(g, term))
+            .sort((a, b) => Number(b.joined) - Number(a.joined));
           return (
             <>
               <p>
@@ -98,32 +117,33 @@ function Join() {
                   ? 'You can be in one D-group at a time. Moving takes you out of the one you are in now.'
                   : 'Choose the one you want to belong to.'}
               </p>
+              {groups.length > MANY && <Search term={term} onChange={setTerm} />}
               <ul className="event-list">
-                {[...groups]
-                  .sort((a, b) => Number(b.joined) - Number(a.joined))
-                  .map((g) => (
-                    <li key={g.id}>
-                      <div>
-                        <h3>{g.name}</h3>
-                        <p className="hint">
-                          {g.leaderName ? `Led by ${g.leaderName}` : 'No leader'},{' '}
-                          {memberCount(g.memberCount)}
-                          {g.meeting && `, ${g.meeting}`}
-                        </p>
-                      </div>
-                      <div className="actions">
-                        {g.joined && <span className="status good">You are here</span>}
-                        <button
-                          disabled={join.isPending}
-                          aria-label={`${g.joined ? 'Leave' : member ? 'Move to' : 'Join'} ${g.name}`}
-                          onClick={() => go(g.joined ? null : g.id)}
-                        >
-                          {g.joined ? 'Leave' : member ? 'Move here' : 'Join'}
-                        </button>
-                      </div>
-                    </li>
-                  ))}
+                {found.slice(0, all ? undefined : MANY).map((g) => (
+                  <li key={g.id}>
+                    <div>
+                      <h3>{g.name}</h3>
+                      <p className="hint">
+                        {g.leaderName ? `Led by ${g.leaderName}` : 'No leader'}, {memberCount(g.memberCount)}
+                        {g.meeting && `, ${g.meeting}`}
+                      </p>
+                    </div>
+                    <div className="actions">
+                      {g.joined && <span className="status good">You are here</span>}
+                      <button
+                        disabled={join.isPending}
+                        aria-label={`${g.joined ? 'Leave' : member ? 'Move to' : 'Join'} ${g.name}`}
+                        onClick={() => go(g.joined ? null : g.id)}
+                      >
+                        {g.joined ? 'Leave' : member ? 'Move here' : 'Join'}
+                      </button>
+                    </div>
+                  </li>
+                ))}
               </ul>
+              {!all && found.length > MANY && (
+                <button onClick={() => setAll(true)}>Show all {found.length}</button>
+              )}
             </>
           );
         }}
