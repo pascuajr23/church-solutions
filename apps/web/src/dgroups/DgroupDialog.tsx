@@ -1,27 +1,33 @@
 import type { Branch, DgroupSummary } from '@church/api-contract';
 import { useState } from 'react';
-import { useAction, useApi } from '../api';
+import { chosenPlace, useAction, useApi } from '../api';
 import { PersonPicker } from '../components/PersonPicker';
 import { Dialog, Field } from '../components/ui';
 import { fieldText } from '../lib';
-import { useCan } from '../session';
+import { useCan, useMe } from '../session';
 
 export function DgroupDialog({
   group,
+  leads,
   onClose,
   onCreated,
 }: {
   group?: DgroupSummary;
+  /** Who will lead a new D-group, when that is already known. */
+  leads?: { id: string; name: string; branchId: string };
   onClose: () => void;
   onCreated?: (id: string) => void;
 }) {
   const [leader, setLeader] = useState(
-    group?.leaderId ? { id: group.leaderId, name: group.leaderName ?? '' } : null,
+    group?.leaderId ? { id: group.leaderId, name: group.leaderName ?? '' } : (leads ?? null),
   );
   const manages = useCan()('dgroup.manage');
+  const me = useMe();
+  const several = me.places.length > 1;
   const [missing, setMissing] = useState(false);
   const branches = useApi<Branch[]>('listBranches');
   const active = branches.data?.filter((b) => b.isActive || b.id === group?.branchId) ?? [];
+  const branchId = group?.branchId ?? leads?.branchId;
   const create = useAction<'createDgroup', { id: string }>('createDgroup', ({ id }) => {
     onClose();
     onCreated?.(id);
@@ -34,7 +40,7 @@ export function DgroupDialog({
       name: fieldText(form, 'name'),
       meeting: fieldText(form, 'meeting'),
       leaderId: manages ? leader!.id : undefined,
-      branchId: fieldText(form, 'branchId') || group?.branchId,
+      branchId: fieldText(form, 'branchId') || branchId,
     };
     if (group) update.mutate({ params: { id: group.id }, body });
     else create.mutate({ body });
@@ -87,10 +93,10 @@ export function DgroupDialog({
         hint="Optional. For example: Wednesdays 7 PM, church cafe."
         error={error}
       />
-      {active.length > 1 && (
+      {several && active.length > 1 && (
         <div className="field">
           <label htmlFor="dgroup-branch">Satellite</label>
-          <select id="dgroup-branch" name="branchId" defaultValue={group?.branchId}>
+          <select id="dgroup-branch" name="branchId" defaultValue={branchId ?? (chosenPlace() || me.home.id)}>
             {active.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}

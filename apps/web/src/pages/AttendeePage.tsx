@@ -1,119 +1,134 @@
-import type {
-  AttendeeDetail,
-  AttendeeSummary,
-  Branch,
-  DgroupSummary,
-  IssuedId,
-  MinistrySummary,
-} from '@church/api-contract';
-import { type FormEvent, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
-import { Accounts } from '../admin/UsersPage';
+import type { AttendeeDetail, AttendeeSummary, Branch, IssuedId } from '@church/api-contract';
 import { useQuery } from '@tanstack/react-query';
-import { type ApiError, call, useAction, useApi } from '../api';
+import { type FormEvent, type ReactNode, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { type ApiError, call, queryClient, useAction, useApi } from '../api';
 import { CardWithActions, Window } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
 import { PersonPicker } from '../components/PersonPicker';
-import { ReprintButton } from '../components/ReprintCard';
-import { MemberDialog } from '../ministries/MemberDialog';
 import { Banner, Dialog, ErrorBanner, Field, Loaded, Status } from '../components/ui';
-import { dateTime, fieldText, readPerson, shortDate } from '../lib';
+import { lastDgroup } from '../dgroups/lastDgroup';
+import { fieldText, readPerson, shortDate } from '../lib';
 import { useCan, useMe, useSettings } from '../session';
-import { ministryText } from './AttendeesPage';
+import { AccountPanel } from './person/AccountPanel';
+import { DgroupPanel, useDgroupOf } from './person/DgroupPanel';
+import { EventsPanel } from './person/EventsPanel';
+import { GlcPanel } from './person/GlcPanel';
+import { MinistriesPanel } from './person/MinistriesPanel';
+import '../people.css';
+
+const nameOf = (p: AttendeeDetail) => `${p.firstName} ${p.lastName}`;
 
 export function AttendeePage() {
   const { id = '' } = useParams();
+  // Kept when another person is opened, to go through a list in one tab.
+  const [tab, setTab] = useState('Overview');
   return (
-    <Loaded of={useApi<AttendeeDetail>('getAttendee', { id })}>
-      {(person) => <Profile key={person.id} person={person} />}
-    </Loaded>
+    <div className="person">
+      <p className="back no-print">
+        <Link to="/attendees">All people</Link>
+      </p>
+      <Loaded of={useApi<AttendeeDetail>('getAttendee', { id })}>
+        {(person) => <Profile key={person.id} person={person} tab={tab} onTab={setTab} />}
+      </Loaded>
+    </div>
   );
 }
 
-function Profile({ person }: { person: AttendeeDetail }) {
-  const params = { id: person.id };
+function Profile({
+  person,
+  tab,
+  onTab,
+}: {
+  person: AttendeeDetail;
+  tab: string;
+  onTab: (tab: string) => void;
+}) {
   const can = useCan();
-  const { churchName } = useSettings();
-  const [mode, setMode] = useState<'view' | 'edit' | 'rotate' | 'erase' | 'merge' | 'dgroup' | 'ministry'>(
-    'view',
-  );
-  const [card, setCard] = useState<IssuedId | null>(null);
-  const rotate = useAction<'rotateQr', IssuedId>('rotateQr', (issued) => {
-    setCard(issued);
-    setMode('view');
-  });
-  const verify = useAction('verifyGuardian');
-  const navigate = useNavigate();
-  const erase = useAction('eraseAttendee', () => navigate('/attendees'));
+  const several = useMe().places.length > 1;
+  const [editing, setEditing] = useState(false);
   const erased = person.status === 'erased';
-  const { guardian } = person;
-  // System administrators see the card right away. Everyone else with the permission asks for it.
-  const always = useMe().roles.includes('System Administrator') && person.status === 'active';
-  const ministries = useApi<MinistrySummary[]>('listMinistries').data?.filter((m) => m.canEdit) ?? [];
-  const groupName = (g: { id: string; name: string }) =>
-    can('dgroup.manage') ? <Link to={`/dgroups/${g.id}`}>{g.name}</Link> : g.name;
+  if (editing) return <Edit person={person} onClose={() => setEditing(false)} />;
 
-  if (card)
-    return (
-      <CardWithActions card={card} churchName={churchName}>
-        <button onClick={() => setCard(null)}>Done</button>
-      </CardWithActions>
-    );
-  if (mode === 'edit') return <Edit person={person} onClose={() => setMode('view')} />;
+  const panels: [string, ReactNode][] = [['Overview', <Overview person={person} />]];
+  if (!erased) {
+    panels.push(['D-group', <DgroupPanel person={person} />]);
+    panels.push(['Ministries', <MinistriesPanel person={person} />]);
+    if (can('user.manage')) panels.push(['Account', <AccountPanel person={person} />]);
+    if (person.glc.length || can('glc.manage')) panels.push(['GLC', <GlcPanel person={person} />]);
+  }
+  panels.push(['Events', <EventsPanel person={person} />]);
+  const open = panels.find(([name]) => name === tab) ?? panels[0]!;
+  const course =
+    person.glc
+      .filter((g) => g.status === 'completed')
+      .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''))[0] ??
+    person.glc.find((g) => g.status === 'enrolled');
   return (
     <>
-      <p>
-        <Link to="/attendees">All people</Link>
-      </p>
-      <div className="title-row">
-        <h1>
-          {person.firstName} {person.lastName}
-        </h1>
-        {!erased && (
-          <div className="actions">
-            {person.status === 'active' && !always && (
-              <ReprintButton attendeeId={person.id} onCard={setCard} />
-            )}
-            {can('attendee.write') && (
-              <>
-                <button onClick={() => setMode('edit')}>Edit details</button>
-                <button onClick={() => setMode('rotate')}>Issue new QR code</button>
-              </>
-            )}
-            {can('attendee.erase') && (
-              <>
-                {person.status === 'active' && (
-                  <button onClick={() => setMode('merge')}>Merge a duplicate</button>
-                )}
-                <button onClick={() => setMode('erase')}>Delete person</button>
-              </>
-            )}
+      <div className="title-row person-head">
+        <div>
+          <h1>{nameOf(person)}</h1>
+          <p className="hint">
+            {person.churchId}
+            {(several || person.otherSatellite) && `, ${person.branchName}`}
+          </p>
+        </div>
+        {!erased && !person.otherSatellite && can('attendee.write') && (
+          <div className="actions no-print">
+            <button onClick={() => setEditing(true)}>Edit details</button>
           </div>
         )}
       </div>
+      <p className="badges no-print">
+        {person.status !== 'active' && <Status value={person.status} />}
+        {(person.ministries.length > 0 || person.volunteering.length > 0) && (
+          <span className="status good">Volunteer</span>
+        )}
+        {person.leads.length > 0 && <span className="status good">D-group leader</span>}
+        {course && (
+          <span className="status info">
+            {course.status === 'enrolled' && 'Taking '}
+            {course.courseName}
+          </span>
+        )}
+        {person.staffRoles && <span className="status plain">Can sign in</span>}
+        {!erased && person.dgroupLate && <span className="status warn">Not at a D-group lately</span>}
+      </p>
       {erased && (
         <Banner tone="info">
           Personal details were permanently erased. Attendance is kept so event totals stay correct.
         </Banner>
       )}
-      {!always && (
-        <div className="id-strip">
-          <Window churchId={person.churchId} />
-        </div>
-      )}
-      <div className="profile">
-        {always && <PersonCard id={person.id} />}
+      <div className="tabs no-print" role="group" aria-label={`About ${nameOf(person)}`}>
+        {panels.map(([name]) => (
+          <button key={name} aria-pressed={name === open[0]} onClick={() => onTab(name)}>
+            {name}
+          </button>
+        ))}
+      </div>
+      {open[1]}
+    </>
+  );
+}
+
+function Overview({ person }: { person: AttendeeDetail }) {
+  const can = useCan();
+  const erased = person.status === 'erased';
+  const { data: group } = useDgroupOf(person);
+  const showCard = can('attendee.reprint') && person.status === 'active' && !person.otherSatellite;
+  return (
+    <>
+      {person.isMinor && person.guardian && <GuardianConsent person={person} />}
+      <section className={showCard ? 'panel overview has-card' : 'panel overview'}>
+        {showCard ? (
+          <PersonCard person={person} />
+        ) : (
+          <div className="id-strip">
+            <Window churchId={person.churchId} />
+          </div>
+        )}
         <dl>
-          <div>
-            <dt>Church ID</dt>
-            <dd>{person.churchId}</dd>
-          </div>
-          <div>
-            <dt>Status</dt>
-            <dd>
-              <Status value={person.status} />
-            </dd>
-          </div>
           {!erased && (
             <>
               <div>
@@ -124,166 +139,117 @@ function Profile({ person }: { person: AttendeeDetail }) {
               </div>
               <div>
                 <dt>Phone</dt>
-                <dd>{person.phone ?? 'None'}</dd>
+                <dd>{person.phone ? <a href={`tel:${person.phone}`}>{person.phone}</a> : 'None'}</dd>
               </div>
               <div>
                 <dt>Email</dt>
-                <dd>{person.email ?? 'None'}</dd>
+                <dd>{person.email ? <a href={`mailto:${person.email}`}>{person.email}</a> : 'None'}</dd>
               </div>
+              <div>
+                <dt>D-group leader</dt>
+                <dd>
+                  {group?.leaderName ?? person.dgroup?.name ?? 'None'}
+                  {person.dgroupLate && <span className="hint block">{lastDgroup(person.lastDgroupAt)}</span>}
+                </dd>
+              </div>
+              <div>
+                <dt>Ministries</dt>
+                <dd>{person.ministries.map((m) => m.name).join(', ') || 'None'}</dd>
+              </div>
+              {person.staffRoles && (
+                <div>
+                  <dt>Roles</dt>
+                  <dd>{person.staffRoles.join(', ') || 'Signs in without a role'}</dd>
+                </div>
+              )}
+              {person.guardian && (
+                <div>
+                  <dt>Guardian</dt>
+                  <dd>
+                    {person.guardian.name}, {person.guardian.phone}
+                  </dd>
+                </div>
+              )}
             </>
           )}
-          <div>
-            <dt>Satellite</dt>
-            <dd>{person.branchName}</dd>
-          </div>
           <div>
             <dt>Privacy consent</dt>
             <dd>{person.consentRecordedAt ? shortDate(person.consentRecordedAt) : 'Not recorded'}</dd>
           </div>
-          {!erased && (
-            <div>
-              <dt>D-group</dt>
-              <dd>
-                {person.dgroup ? groupName(person.dgroup) : 'None'}{' '}
-                {can('dgroup.manage') && (
-                  <button className="link" onClick={() => setMode('dgroup')}>
-                    Change
-                  </button>
-                )}
-              </dd>
-            </div>
-          )}
-          {!erased && (
-            <div>
-              <dt>Ministries</dt>
-              <dd>
-                {person.ministries.map(ministryText).join('; ') || 'None'}{' '}
-                {person.status === 'active' && ministries.length > 0 && (
-                  <button className="link" onClick={() => setMode('ministry')}>
-                    Change
-                  </button>
-                )}
-              </dd>
-            </div>
-          )}
-          {person.leads.length > 0 && (
-            <div>
-              <dt>Leads</dt>
-              <dd>
-                {person.leads.map((g, i) => (
-                  <span key={g.id}>
-                    {i > 0 && ', '}
-                    {groupName(g)}
-                  </span>
-                ))}
-              </dd>
-            </div>
-          )}
-          {person.staffRoles && !can('user.manage') && (
-            <div>
-              <dt>Roles</dt>
-              <dd>{person.staffRoles.join(', ') || 'No roles'}</dd>
-            </div>
-          )}
         </dl>
-      </div>
-      {!erased && can('user.manage') && (
-        <section>
-          <h2>Roles and sign-in</h2>
-          <Accounts
-            show={(u) => u.attendeeId === person.id}
-            person={{
-              id: person.id,
-              label: `${person.firstName} ${person.lastName}, ${person.churchId}`,
-            }}
-          />
-        </section>
-      )}
-      {person.isMinor && guardian && (
-        <section>
-          <h2>Parent or guardian</h2>
-          <p>
-            {guardian.name}, {guardian.phone}
-          </p>
-          {guardian.verifiedAt ? (
-            <Banner tone="good">Consent confirmed on {shortDate(guardian.verifiedAt)}.</Banner>
-          ) : (
-            <Banner tone="warn">
-              <p>
-                Consent was ticked during online registration. Contact the guardian, then confirm it here.
-              </p>
-              {can('attendee.write') && (
-                <button onClick={() => verify.mutate({ params })}>Guardian confirmed consent</button>
-              )}
-            </Banner>
-          )}
-          <ErrorBanner error={verify.error} />
-        </section>
-      )}
-      {person.volunteering.length > 0 && (
-        <section>
-          <h2>Upcoming volunteering</h2>
-          <table>
-            <thead>
-              <tr>
-                <th>Event</th>
-                <th>When</th>
-                <th>Role</th>
-              </tr>
-            </thead>
-            <tbody>
-              {person.volunteering.map((v) => (
-                <tr key={v.sessionId}>
-                  <td data-label="Event">
-                    <Link to={`/events/${v.eventId}`}>{v.eventName}</Link>
-                    {v.sessionName && `, ${v.sessionName}`}
-                  </td>
-                  <td data-label="When">{dateTime(v.startsAt)}</td>
-                  <td data-label="Role">{v.role}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-      <section>
-        <h2>Event history</h2>
-        {!person.history.length && <p>No events yet.</p>}
-        {!!person.history.length && (
-          <table>
-            <thead>
-              <tr>
-                <th>Event</th>
-                <th>Date</th>
-                <th>Registered</th>
-                <th>Checked in</th>
-              </tr>
-            </thead>
-            <tbody>
-              {person.history.map((h) => (
-                <tr key={h.eventId}>
-                  <td data-label="Event">
-                    <Link to={`/events/${h.eventId}`}>{h.eventName}</Link>
-                  </td>
-                  <td data-label="Date">{shortDate(h.startsAt)}</td>
-                  <td data-label="Registered">{h.registered ? 'Yes' : 'No'}</td>
-                  <td data-label="Checked in">{h.checkedInAt ? dateTime(h.checkedInAt) : 'No'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        {!erased && !person.otherSatellite && <RecordActions person={person} />}
       </section>
-      {mode === 'ministry' && (
-        <MemberDialog
-          person={{ id: person.id, name: `${person.firstName} ${person.lastName}` }}
-          ministries={ministries}
-          memberOf={person.ministries}
-          onClose={() => setMode('view')}
-        />
+    </>
+  );
+}
+
+function GuardianConsent({ person }: { person: AttendeeDetail }) {
+  const can = useCan();
+  const verify = useAction('verifyGuardian');
+  const { verifiedAt } = person.guardian!;
+  return (
+    <>
+      {verifiedAt ? (
+        <Banner tone="good">Guardian consent confirmed on {shortDate(verifiedAt)}.</Banner>
+      ) : (
+        <Banner tone="warn">
+          <p>Consent was ticked during online registration. Contact the guardian, then confirm it here.</p>
+          {can('attendee.write') && !person.otherSatellite && (
+            <button disabled={verify.isPending} onClick={() => verify.mutate({ params: { id: person.id } })}>
+              Guardian confirmed consent
+            </button>
+          )}
+        </Banner>
       )}
+      <ErrorBanner error={verify.error} />
+    </>
+  );
+}
+
+/** What is rarely needed, kept away from the everyday buttons. */
+function RecordActions({ person }: { person: AttendeeDetail }) {
+  const params = { id: person.id };
+  const can = useCan();
+  const navigate = useNavigate();
+  const [mode, setMode] = useState<'view' | 'rotate' | 'erase' | 'merge'>('view');
+  const { churchName } = useSettings();
+  const [card, setCard] = useState<IssuedId | null>(null);
+  const rotate = useAction<'rotateQr', IssuedId>('rotateQr', (issued) => {
+    if (can('attendee.reprint')) queryClient.setQueryData(cardKey(person), issued);
+    else setCard(issued);
+    setMode('view');
+  });
+  const erase = useAction('eraseAttendee', () => void navigate('/attendees'));
+  if (!can('attendee.write', 'attendee.erase')) return null;
+  return (
+    <>
+      {card && (
+        <div className="person-id">
+          <CardWithActions card={card} churchName={churchName}>
+            <button onClick={() => setCard(null)}>Done</button>
+          </CardWithActions>
+        </div>
+      )}
+      <div className="quiet-actions no-print">
+        {can('attendee.write') && (
+          <button className="link" onClick={() => setMode('rotate')}>
+            Issue new QR code
+          </button>
+        )}
+        {can('attendee.erase') && (
+          <>
+            {person.status === 'active' && (
+              <button className="link" onClick={() => setMode('merge')}>
+                Merge a duplicate
+              </button>
+            )}
+            <button className="link" onClick={() => setMode('erase')}>
+              Delete person
+            </button>
+          </>
+        )}
+      </div>
       {mode === 'merge' && <Merge person={person} onClose={() => setMode('view')} />}
-      {mode === 'dgroup' && <ChangeDgroup person={person} onClose={() => setMode('view')} />}
       {mode === 'rotate' && (
         <Dialog
           title="Issue a new QR code"
@@ -376,64 +342,34 @@ function Merge({ person, onClose }: { person: AttendeeDetail; onClose: () => voi
   );
 }
 
-function PersonCard({ id }: { id: string }) {
+const cardKey = (p: AttendeeDetail) => ['showCard', p.id, nameOf(p)];
+
+function PersonCard({ person }: { person: AttendeeDetail }) {
   const { churchName } = useSettings();
-  // Kept while the page is open, because every request for a card is written in the audit log.
+  // Never asked for again by itself, because every request for a card is written in the audit log.
   const card = useQuery<IssuedId, ApiError>({
-    queryKey: ['showCard', id],
-    queryFn: () => call('showCard', { params: { id } }),
-    staleTime: Infinity,
+    queryKey: cardKey(person),
+    queryFn: () => call('showCard', { params: { id: person.id } }),
+    staleTime: 'static',
   });
   return (
-    <section className="person-card">
+    <div className="person-id">
       <Loaded of={card}>{(issued) => <CardWithActions card={issued} churchName={churchName} />}</Loaded>
-    </section>
-  );
-}
-
-function ChangeDgroup({ person, onClose }: { person: AttendeeDetail; onClose: () => void }) {
-  const groups = useApi<DgroupSummary[]>('listDgroups');
-  const add = useAction('addDgroupMember', onClose);
-  const remove = useAction('removeDgroupMember', onClose);
-  const save = (form: FormData) => {
-    if (!groups.data) return; // without the list, the empty choice would take them out of their group
-    const id = fieldText(form, 'dgroup');
-    if (id === (person.dgroup?.id ?? '')) onClose();
-    else if (id) add.mutate({ params: { id }, body: { attendeeId: person.id, move: true } });
-    else remove.mutate({ params: { id: person.dgroup!.id }, body: { attendeeId: person.id } });
-  };
-  return (
-    <Dialog
-      title={`D-group of ${person.firstName} ${person.lastName}`}
-      confirm="Save D-group"
-      busy={add.isPending || remove.isPending}
-      error={add.error ?? remove.error}
-      onClose={onClose}
-      onConfirm={save}
-    >
-      <Loaded of={groups}>
-        {(list) => (
-          <div className="field">
-            <label htmlFor="dgroup">Member of</label>
-            <select id="dgroup" name="dgroup" defaultValue={person.dgroup?.id ?? ''}>
-              <option value="">No D-group</option>
-              {list.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                  {g.leaderName && `, led by ${g.leaderName}`}
-                </option>
-              ))}
-            </select>
-            <span className="hint">Any D-groups this person leads move along with them.</span>
-          </div>
-        )}
-      </Loaded>
-    </Dialog>
+    </div>
   );
 }
 
 function Edit({ person, onClose }: { person: AttendeeDetail; onClose: () => void }) {
   const branches = useApi<Branch[]>('listBranches');
+  const several = useMe().places.length > 1;
+  // Their own place is always a choice, so saving never moves someone by accident.
+  const places = [
+    ...(branches.data?.some((b) => b.id === person.branchId)
+      ? []
+      : [{ id: person.branchId, name: person.branchName }]),
+    ...(branches.data?.filter((b) => (b.kind === 'satellite' && b.isActive) || b.id === person.branchId) ??
+      []),
+  ];
   const save = useAction('updateAttendee', onClose);
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -453,17 +389,19 @@ function Edit({ person, onClose }: { person: AttendeeDetail; onClose: () => void
         Edit {person.firstName} {person.lastName}
       </h1>
       <PersonFields person={person} error={save.error} />
-      <div className="field">
-        <label htmlFor="branch">Satellite</label>
-        <select id="branch" name="branchId" key={branches.data?.length} defaultValue={person.branchId}>
-          {branches.data?.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-        <span className="hint">The Church ID keeps its original letters when someone moves.</span>
-      </div>
+      {several && (
+        <div className="field">
+          <label htmlFor="branch">Satellite</label>
+          <select id="branch" name="branchId" key={places.length} defaultValue={person.branchId}>
+            {places.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+          <span className="hint">The Church ID keeps its original letters when someone moves.</span>
+        </div>
+      )}
       <div className="field">
         <label htmlFor="status">Status</label>
         <select id="status" name="status" defaultValue={person.status}>
