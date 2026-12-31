@@ -65,17 +65,16 @@ export type Card = Pick<IssuedId, 'churchId' | 'displayName' | 'token'>;
 
 export function IdCard({ card, churchName }: { card: Card; churchName: string }) {
   const barcode = useRef<SVGSVGElement>(null);
-  useEffect(
-    () =>
-      JsBarcode(barcode.current, card.churchId, {
-        format: 'CODE128',
-        displayValue: false,
-        height: 44,
-        width: 1.6,
-        margin: 0,
-      }),
-    [card.churchId],
-  );
+  // In braces: JsBarcode returns an object, which React would call as a cleanup and crash the page.
+  useEffect(() => {
+    JsBarcode(barcode.current, card.churchId, {
+      format: 'CODE128',
+      displayValue: false,
+      height: 44,
+      width: 1.6,
+      margin: 0,
+    });
+  }, [card.churchId]);
   return (
     <article className="id-card" aria-label={`Church ID of ${card.displayName}`}>
       <Window churchId={card.churchId} />
