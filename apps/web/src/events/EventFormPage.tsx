@@ -239,7 +239,9 @@ function EventForm({ event }: { event?: ChurchEvent }) {
             label="Opens"
             name="regOpensAt"
             type="datetime-local"
-            defaultValue={when(event?.regOpensAt ?? new Date().toISOString())}
+            defaultValue={when(
+              event?.regOpensAt ?? new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString(),
+            )}
             required
             error={error}
           />

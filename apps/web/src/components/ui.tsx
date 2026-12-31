@@ -9,13 +9,21 @@ interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   hint?: string;
   error?: ApiError | null;
 }
+const QUARTER_HOUR = 900; // seconds
 /** Shows the server's message for this field, next to the field. */
 export function Field({ label, hint, error, name, ...input }: FieldProps) {
   const id = useId();
   const problem = error?.problem.fields?.[name];
   const check = input.type === 'checkbox';
   const control = (
-    <input id={id} name={name} aria-invalid={!!problem} aria-describedby={`${id}-note`} {...input} />
+    <input
+      step={/time/.test(input.type ?? '') ? QUARTER_HOUR : undefined}
+      id={id}
+      name={name}
+      aria-invalid={!!problem}
+      aria-describedby={`${id}-note`}
+      {...input}
+    />
   );
   return (
     <div className={check ? 'field check' : 'field'}>
