@@ -438,6 +438,11 @@ td {
 tbody tr:last-child td {
   border-bottom: 0;
 }
+@media (min-width: 1200px) {
+  .row-links {
+    white-space: nowrap;
+  }
+}
 td[data-label='Church ID'] {
   white-space: nowrap;
 }
@@ -474,7 +479,7 @@ dd {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  width: min(78rem, calc(100% - 2rem));
+  width: min(94rem, calc(100% - 2rem));
   margin: 0.75rem auto 0;
   padding: 0.4rem 0.45rem 0.4rem 1rem;
   background: #fff;
@@ -660,7 +665,7 @@ dd {
   align-content: start;
   justify-items: start;
   flex: 1;
-  width: min(80rem, 100%);
+  width: min(96rem, 100%);
   margin: 0 auto;
   padding: 2.25rem 1rem 4rem;
 }
@@ -1801,7 +1806,7 @@ section > :is(dl, table, form) {
   flex-wrap: wrap;
   align-items: center;
   gap: 0 1.5rem;
-  width: min(78rem, 100%);
+  width: min(94rem, 100%);
   border-top: 1px solid var(--line);
 }
 .legal {

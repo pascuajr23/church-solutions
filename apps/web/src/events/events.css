@@ -1,7 +1,4 @@
 /* Events and serving. Shared surfaces and controls are in styles.css. */
-.shell > main:has(.events-page, .event-form) {
-  width: min(100rem, 100%);
-}
 .events-page,
 .event-open {
   display: grid;

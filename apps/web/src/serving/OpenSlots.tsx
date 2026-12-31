@@ -12,10 +12,14 @@ type OpenSlot = MyVolunteering['open'][number];
 const groups = (slots: OpenSlot[], key: 'eventId' | 'sessionId') =>
   [...new Set(slots.map((s) => s[key]))].map((id) => slots.filter((s) => s[key] === id));
 
+/** A weekly service has 26 dates planned, too many to scroll past. */
+const FEW = 4;
+
 /** Dates that still need people, under their event. */
 export function OpenSlots({ mine }: { mine: MyVolunteering }) {
   const [taking, setTaking] = useState<OpenSlot | null>(null);
   const [done, setDone] = useState('');
+  const [all, setAll] = useState<string[]>([]);
   const take = useAction('takeSlot', () => {
     setDone(`Your request was sent: ${taking!.role} at ${taking!.eventName}. You serve once it is approved.`);
     setTaking(null);
@@ -38,41 +42,48 @@ export function OpenSlots({ mine }: { mine: MyVolunteering }) {
             </span>
           </summary>
           <ul className="serve-list">
-            {groups(slots, 'sessionId').map((roles) => {
-              const s = roles[0]!;
-              return (
-                <li key={s.sessionId}>
-                  <DateTile iso={s.startsAt} />
-                  <div>
-                    <strong>{longDate(s.startsAt)}</strong>
-                    <span className="hint">
-                      {s.sessionName && `${s.sessionName}, `}
-                      {time(s.startsAt)}
-                    </span>
-                    {roles.map((r) => (
-                      <span key={r.role} className="serve-role">
-                        <span>
-                          {r.role}{' '}
-                          <span className="hint">
-                            {r.left} {r.left === 1 ? 'place' : 'places'} left
-                          </span>
-                        </span>
-                        <button
-                          aria-label={`Ask to serve: ${r.role}, ${r.eventName}, ${longDate(r.startsAt)}, ${time(r.startsAt)}`}
-                          onClick={() => {
-                            setDone('');
-                            setTaking(r);
-                          }}
-                        >
-                          Ask to serve
-                        </button>
+            {groups(slots, 'sessionId')
+              .slice(0, all.includes(slots[0]!.eventId) ? undefined : FEW)
+              .map((roles) => {
+                const s = roles[0]!;
+                return (
+                  <li key={s.sessionId}>
+                    <DateTile iso={s.startsAt} />
+                    <div>
+                      <strong>{longDate(s.startsAt)}</strong>
+                      <span className="hint">
+                        {s.sessionName && `${s.sessionName}, `}
+                        {time(s.startsAt)}
                       </span>
-                    ))}
-                  </div>
-                </li>
-              );
-            })}
+                      {roles.map((r) => (
+                        <span key={r.role} className="serve-role">
+                          <span>
+                            {r.role}{' '}
+                            <span className="hint">
+                              {r.left} {r.left === 1 ? 'place' : 'places'} left
+                            </span>
+                          </span>
+                          <button
+                            aria-label={`Ask to serve: ${r.role}, ${r.eventName}, ${longDate(r.startsAt)}, ${time(r.startsAt)}`}
+                            onClick={() => {
+                              setDone('');
+                              setTaking(r);
+                            }}
+                          >
+                            Ask to serve
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </li>
+                );
+              })}
           </ul>
+          {groups(slots, 'sessionId').length > FEW && !all.includes(slots[0]!.eventId) && (
+            <button className="link" onClick={() => setAll([...all, slots[0]!.eventId])}>
+              Show all {groups(slots, 'sessionId').length} dates
+            </button>
+          )}
         </details>
       ))}
       {taking && (

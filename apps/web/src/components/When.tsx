@@ -1,11 +1,11 @@
 import { MapPin } from './icons';
-import { dateOf, dateRange, dayOf, longDate, monthOf, shortDate, time } from '../lib';
+import { dateOf, dateRange, dateTime, dayOf, longDate, monthOf, time } from '../lib';
 
 const sameDay = (a: string, b: string) => dateOf(a) === dateOf(b);
 export const timeRange = (startsAt: string, endsAt: string) =>
   sameDay(startsAt, endsAt)
     ? `${time(startsAt)} – ${time(endsAt)}`
-    : `${time(startsAt)} – ${shortDate(endsAt)}, ${time(endsAt)}`;
+    : `${dateTime(startsAt)} until ${dateTime(endsAt)}`;
 
 /** The date as a tile, so a list of events can be scanned by date. */
 export const DateTile = ({ iso }: { iso: string }) => (
@@ -46,11 +46,17 @@ export function When({ startsAt, endsAt, place, sessions = [], sessionCount = 1 
         <div className="when-one">
           <DateTile iso={startsAt} />
           <span>
-            <strong>{sessionCount > 1 ? dateRange(startsAt, endsAt) : longDate(startsAt)}</strong>
+            <strong>
+              {sessionCount > 1 || !sameDay(startsAt, endsAt)
+                ? dateRange(startsAt, endsAt)
+                : longDate(startsAt)}
+            </strong>
             <span className="hint">
               {sessionCount > 1
                 ? `${sessionCount} sessions, first at ${time(startsAt)}`
-                : timeRange(startsAt, endsAt)}
+                : sameDay(startsAt, endsAt)
+                  ? timeRange(startsAt, endsAt)
+                  : `Starts ${time(startsAt)}, ends ${time(endsAt)}`}
             </span>
           </span>
         </div>

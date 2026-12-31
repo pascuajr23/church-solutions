@@ -113,7 +113,7 @@ export function Accounts({
                     <td data-label="Status">
                       <Status value={u.status} />
                     </td>
-                    <td>
+                    <td className="row-links">
                       {u.id === me.id
                         ? can('dgroup.manage') && (
                             <button className="link" onClick={() => setEditing(u)}>

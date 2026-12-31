@@ -13,7 +13,8 @@ import { useAction, useApi } from '../api';
 import { CardWithActions } from '../components/IdCard';
 import { ReprintButton } from '../components/ReprintCard';
 import { Banner, ErrorBanner, Field, Loaded, Status } from '../components/ui';
-import { dateTime, fieldText, longDate, sameText, sessionLabel, time } from '../lib';
+import { dateTime, fieldText, longDate, sameText, sessionLabel } from '../lib';
+import { timeRange } from '../components/When';
 import { useSettings } from '../session';
 import { NeedsForm } from './NeedsForm';
 import { SessionPicks } from './SessionPicks';
@@ -120,7 +121,7 @@ export function VolunteersTab({ event }: { event: ChurchEvent }) {
             <h2>{longDate(session.startsAt)}</h2>
             <p className="hint">
               {session.name && `${session.name}, `}
-              {time(session.startsAt)} – {time(session.endsAt)}
+              {timeRange(session.startsAt, session.endsAt)}
             </p>
           </div>
           {editable && (
