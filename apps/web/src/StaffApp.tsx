@@ -1,4 +1,4 @@
-import { Link, Navigate, Route, Routes } from 'react-router';
+import { Link, Route, Routes } from 'react-router';
 import { AuditPage } from './admin/AuditPage';
 import { LocationsPage } from './admin/LocationsPage';
 import { RolesPage } from './admin/RolesPage';
@@ -14,8 +14,7 @@ import { AttendeePage } from './pages/AttendeePage';
 import { AttendeesPage } from './pages/AttendeesPage';
 import { Layout } from './pages/Layout';
 import { AccountPage, LoginPage, SetPasswordPage } from './pages/LoginPages';
-import { ServingPage } from './serving/ServingPage';
-import { RequireLogin, useCan } from './session';
+import { RequireLogin } from './session';
 
 const NotFound = () => (
   <>
@@ -25,9 +24,6 @@ const NotFound = () => (
     </Link>
   </>
 );
-
-/** Where everyone lands after signing in. Volunteers without access to events go to their own page. */
-const Start = () => (useCan()('event.read') ? <EventsPage /> : <Navigate to="/serving" replace />);
 
 export default function StaffApp() {
   return (
@@ -50,8 +46,7 @@ export default function StaffApp() {
         }
       >
         <Route path="/account" element={<AccountPage />} />
-        <Route path="/events" element={<Start />} />
-        <Route path="/serving" element={<ServingPage />} />
+        <Route path="/events" element={<EventsPage />} />
         <Route path="/events/new" element={<EventFormPage />} />
         <Route path="/events/:id/edit" element={<EventFormPage />} />
         <Route path="/events/:id/:tab?" element={<EventPage />} />

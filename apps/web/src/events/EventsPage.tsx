@@ -1,15 +1,20 @@
-import type { ChurchEvent } from '@church/api-contract';
+import type { ChurchEvent, MyVolunteering } from '@church/api-contract';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useApi } from '../api';
 import { Headline, Loaded, Status } from '../components/ui';
+import { MyServing } from '../serving/MyServing';
 import { dayOf, longDate, monthOf, time } from '../lib';
 import { useCan } from '../session';
 
+const VIEWS = { upcoming: 'Current and upcoming', past: 'Past', mine: 'Where I serve' };
+
+/** Where everyone lands after signing in. Without access to events, it shows only where they serve. */
 export function EventsPage() {
-  const [when, setWhen] = useState<'upcoming' | 'past'>('upcoming');
-  const events = useApi<ChurchEvent[]>('listEvents', undefined, { when });
   const can = useCan();
+  const all = can('event.read');
+  const [view, setView] = useState<keyof typeof VIEWS>(all ? 'upcoming' : 'mine');
+  const unread = useApi<MyVolunteering>('myVolunteering').data?.notices.length;
   return (
     <>
       <div className="title-row">
@@ -25,41 +30,51 @@ export function EventsPage() {
           </div>
         )}
       </div>
-      <div className="tabs" role="group" aria-label="Which events">
-        {(['upcoming', 'past'] as const).map((w) => (
-          <button key={w} aria-pressed={when === w} onClick={() => setWhen(w)}>
-            {w === 'upcoming' ? 'Current and upcoming' : 'Past'}
-          </button>
-        ))}
-      </div>
-      <Loaded of={events}>
-        {(list) => {
-          const weekly = list.filter((e) => e.recurring);
-          const single = list.filter((e) => !e.recurring);
-          return (
-            <>
-              {weekly.length > 0 && (
-                <section>
-                  <h2>Weekly services</h2>
-                  <EventList events={weekly} />
-                </section>
-              )}
-              {weekly.length > 0 && single.length > 0 && <h2>One-time events</h2>}
-              {single.length > 0 && <EventList events={single} />}
-              {!list.length && (
-                <p>
-                  {when === 'past'
-                    ? 'No past events.'
-                    : can('event.manage')
-                      ? 'No upcoming events. Create one to get its registration link and QR code.'
-                      : 'No upcoming events.'}
-                </p>
-              )}
-            </>
-          );
-        }}
-      </Loaded>
+      {all && (
+        <div className="tabs" role="group" aria-label="Which events">
+          {(Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map((v) => (
+            <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>
+              {VIEWS[v]}
+              {v === 'mine' && !!unread && ` (${unread} new)`}
+            </button>
+          ))}
+        </div>
+      )}
+      {view === 'mine' ? <MyServing /> : <Events when={view} />}
     </>
+  );
+}
+
+function Events({ when }: { when: 'upcoming' | 'past' }) {
+  const can = useCan();
+  return (
+    <Loaded of={useApi<ChurchEvent[]>('listEvents', undefined, { when })}>
+      {(list) => {
+        const weekly = list.filter((e) => e.recurring);
+        const single = list.filter((e) => !e.recurring);
+        return (
+          <>
+            {weekly.length > 0 && (
+              <section>
+                <h2>Weekly services</h2>
+                <EventList events={weekly} />
+              </section>
+            )}
+            {weekly.length > 0 && single.length > 0 && <h2>One-time events</h2>}
+            {single.length > 0 && <EventList events={single} />}
+            {!list.length && (
+              <p>
+                {when === 'past'
+                  ? 'No past events.'
+                  : can('event.manage')
+                    ? 'No upcoming events. Create one to get its registration link and QR code.'
+                    : 'No upcoming events.'}
+              </p>
+            )}
+          </>
+        );
+      }}
+    </Loaded>
   );
 }
 
@@ -84,7 +99,8 @@ function EventList({ events }: { events: ChurchEvent[] }) {
             <p>
               <Status value={e.status} />
               {!e.recurring &&
-                ` ${e.registeredCount} registered${e.capacity !== null ? ` of ${e.capacity}` : ''}, ${e.checkedInCount} checked in`}
+                ` ${e.registeredCount} registered${e.capacity !== null ? ` of ${e.capacity}` : ''}, ${e.checkedInCount} checked in,`}{' '}
+              {e.volunteerCount} {e.volunteerCount === 1 ? 'volunteer' : 'volunteers'}
             </p>
           </div>
           <div className="actions">

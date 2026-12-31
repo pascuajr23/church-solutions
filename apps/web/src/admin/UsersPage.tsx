@@ -6,9 +6,34 @@ import { Banner, Dialog, ErrorBanner, Field, Loaded, Status } from '../component
 import { dateTime, fieldText } from '../lib';
 import { useCan, useMe } from '../session';
 
+interface Person {
+  id: string;
+  label: string;
+}
 const linkFor = (token: string) => `${location.origin}/set-password#${token}`;
 
-export function UsersPage() {
+export const UsersPage = () => (
+  <>
+    <h1>Staff</h1>
+    <Accounts show={() => true} />
+  </>
+);
+
+/** Accounts from before everyone had a church record. The section goes away once all are linked. */
+export function UnlinkedAccounts() {
+  const users = useApi<User[]>('listUsers');
+  if (!users.data?.some((u) => !u.attendeeId)) return null;
+  return (
+    <section>
+      <h2>Staff accounts without a church record</h2>
+      <p>Choose Edit to connect each one to the right person above.</p>
+      <Accounts show={(u) => !u.attendeeId} />
+    </section>
+  );
+}
+
+/** Shows some of the accounts. With a person, it can also give them one. */
+export function Accounts({ show, person }: { show: (u: User) => boolean; person?: Person }) {
   const me = useMe();
   const can = useCan();
   const users = useApi<User[]>('listUsers');
@@ -21,12 +46,6 @@ export function UsersPage() {
   });
   return (
     <>
-      <div className="title-row">
-        <h1>Staff</h1>
-        <button className="primary" onClick={() => setEditing('new')}>
-          Add staff member
-        </button>
-      </div>
       {link && (
         <Banner tone="good">
           <strong>Send this link to {link.name}</strong>
@@ -38,62 +57,68 @@ export function UsersPage() {
         </Banner>
       )}
       <Loaded of={users}>
-        {(list) => (
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Church ID</th>
-                <th>Email</th>
-                <th>Roles</th>
-                <th>Last sign-in</th>
-                <th>Status</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((u) => (
-                <tr key={u.id}>
-                  <td data-label="Name">{u.fullName}</td>
-                  <td data-label="Church ID">
-                    {u.churchId ?? <span className="status warn">Not linked</span>}
-                  </td>
-                  <td data-label="Email">{u.email}</td>
-                  <td data-label="Roles">{u.roles.map((r) => r.name).join(', ') || 'None'}</td>
-                  <td data-label="Last sign-in">
-                    {u.lastLoginAt ? dateTime(u.lastLoginAt) : 'Never'}
-                    {u.mfaEnabled && ', two-step on'}
-                  </td>
-                  <td data-label="Status">
-                    <Status value={u.status} />
-                  </td>
-                  <td>
-                    {u.id === me.id ? (
-                      can('dgroup.manage') && (
-                        <button className="link" onClick={() => setEditing(u)}>
-                          Church record
-                        </button>
-                      )
-                    ) : (
-                      <>
-                        <button className="link" onClick={() => setEditing(u)}>
-                          Edit
-                        </button>{' '}
-                        <button className="link" onClick={() => setResetting(u)}>
-                          New sign-in link
-                        </button>
-                      </>
-                    )}
-                  </td>
+        {(all) => {
+          const list = all.filter(show);
+          return !list.length ? (
+            person && <button onClick={() => setEditing('new')}>Give staff access</button>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Church ID</th>
+                  <th>Email</th>
+                  <th>Roles</th>
+                  <th>Last sign-in</th>
+                  <th>Status</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+              </thead>
+              <tbody>
+                {list.map((u) => (
+                  <tr key={u.id}>
+                    <td data-label="Name">{u.fullName}</td>
+                    <td data-label="Church ID">
+                      {u.churchId ?? <span className="status warn">Not linked</span>}
+                    </td>
+                    <td data-label="Email">{u.email}</td>
+                    <td data-label="Roles">{u.roles.map((r) => r.name).join(', ') || 'None'}</td>
+                    <td data-label="Last sign-in">
+                      {u.lastLoginAt ? dateTime(u.lastLoginAt) : 'Never'}
+                      {u.mfaEnabled && ', two-step on'}
+                    </td>
+                    <td data-label="Status">
+                      <Status value={u.status} />
+                    </td>
+                    <td>
+                      {u.id === me.id ? (
+                        can('dgroup.manage') && (
+                          <button className="link" onClick={() => setEditing(u)}>
+                            Church record
+                          </button>
+                        )
+                      ) : (
+                        <>
+                          <button className="link" onClick={() => setEditing(u)}>
+                            Edit
+                          </button>{' '}
+                          <button className="link" onClick={() => setResetting(u)}>
+                            New sign-in link
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        }}
       </Loaded>
       {editing && (
         <EditUser
           user={editing === 'new' ? undefined : editing}
+          owner={person}
           self={editing !== 'new' && editing.id === me.id}
           onClose={() => setEditing(null)}
           onLink={(name, token) => setLink({ name, url: linkFor(token) })}
@@ -120,11 +145,13 @@ export function UsersPage() {
 
 function EditUser({
   user,
+  owner,
   self,
   onClose,
   onLink,
 }: {
   user?: User;
+  owner?: Person;
   /** Nobody can change their own roles or status. */
   self: boolean;
   onClose: () => void;
@@ -132,7 +159,11 @@ function EditUser({
 }) {
   const roles = useApi<Role[]>('listRoles');
   const [person, setPerson] = useState(
-    user?.attendeeId ? { id: user.attendeeId, label: `${user.fullName}, ${user.churchId}` } : null,
+    user?.attendeeId
+      ? { id: user.attendeeId, label: `${user.fullName}, ${user.churchId}` }
+      : !user && owner
+        ? owner
+        : null,
   );
   const [missing, setMissing] = useState(false);
   const create = useAction<'createUser', OneTimeLink>('createUser');
@@ -163,8 +194,8 @@ function EditUser({
   const { error, isPending } = user ? update : create;
   return (
     <Dialog
-      title={user ? `Edit ${user.fullName}` : 'Add staff member'}
-      confirm={user ? 'Save changes' : 'Add staff member'}
+      title={user ? `Edit ${user.fullName}` : 'Give staff access'}
+      confirm={user ? 'Save changes' : 'Give access'}
       busy={isPending}
       error={error}
       onClose={onClose}
@@ -187,8 +218,8 @@ function EditUser({
             }}
           />
           <p className="hint">
-            Staff use the same Church ID as everyone else. If they have no record yet, add them under
-            Attendees first.
+            Staff use the same Church ID as everyone else. If they have no record yet, add them under People
+            first.
           </p>
         </>
       )}

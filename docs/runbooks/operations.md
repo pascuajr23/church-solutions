@@ -49,8 +49,8 @@ Send the public domain to `BIND_ADDRESS:PORT` over HTTPS. The camera only works 
 
 ## After deploying sessions, volunteers and D-groups
 
-- Staff accounts made earlier have no church record yet. Link each one under Staff, Edit. A D-group leader sees no D-groups until their account is linked.
-- Roles that administrators renamed or made themselves do not get the new D-group permissions. Add them under Roles.
+- Staff accounts made earlier have no church record yet. Link each one at the bottom of the People page, Edit. A D-group leader sees no D-groups until their account is linked.
+- Roles that administrators renamed or made themselves do not get the new D-group permissions. Add them under Settings, Roles.
 
 ## Before an event
 

@@ -13,6 +13,9 @@ ALTER TABLE events ALTER COLUMN reg_opens_at DROP NOT NULL, ALTER COLUMN reg_clo
 ALTER TABLE events ADD CONSTRAINT registration_period
   CHECK (recurring = (reg_opens_at IS NULL) AND recurring = (reg_closes_at IS NULL));
 
+-- The kinds of volunteer work someone does, such as usher or sound.
+ALTER TABLE attendees ADD COLUMN volunteer_roles text[] NOT NULL DEFAULT '{}';
+
 CREATE TABLE locations (
   id uuid PRIMARY KEY,
   name text NOT NULL CONSTRAINT one_location_name UNIQUE,
@@ -156,7 +159,7 @@ DECLARE
   field constant text := '(?:"(?:[^"]|"")*"|[^",\r\n]*)';
 BEGIN
   SELECT ARRAY[lower(first_name), lower(last_name)] INTO person_names FROM attendees WHERE id = target;
-  UPDATE attendees SET status = 'erased', first_name = 'Removed', last_name = 'person', birth_date = '1900-01-01',
+  UPDATE attendees SET volunteer_roles = '{}', status = 'erased', first_name = 'Removed', last_name = 'person', birth_date = '1900-01-01',
     phone = NULL, phone_normalized = NULL, email = NULL, guardian_attendee_id = NULL, guardian_name = NULL,
     guardian_phone = NULL, guardian_consent_at = NULL, guardian_consent_by = NULL, guardian_verified_at = NULL,
     guardian_verified_by = NULL, updated_at = now(), updated_by = erased_by

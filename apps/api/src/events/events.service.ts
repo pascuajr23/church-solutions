@@ -25,6 +25,8 @@ const SELECT = `SELECT e.id, event_code, e.name, description, location_text, loc
     e.branch_id, b.name AS branch_name, checkin_opens_minutes_before, checkin_closes_minutes_after, version,
     (SELECT count(*)::int FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered') AS registered_count,
     (SELECT count(DISTINCT attendee_id)::int FROM attendance_records t WHERE t.event_id = e.id AND t.status = 'valid') AS checked_in_count,
+    (SELECT count(DISTINCT v.attendee_id)::int FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id
+     WHERE s.event_id = e.id AND (NOT e.recurring OR s.ends_at > now())) AS volunteer_count,
     recurring,
     COALESCE((SELECT json_agg(json_build_object('id', s.id, 'name', s.name, 'startsAt', ${iso('s.starts_at')}, 'endsAt', ${iso('s.ends_at')},
         'checkedInCount', (SELECT count(*) FROM attendance_records t WHERE t.session_id = s.id AND t.status = 'valid')) ORDER BY s.starts_at, s.id)

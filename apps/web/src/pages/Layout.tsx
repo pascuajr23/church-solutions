@@ -5,26 +5,27 @@ import { useCan, useSettings } from '../session';
 
 /** No permissions listed means every signed-in user. */
 const LINKS: [string, string, Permission[]][] = [
-  ['/events', 'Events', ['event.read']],
-  ['/serving', 'Serving', []],
+  ['/events', 'Events', []],
   ['/locations', 'Locations', ['event.manage', 'location.manage']],
 ];
 
-/** One menu item each, with the pages as tabs inside. */
-const GROUPS: { name: string; pages: [string, string, Permission[]][] }[] = [
+/** One menu item each. */
+const GROUPS: { name: string; tabs?: boolean; pages: [string, string, Permission[]][] }[] = [
   {
     name: 'People',
+    // One list, so no tabs. The later pages are for those who may not see that list.
     pages: [
-      ['/attendees', 'Attendees', ['attendee.read']],
+      ['/attendees', 'People', ['attendee.read']],
       ['/dgroups', 'D-groups', ['dgroup.manage', 'dgroup.lead']],
       ['/admin/users', 'Staff', ['user.manage']],
-      ['/admin/roles', 'Roles', ['role.manage']],
     ],
   },
   {
     name: 'Settings',
+    tabs: true,
     pages: [
       ['/admin/settings', 'Church', ['settings.manage']],
+      ['/admin/roles', 'Roles', ['role.manage']],
       ['/admin/audit-log', 'Audit log', ['audit.read']],
       ['/account', 'My account', []],
     ],
@@ -57,13 +58,13 @@ export function Layout() {
             key={to}
             to={to}
             aria-label={
-              to === '/serving' && unread
+              to === '/events' && unread
                 ? `${label}, ${unread} unread ${unread === 1 ? 'notice' : 'notices'}`
                 : undefined
             }
           >
             {label}
-            {to === '/serving' && !!unread && <span className="count">{unread}</span>}
+            {to === '/events' && !!unread && <span className="count">{unread}</span>}
           </NavLink>
         ))}
         {groups.map((g) => (
@@ -83,7 +84,7 @@ export function Layout() {
         </div>
       </nav>
       <main>
-        {open && open.pages.length > 1 && (
+        {open?.tabs && open.pages.length > 1 && (
           <nav className="tabs no-print" aria-label={open.name}>
             {open.pages.map(([to, label]) => (
               <NavLink key={to} to={to}>

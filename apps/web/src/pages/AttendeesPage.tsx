@@ -2,6 +2,7 @@ import type { Attendee, IssuedId, Page } from '@church/api-contract';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useDeferredValue, useState } from 'react';
 import { Link } from 'react-router';
+import { UnlinkedAccounts } from '../admin/UsersPage';
 import { type ApiError, call } from '../api';
 import { CardWithActions } from '../components/IdCard';
 import { NewAttendeeForm } from '../components/NewAttendeeForm';
@@ -11,13 +12,14 @@ import { useCan, useSettings } from '../session';
 export function AttendeesPage() {
   const [term, setTerm] = useState('');
   const q = useDeferredValue(term);
+  const [show, setShow] = useState('');
   const [adding, setAdding] = useState(false);
   const [issued, setIssued] = useState<IssuedId | null>(null);
   const can = useCan();
   const { churchName } = useSettings();
   const list = useInfiniteQuery<Page<Attendee>, ApiError, Attendee[], string[], string | undefined>({
-    queryKey: ['listAttendees', q],
-    queryFn: ({ pageParam }) => call('listAttendees', { query: { q, cursor: pageParam } }),
+    queryKey: ['listAttendees', q, show],
+    queryFn: ({ pageParam }) => call('listAttendees', { query: { q, show, cursor: pageParam } }),
     initialPageParam: undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     select: (data) => data.pages.flatMap((p) => p.items),
@@ -38,7 +40,7 @@ export function AttendeesPage() {
   if (adding)
     return (
       <>
-        <h1>New attendee</h1>
+        <h1>Add person</h1>
         <NewAttendeeForm
           onCancel={() => setAdding(false)}
           onCreated={(card) => {
@@ -55,23 +57,42 @@ export function AttendeesPage() {
   return (
     <>
       <div className="title-row">
-        <h1>Attendees</h1>
-        {can('attendee.create') && (
-          <button className="primary" onClick={() => setAdding(true)}>
-            New attendee
-          </button>
-        )}
+        <h1>People</h1>
+        <div className="actions">
+          {can('dgroup.manage', 'dgroup.lead') && (
+            <Link className="button" to="/dgroups">
+              D-group tree
+            </Link>
+          )}
+          {can('attendee.create') && (
+            <button className="primary" onClick={() => setAdding(true)}>
+              Add person
+            </button>
+          )}
+        </div>
       </div>
-      <label className="search">
-        Search by name, phone or Church ID
-        <input type="search" value={term} onChange={(e) => setTerm(e.target.value)} />
-      </label>
+      <p>Open someone to set their D-group, volunteer work and staff access.</p>
+      <div className="filters">
+        <label className="search">
+          Search by name, phone or Church ID
+          <input type="search" value={term} onChange={(e) => setTerm(e.target.value)} />
+        </label>
+        <label>
+          Show
+          <select value={show} onChange={(e) => setShow(e.target.value)}>
+            <option value="">Everyone</option>
+            <option value="volunteers">Volunteers</option>
+            <option value="staff">Staff</option>
+            <option value="no-dgroup">Not in a D-group</option>
+          </select>
+        </label>
+      </div>
       <ErrorBanner error={list.error} />
       {list.data?.length === 0 && (
         <p>
-          {q
+          {q || show
             ? 'Nobody matches that search.'
-            : 'Nobody is registered yet. Add the first attendee, or share an event registration link.'}
+            : 'Nobody is registered yet. Add the first person, or share an event registration link.'}
         </p>
       )}
       {!!list.data?.length && (
@@ -82,7 +103,9 @@ export function AttendeesPage() {
               <th>Church ID</th>
               <th>Age</th>
               <th>Phone</th>
-              <th>Satellite</th>
+              <th>D-group</th>
+              <th>Volunteer</th>
+              <th>Staff role</th>
               <th>Status</th>
             </tr>
           </thead>
@@ -105,7 +128,11 @@ export function AttendeesPage() {
                   )}
                 </td>
                 <td data-label="Phone">{a.phone ?? 'None'}</td>
-                <td data-label="Satellite">{a.branchName}</td>
+                <td data-label="D-group">{a.dgroup?.name ?? 'None'}</td>
+                <td data-label="Volunteer">{a.volunteerRoles.join(', ') || 'None'}</td>
+                <td data-label="Staff role">
+                  {a.staffRoles ? a.staffRoles.join(', ') || 'No roles' : 'None'}
+                </td>
                 <td data-label="Status">
                   <Status value={a.status} />
                 </td>
@@ -119,6 +146,7 @@ export function AttendeesPage() {
           Show more
         </button>
       )}
+      {can('user.manage') && <UnlinkedAccounts />}
     </>
   );
 }

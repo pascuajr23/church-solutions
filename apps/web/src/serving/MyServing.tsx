@@ -1,7 +1,7 @@
 import type { MyVolunteering, ServingSlot, VolunteerNotice } from '@church/api-contract';
 import { useState } from 'react';
 import { queryClient, useAction, useApi } from '../api';
-import { Banner, Dialog, ErrorBanner, Headline, Loaded, Reason } from '../components/ui';
+import { Banner, Dialog, ErrorBanner, Loaded, Reason } from '../components/ui';
 import { fieldText, longDate, time } from '../lib';
 
 type Assignment = MyVolunteering['assignments'][number];
@@ -15,14 +15,10 @@ const groupBy = (slots: OpenSlot[], key: 'eventId' | 'sessionId') =>
 /** After a refusal the slots on screen are out of date. */
 const refresh = () => void queryClient.invalidateQueries({ queryKey: ['myVolunteering'] });
 
-export function ServingPage() {
-  return (
-    <>
-      <Headline>Where you serve</Headline>
-      <Loaded of={useApi<MyVolunteering>('myVolunteering')}>{(mine) => <Serving mine={mine} />}</Loaded>
-    </>
-  );
-}
+/** Part of the Events page. */
+export const MyServing = () => (
+  <Loaded of={useApi<MyVolunteering>('myVolunteering')}>{(mine) => <Serving mine={mine} />}</Loaded>
+);
 
 function Serving({ mine }: { mine: MyVolunteering }) {
   const [changing, setChanging] = useState<Assignment | null>(null);

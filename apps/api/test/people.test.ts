@@ -36,7 +36,7 @@ test('a staff account belongs to one church record and takes its name from it', 
   const erase = { churchId: p.churchId, reason: 'Asked' };
   const refused = await w.admin.post(`/attendees/${p.id}/erase`, erase);
   expectError(refused, 'CONFLICT');
-  assert.match(refused.body.title, /Staff page/);
+  assert.match(refused.body.title, /their page/);
 
   ok(await patchUser(w.admin, id, { attendeeId: null, fullName: 'Old Account' }));
   user = await account(id);
@@ -247,8 +247,11 @@ test('erasing someone takes them off volunteer lists and out of D-groups', async
   const parent = await newGroup((await newPerson()).id);
   const led = await newGroup(p.id);
   ok(await add(w.admin, parent, p.id));
+  const volunteers = async () => ok(await w.admin.get(`/events/${id}`)).volunteerCount;
+  assert.equal(await volunteers(), 1);
   ok(await w.admin.post(`/attendees/${p.id}/erase`, { churchId: p.churchId, reason: 'Asked' }));
   assert.equal(ok(await w.admin.get(`/events/${id}/volunteers`)).length, 0);
+  assert.equal(await volunteers(), 0);
   assert.equal(ok(await w.admin.get(`/dgroups/${parent}`)).memberCount, 0);
   const orphan = ok(await w.admin.get(`/dgroups/${led}`));
   assert.deepEqual([orphan.leaderId, orphan.leaderName, orphan.parentId], [null, null, null]);
@@ -544,4 +547,35 @@ test('an issued card can be shown again by those allowed, without a new QR code'
   ok(await w.admin.post(`/attendees/${p.id}/erase`, { churchId: p.churchId, reason: 'Asked' }));
   expectError(await show(), 'NOT_FOUND');
   expectError(await show(w.admin, randomUUID()), 'NOT_FOUND');
+});
+
+test('the people list shows and filters D-group, volunteer work and staff role', async () => {
+  const s = await w.staff('Minister Head');
+  const p = await newPerson({ firstName: 'Quirina', lastName: 'Unico' });
+  ok(await patchUser(w.admin, s.id, { attendeeId: p.id }));
+  const plain = await newPerson({ firstName: 'Quirina', lastName: 'Dos' });
+  const group = await newGroup((await newPerson()).id, 'Quiet');
+  ok(await add(w.admin, group, p.id));
+  const record = await profile(p.id);
+  const save = (volunteerRoles?: string[]) =>
+    w.admin.send('PATCH', `/attendees/${p.id}`, { ...record, volunteerRoles });
+  ok(await save(['Usher', 'Sound']));
+  ok(await save());
+  const find = async (show = '') =>
+    ok(await w.admin.get(`/attendees?q=Quirina&show=${show}`)).items as {
+      id: string;
+      dgroup: unknown;
+      volunteerRoles: string[];
+      staffRoles: string[] | null;
+    }[];
+  assert.equal((await find()).length, 2);
+  for (const show of ['staff', 'volunteers'])
+    assert.deepEqual(
+      (await find(show)).map((x) => [x.id, x.dgroup, x.volunteerRoles, x.staffRoles]),
+      [[p.id, { id: group, name: 'Quiet' }, ['Usher', 'Sound'], ['Minister Head']]],
+    );
+  assert.deepEqual(
+    (await find('no-dgroup')).map((x) => x.id),
+    [plain.id],
+  );
 });

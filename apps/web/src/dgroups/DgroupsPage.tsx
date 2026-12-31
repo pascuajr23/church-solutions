@@ -50,6 +50,11 @@ export function DgroupsPage() {
   const [adding, setAdding] = useState(false);
   return (
     <>
+      {can('attendee.read') && (
+        <p>
+          <Link to="/attendees">All people</Link>
+        </p>
+      )}
       <div className="title-row">
         <Headline>Our D-groups</Headline>
         {can('dgroup.manage') && (

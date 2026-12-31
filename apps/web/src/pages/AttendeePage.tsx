@@ -1,6 +1,7 @@
-import type { AttendeeDetail, Branch, IssuedId } from '@church/api-contract';
+import type { AttendeeDetail, Branch, DgroupSummary, IssuedId } from '@church/api-contract';
 import { type FormEvent, useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { Accounts } from '../admin/UsersPage';
 import { useAction, useApi } from '../api';
 import { CardWithActions, Window } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
@@ -22,7 +23,7 @@ function Profile({ person }: { person: AttendeeDetail }) {
   const params = { id: person.id };
   const can = useCan();
   const { churchName } = useSettings();
-  const [mode, setMode] = useState<'view' | 'edit' | 'rotate' | 'erase'>('view');
+  const [mode, setMode] = useState<'view' | 'edit' | 'rotate' | 'erase' | 'dgroup'>('view');
   const [card, setCard] = useState<IssuedId | null>(null);
   const rotate = useAction<'rotateQr', IssuedId>('rotateQr', (issued) => {
     setCard(issued);
@@ -45,7 +46,7 @@ function Profile({ person }: { person: AttendeeDetail }) {
   return (
     <>
       <p>
-        <Link to="/attendees">All attendees</Link>
+        <Link to="/attendees">All people</Link>
       </p>
       <div className="title-row">
         <h1>
@@ -114,7 +115,20 @@ function Profile({ person }: { person: AttendeeDetail }) {
         {!erased && (
           <div>
             <dt>D-group</dt>
-            <dd>{person.dgroup ? groupName(person.dgroup) : 'None'}</dd>
+            <dd>
+              {person.dgroup ? groupName(person.dgroup) : 'None'}{' '}
+              {can('dgroup.manage') && (
+                <button className="link" onClick={() => setMode('dgroup')}>
+                  Change
+                </button>
+              )}
+            </dd>
+          </div>
+        )}
+        {!erased && (
+          <div>
+            <dt>Volunteer work</dt>
+            <dd>{person.volunteerRoles.join(', ') || 'None'}</dd>
           </div>
         )}
         {person.leads.length > 0 && (
@@ -130,13 +144,25 @@ function Profile({ person }: { person: AttendeeDetail }) {
             </dd>
           </div>
         )}
-        {person.staffRoles && (
+        {person.staffRoles && !can('user.manage') && (
           <div>
             <dt>Staff account</dt>
             <dd>{person.staffRoles.join(', ') || 'No roles'}</dd>
           </div>
         )}
       </dl>
+      {!erased && can('user.manage') && (
+        <section>
+          <h2>Staff access</h2>
+          <Accounts
+            show={(u) => u.attendeeId === person.id}
+            person={{
+              id: person.id,
+              label: `${person.firstName} ${person.lastName}, ${person.churchId}`,
+            }}
+          />
+        </section>
+      )}
       {person.isMinor && guardian && (
         <section>
           <h2>Parent or guardian</h2>
@@ -212,6 +238,7 @@ function Profile({ person }: { person: AttendeeDetail }) {
           </table>
         )}
       </section>
+      {mode === 'dgroup' && <ChangeDgroup person={person} onClose={() => setMode('view')} />}
       {mode === 'rotate' && (
         <Dialog
           title="Issue a new QR code"
@@ -267,6 +294,46 @@ function Profile({ person }: { person: AttendeeDetail }) {
   );
 }
 
+function ChangeDgroup({ person, onClose }: { person: AttendeeDetail; onClose: () => void }) {
+  const groups = useApi<DgroupSummary[]>('listDgroups');
+  const add = useAction('addDgroupMember', onClose);
+  const remove = useAction('removeDgroupMember', onClose);
+  const save = (form: FormData) => {
+    const id = fieldText(form, 'dgroup');
+    if (id === (person.dgroup?.id ?? '')) onClose();
+    else if (id) add.mutate({ params: { id }, body: { attendeeId: person.id, move: true } });
+    else remove.mutate({ params: { id: person.dgroup!.id }, body: { attendeeId: person.id } });
+  };
+  return (
+    <Dialog
+      title={`D-group of ${person.firstName} ${person.lastName}`}
+      confirm="Save D-group"
+      busy={add.isPending || remove.isPending}
+      error={add.error ?? remove.error}
+      onClose={onClose}
+      onConfirm={save}
+    >
+      <Loaded of={groups}>
+        {(list) => (
+          <div className="field">
+            <label htmlFor="dgroup">Member of</label>
+            <select id="dgroup" name="dgroup" defaultValue={person.dgroup?.id ?? ''}>
+              <option value="">No D-group</option>
+              {list.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                  {g.leaderName && `, led by ${g.leaderName}`}
+                </option>
+              ))}
+            </select>
+            <span className="hint">Any D-groups this person leads move along with them.</span>
+          </div>
+        )}
+      </Loaded>
+    </Dialog>
+  );
+}
+
 function Edit({ person, onClose }: { person: AttendeeDetail; onClose: () => void }) {
   const branches = useApi<Branch[]>('listBranches');
   const save = useAction('updateAttendee', onClose);
@@ -279,6 +346,10 @@ function Edit({ person, onClose }: { person: AttendeeDetail; onClose: () => void
         ...readPerson(form),
         status: fieldText(form, 'status') as 'active',
         branchId: fieldText(form, 'branchId') || person.branchId,
+        volunteerRoles: fieldText(form, 'volunteerRoles')
+          .split(',')
+          .map((r) => r.trim())
+          .filter(Boolean),
       },
     });
   };
@@ -288,6 +359,13 @@ function Edit({ person, onClose }: { person: AttendeeDetail; onClose: () => void
         Edit {person.firstName} {person.lastName}
       </h1>
       <PersonFields person={person} error={save.error} />
+      <Field
+        label="Volunteer work (optional)"
+        name="volunteerRoles"
+        defaultValue={person.volunteerRoles.join(', ')}
+        hint="What this person can serve as, separated by commas. For example: Usher, Sound."
+        error={save.error}
+      />
       <div className="field">
         <label htmlFor="branch">Satellite</label>
         <select id="branch" name="branchId" key={branches.data?.length} defaultValue={person.branchId}>

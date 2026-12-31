@@ -42,7 +42,15 @@ type Row = Omit<Attendee, 'age' | 'isMinor' | 'guardian'> & {
   guardianVerifiedAt: string | null;
 };
 const COLUMNS = `a.id, a.church_id, a.first_name, a.last_name, a.status, a.birth_date, a.phone, a.email, a.branch_id, b.name AS branch_name,
-  a.guardian_name, a.guardian_phone, a.guardian_consent_at, a.guardian_consent_by, a.guardian_verified_at, a.consent_recorded_at, a.created_at`;
+  a.guardian_name, a.guardian_phone, a.guardian_consent_at, a.guardian_consent_by, a.guardian_verified_at, a.consent_recorded_at, a.created_at, a.volunteer_roles,
+  (SELECT json_build_object('id', g.id, 'name', g.name) FROM dgroup_members m JOIN dgroups g ON g.id = m.dgroup_id WHERE m.attendee_id = a.id) AS dgroup,
+  (SELECT ARRAY(SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id ORDER BY 1)
+   FROM users u WHERE u.attendee_id = a.id AND u.status = 'active') AS staff_roles`;
+const SHOW: Record<string, string> = {
+  staff: `EXISTS (SELECT 1 FROM users u WHERE u.attendee_id = a.id AND u.status = 'active')`,
+  volunteers: `(a.volunteer_roles <> '{}' OR EXISTS (SELECT 1 FROM session_volunteers v WHERE v.attendee_id = a.id))`,
+  'no-dgroup': 'NOT EXISTS (SELECT 1 FROM dgroup_members m WHERE m.attendee_id = a.id)',
+};
 
 function present(row: Row): Attendee {
   const { guardianName, guardianPhone, guardianConsentAt, guardianConsentBy, guardianVerifiedAt, ...rest } =
@@ -84,11 +92,12 @@ export class AttendeesService {
     @Inject(CONFIG) private readonly config: Config,
   ) {}
 
-  async list(q = '', cursor?: string) {
+  async list(q = '', cursor?: string, show = '') {
     const search = searchClause(q, 2);
     const rows = await this.db.query<Row>(
       `SELECT ${COLUMNS} FROM attendees a JOIN branches b ON b.id = a.branch_id
-       WHERE ($1::uuid IS NULL OR a.id < $1) AND (a.status <> 'erased' OR a.id_body = $3) AND ${search.sql} ORDER BY a.id DESC LIMIT ${PAGE_SIZE + 1}`,
+       WHERE ($1::uuid IS NULL OR a.id < $1) AND (a.status <> 'erased' OR a.id_body = $3) AND ${search.sql}
+         AND ${Object.hasOwn(SHOW, show) ? SHOW[show] : 'true'} ORDER BY a.id DESC LIMIT ${PAGE_SIZE + 1}`,
       [cursor && UUID.test(cursor) ? cursor : null, ...search.params],
     );
     return toPage(rows.map(present));
@@ -127,26 +136,15 @@ export class AttendeesService {
        WHERE v.attendee_id = $1 AND s.ends_at > now() AND e.status <> 'cancelled' ORDER BY s.starts_at`,
       [id],
     );
-    const [dgroup] = await this.db.query<{ id: string; name: string }>(
-      'SELECT g.id, g.name FROM dgroup_members m JOIN dgroups g ON g.id = m.dgroup_id WHERE m.attendee_id = $1',
-      [id],
-    );
     const leads = await this.db.query<{ id: string; name: string }>(
       'SELECT id, name FROM dgroups WHERE leader_attendee_id = $1 ORDER BY lower(name)',
-      [id],
-    );
-    const [account] = await this.db.query<{ roles: string[] }>(
-      `SELECT ARRAY(SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id ORDER BY 1) AS roles
-       FROM users u WHERE attendee_id = $1 AND status = 'active'`,
       [id],
     );
     return {
       ...present(row),
       history,
       volunteering,
-      dgroup: dgroup ?? null,
       leads,
-      staffRoles: account?.roles ?? null,
     };
   }
 
@@ -266,7 +264,7 @@ export class AttendeesService {
         guardian?.name === before.guardian?.name && guardian?.phone === before.guardian?.phone;
       await q(
         `UPDATE attendees SET first_name = $2, last_name = $3, birth_date = $4, phone = $5, phone_normalized = $6, email = $7, status = $8,
-           branch_id = $9, updated_at = now(), updated_by = $10 WHERE id = $1`,
+           branch_id = $9, volunteer_roles = COALESCE($11, volunteer_roles), updated_at = now(), updated_by = $10 WHERE id = $1`,
         [
           id,
           body.firstName,
@@ -278,6 +276,7 @@ export class AttendeesService {
           body.status,
           body.branchId,
           ctx.actor.id,
+          body.volunteerRoles ?? null,
         ],
       );
       await q('UPDATE users SET full_name = $2 WHERE attendee_id = $1', [
@@ -353,7 +352,7 @@ export class AttendeesService {
       ]);
       if (account.length)
         throw new AppError('CONFLICT', {
-          title: 'This person has an active staff account. Deactivate it on the Staff page first.',
+          title: 'This person has an active staff account. Deactivate it on their page first.',
         });
       const erasedFiles = await q<{ filename: string }>('SELECT erase_attendee($1, $2) AS filename', [
         id,

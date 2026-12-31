@@ -8,8 +8,8 @@ export class AttendeesController {
   constructor(@Inject(AttendeesService) private readonly attendees: AttendeesService) {}
 
   @Route('listAttendees')
-  list(@Query('q') q?: string, @Query('cursor') cursor?: string) {
-    return this.attendees.list(q?.toString(), cursor?.toString());
+  list(@Query('q') q?: string, @Query('cursor') cursor?: string, @Query('show') show?: string) {
+    return this.attendees.list(q?.toString(), cursor?.toString(), show?.toString());
   }
 
   @Route('lookupAttendees')

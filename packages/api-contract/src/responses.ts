@@ -102,6 +102,10 @@ export interface Attendee extends AttendeeSummary {
   guardian: Guardian | null;
   consentRecordedAt: string;
   createdAt: string;
+  dgroup: { id: string; name: string } | null;
+  volunteerRoles: string[];
+  /** Null without an active staff account. */
+  staffRoles: string[] | null;
 }
 export interface AttendeeDetail extends Attendee {
   history: {
@@ -120,10 +124,7 @@ export interface AttendeeDetail extends Attendee {
     startsAt: string;
     role: string;
   }[];
-  dgroup: { id: string; name: string } | null;
   leads: { id: string; name: string }[];
-  /** Role names, or null when they have no active staff account. */
-  staffRoles: string[] | null;
 }
 /** A possible duplicate. Names are masked for public callers and hidden for minors. */
 export interface Candidate {
@@ -268,6 +269,8 @@ export interface ChurchEvent {
   checkinOpensMinutesBefore: number;
   checkinClosesMinutesAfter: number;
   version: number;
+  /** People assigned to it, for weekly services from now on. */
+  volunteerCount: number;
   registeredCount: number;
   /** People, however many sessions each of them attended. */
   checkedInCount: number;

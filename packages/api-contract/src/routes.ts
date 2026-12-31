@@ -172,7 +172,12 @@ export const routes = {
   },
   listAudit: { method: 'GET', path: '/audit-logs', summary: 'Audit log', access: 'audit.read' },
 
-  listAttendees: { method: 'GET', path: '/attendees', summary: 'Search attendees', access: 'attendee.read' },
+  listAttendees: {
+    method: 'GET',
+    path: '/attendees',
+    summary: 'Search people. ?show= is staff, volunteers or no-dgroup',
+    access: 'attendee.read',
+  },
   lookupAttendees: {
     method: 'GET',
     path: '/attendee-lookup',

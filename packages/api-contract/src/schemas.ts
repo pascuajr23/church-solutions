@@ -102,7 +102,11 @@ export const schemas = {
     forceReason: reason.optional(),
   }),
   eraseAttendee: z.object({ churchId: text(40), reason }),
-  updateAttendee: person.extend({ status: z.enum(['active', 'inactive']), branchId: z.uuid() }),
+  updateAttendee: person.extend({
+    status: z.enum(['active', 'inactive']),
+    branchId: z.uuid(),
+    volunteerRoles: z.array(text(60)).max(20).optional(),
+  }),
 
   saveEvent: z
     .object({
