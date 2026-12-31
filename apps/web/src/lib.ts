@@ -9,6 +9,14 @@ const format = (options: Intl.DateTimeFormatOptions) => {
 };
 export const longDate = format({ weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 export const shortDate = format({ month: 'short', day: 'numeric', year: 'numeric' });
+const range = new Intl.DateTimeFormat('en-PH', {
+  timeZone: TIME_ZONE,
+  month: 'long',
+  day: 'numeric',
+  year: 'numeric',
+});
+/** January 11 – 14, 2027 */
+export const dateRange = (from: string, to: string) => range.formatRange(new Date(from), new Date(to));
 export const monthOf = format({ month: 'short' });
 export const dayOf = format({ day: 'numeric' });
 export const time = format({ hour: 'numeric', minute: '2-digit' });

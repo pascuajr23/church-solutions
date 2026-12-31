@@ -1,54 +1,46 @@
 import type { MinistrySummary } from '@church/api-contract';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, Navigate, useNavigate } from 'react-router';
 import { useAction, useApi } from '../api';
-import { PeopleLinks } from '../components/PeopleLinks';
 import { Dialog, Field, Headline, Loaded } from '../components/ui';
-import { memberCount } from '../dgroups/DgroupsPage';
 import { fieldText } from '../lib';
 import { useCan } from '../session';
 
+const members = (n: number) => `${n} ${n === 1 ? 'member' : 'members'}`;
+
+/** For ministry heads. Whoever manages the satellite finds the same list in its settings. */
 export function MinistriesPage() {
-  const can = useCan();
+  if (useCan()('ministry.manage')) return <Navigate to="/satellite/ministries" replace />;
+  return (
+    <>
+      <Headline>Our ministries</Headline>
+      <List />
+    </>
+  );
+}
+
+/** The ministries of one satellite. */
+export function Ministries({ placeId }: { placeId: string }) {
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
   return (
     <>
-      <PeopleLinks />
       <div className="title-row">
-        <Headline>Our ministries</Headline>
-        {can('ministry.manage') && (
-          <button className="primary" onClick={() => setAdding(true)}>
-            New ministry
-          </button>
-        )}
+        <div>
+          <h2>Ministries</h2>
+          <p>
+            Each has its own roles, and heads who approve who serves. Choose members and heads on a person's
+            page under People.
+          </p>
+        </div>
+        <button className="primary" onClick={() => setAdding(true)}>
+          New ministry
+        </button>
       </div>
-      <p>Each ministry has its own roles, members and heads. Its heads approve who serves in those roles.</p>
-      <Loaded of={useApi<MinistrySummary[]>('listMinistries')}>
-        {(list) =>
-          list.length ? (
-            <ul className="event-list">
-              {list.map((m) => (
-                <li key={m.id}>
-                  <div>
-                    <h2>{m.canEdit ? <Link to={`/ministries/${m.id}`}>{m.name}</Link> : m.name}</h2>
-                    <p>{m.roles.join(', ')}</p>
-                    <p className="hint">
-                      {m.heads.length ? `Led by ${m.heads.join(', ')}` : 'No head yet'},{' '}
-                      {memberCount(m.memberCount)}
-                    </p>
-                  </div>
-                  {m.pending > 0 && <span className="status warn">{m.pending} to approve</span>}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>No ministries yet.</p>
-          )
-        }
-      </Loaded>
+      <List placeId={placeId} />
       {adding && (
         <MinistryDialog
+          placeId={placeId}
           onClose={() => setAdding(false)}
           onCreated={(id) => void navigate(`/ministries/${id}`)}
         />
@@ -57,11 +49,40 @@ export function MinistriesPage() {
   );
 }
 
+const List = ({ placeId }: { placeId?: string }) => (
+  <Loaded of={useApi<MinistrySummary[]>('listMinistries')}>
+    {(all) => {
+      const list = all.filter((m) => !placeId || m.branchId === placeId);
+      return list.length ? (
+        <ul className="cards">
+          {list.map((m) => (
+            <li key={m.id} className="panel">
+              <h3>{m.canEdit ? <Link to={`/ministries/${m.id}`}>{m.name}</Link> : m.name}</h3>
+              <p>{m.roles.join(', ')}</p>
+              <p className="hint">
+                {m.heads.length ? `Led by ${m.heads.join(', ')}` : 'No head yet'}
+                <br />
+                {members(m.memberCount)}
+              </p>
+              {m.pending > 0 && <span className="status warn">{m.pending} to approve</span>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No ministries here yet.</p>
+      );
+    }}
+  </Loaded>
+);
+
 export function MinistryDialog({
+  placeId,
   ministry,
   onClose,
   onCreated,
 }: {
+  /** Where a new ministry belongs. */
+  placeId?: string;
   ministry?: MinistrySummary;
   onClose: () => void;
   onCreated?: (id: string) => void;
@@ -82,7 +103,7 @@ export function MinistryDialog({
         .filter(Boolean),
     };
     if (ministry) update.mutate({ params: { id: ministry.id }, body });
-    else create.mutate({ body });
+    else create.mutate({ body: { ...body, branchId: placeId } });
   };
   return (
     <Dialog

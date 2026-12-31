@@ -48,6 +48,8 @@ export function PersonPicker({ label, onPick }: { label: string; onPick: (p: Att
               <span>
                 {p.churchId}
                 {p.isMinor && ', under 18'}
+                {p.otherSatellite && `, from ${p.otherSatellite}`}
+                {p.dgroupLate && ', not at a D-group lately'}
               </span>
             </button>
           </li>

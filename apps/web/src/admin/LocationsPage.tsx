@@ -1,74 +1,86 @@
 import type { Location } from '@church/api-contract';
 import { useState } from 'react';
 import { useAction, useApi } from '../api';
-import { Dialog, Field, Loaded } from '../components/ui';
+import { Dialog, ErrorBanner, Field, Loaded } from '../components/ui';
 import { fieldText } from '../lib';
-import { useCan } from '../session';
 import { LocationCalendar } from './LocationCalendar';
 
-export function LocationsPage() {
-  const can = useCan();
+/** The halls and rooms of one satellite, and when each is used. */
+export function Locations({ placeId }: { placeId: string }) {
   const locations = useApi<Location[]>('listLocations');
   const [editing, setEditing] = useState<Location | 'new' | null>(null);
+  const addUsual = useAction('createLocation');
+  // Halls of the hub or the church can be used for events here too, but they are managed there.
+  const own = locations.data?.filter((l) => l.branchId === placeId) ?? [];
   return (
     <>
       <div className="title-row">
-        <h1>Locations</h1>
-        {can('location.manage') && (
-          <button className="primary" onClick={() => setEditing('new')}>
-            Add location
-          </button>
-        )}
+        <div>
+          <h2>Locations</h2>
+          <p>Halls and rooms to choose from when you make an event. Outside venues need no entry here.</p>
+        </div>
+        <button className="primary" onClick={() => setEditing('new')}>
+          Add location
+        </button>
       </div>
-      <p>
-        Rooms and halls you can choose when you create an event or a regular service. Outside venues do not
-        need to be listed.
-      </p>
-      {!!locations.data?.length && <LocationCalendar locations={locations.data} />}
       <Loaded of={locations}>
-        {(list) =>
-          list.length ? (
-            <table>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Building or address</th>
-                  <th>Seats</th>
-                  <th>Status</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((l) => (
-                  <tr key={l.id}>
-                    <td data-label="Name">{l.name}</td>
-                    <td data-label="Building or address">{l.address ?? 'None'}</td>
-                    <td data-label="Seats">{l.seats ?? 'No limit'}</td>
-                    <td data-label="Status">{l.isActive ? 'In use' : 'Not in use'}</td>
-                    <td>
-                      {can('location.manage') && (
-                        <button className="link" onClick={() => setEditing(l)}>
-                          Edit
-                        </button>
-                      )}
-                    </td>
-                  </tr>
+        {() =>
+          own.length ? (
+            <>
+              <ul className="cards">
+                {own.map((l) => (
+                  <li key={l.id} className="panel">
+                    <h3>{l.name}</h3>
+                    {l.address && <p>{l.address}</p>}
+                    <p className="hint">
+                      {l.seats ? `${l.seats} seats` : 'No seat limit'}
+                      {!l.isActive && ', not in use'}
+                    </p>
+                    <button aria-label={`Edit ${l.name}`} onClick={() => setEditing(l)}>
+                      Edit
+                    </button>
+                  </li>
                 ))}
-              </tbody>
-            </table>
+              </ul>
+              <LocationCalendar locations={own} />
+            </>
           ) : (
-            <p>No locations yet. Add the first one, for example Main Hall 1 or Room 1.</p>
+            <div className="panel stack">
+              <p>No locations yet. Most satellites start with these two.</p>
+              <button
+                disabled={addUsual.isPending}
+                onClick={() => {
+                  for (const name of ['Main Hall', 'Multipurpose Hall'])
+                    addUsual.mutate({ body: { name, isActive: true, branchId: placeId } });
+                }}
+              >
+                Add Main Hall and Multipurpose Hall
+              </button>
+              <ErrorBanner error={addUsual.error} />
+            </div>
           )
         }
       </Loaded>
       {editing && (
-        <EditLocation location={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />
+        <EditLocation
+          placeId={placeId}
+          location={editing === 'new' ? undefined : editing}
+          onClose={() => setEditing(null)}
+        />
       )}
     </>
   );
 }
 
-function EditLocation({ location, onClose }: { location?: Location; onClose: () => void }) {
+function EditLocation({
+  placeId,
+  location,
+  onClose,
+}: {
+  placeId: string;
+  location?: Location;
+  onClose: () => void;
+}) {
   const create = useAction('createLocation', onClose);
   const update = useAction('updateLocation', onClose);
   const { error, isPending } = location ? update : create;
@@ -80,7 +92,7 @@ function EditLocation({ location, onClose }: { location?: Location; onClose: () 
       isActive: !location || form.get('isActive') === 'on',
     };
     if (location) update.mutate({ params: { id: location.id }, body });
-    else create.mutate({ body });
+    else create.mutate({ body: { ...body, branchId: placeId } });
   };
   return (
     <Dialog

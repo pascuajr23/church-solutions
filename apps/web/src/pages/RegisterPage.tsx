@@ -1,14 +1,23 @@
-import type { Candidate, PublicEvent, PublicRegistration } from '@church/api-contract';
+import type {
+  Candidate,
+  Me,
+  MyRegistrations,
+  PublicEvent,
+  PublicRegistration,
+  PublicSatellite,
+} from '@church/api-contract';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { type ApiError, useAction, useApi } from '../api';
 import { type Card, CardWithActions } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
-import { Scanner } from '../components/Scanner';
-import { Banner, ErrorBanner, Field, Headline, Skeleton } from '../components/ui';
+import { PlacePicker } from '../components/PlacePicker';
+import { readPicture, Scanner } from '../components/Scanner';
+import { Banner, ErrorBanner, Field, Headline, Loaded, Skeleton } from '../components/ui';
+import { When } from '../components/When';
 import { bannerUrl } from '../events/BannerPhoto';
-import { dateTime, fieldText, longDate, readPerson, sessionLabel, time } from '../lib';
-import { useSettings } from '../session';
+import { dateTime, readPerson } from '../lib';
+import { useSettings, useSignedIn } from '../session';
 import { t } from '../strings';
 import { PublicLayout } from './PublicLayout';
 
@@ -19,6 +28,8 @@ export function RegisterPage() {
   const event = useApi<PublicEvent>('publicEvent', { code });
   const [step, setStep] = useState<Step>('start');
   const [done, setDone] = useState<PublicRegistration | null>(null);
+  const me = useSignedIn();
+  const [forOther, setForOther] = useState(false);
 
   if (event.error)
     return (
@@ -53,7 +64,9 @@ export function RegisterPage() {
         </p>
       </Banner>
     );
-  else if (step === 'new') body = <NewPerson code={code} back={back} onDone={setDone} />;
+  else if (me.isPending) body = <Skeleton lines={2} />;
+  else if (me.data && !forOther) body = <SignedIn me={me.data} event={e} onOther={() => setForOther(true)} />;
+  else if (step === 'new') body = <NewPerson code={code} event={e} back={back} onDone={setDone} />;
   else if (step === 'returning') body = <Returning code={code} back={back} onDone={setDone} />;
   else
     body = (
@@ -66,9 +79,19 @@ export function RegisterPage() {
           <strong>{t.newHere}</strong>
           <span>{t.newHereHint}</span>
         </button>
+        {!me.data && (
+          <p className="hint">
+            {t.leadersSignIn}{' '}
+            <Link to="/login" state={{ from: `/register/${code}` }}>
+              {t.leadersSignInLink}
+            </Link>
+          </p>
+        )}
       </div>
     );
 
+  const choosing =
+    step === 'start' && !done && e.availability === 'open' && !me.isPending && (!me.data || forOther);
   return (
     <PublicLayout>
       {e.bannerVersion && (
@@ -76,23 +99,16 @@ export function RegisterPage() {
       )}
       <div className="public-grid">
         <header className="event-head no-print">
-          <p className="pill">{t.availability[e.availability]}</p>
-          <Headline>{e.name}</Headline>
-          <p>
-            {longDate(e.startsAt)}, {time(e.startsAt)} to{' '}
-            {longDate(e.endsAt) === longDate(e.startsAt) ? time(e.endsAt) : dateTime(e.endsAt)}
+          <p className="tags">
+            <span className="pill">{t.availability[e.availability]}</span>
+            {e.branchKind === 'church' && <span className="status info">{t.wholeChurch}</span>}
+            {e.branchKind === 'hub' && <span className="status info">{t.hubWide(e.branchName)}</span>}
           </p>
-          {e.sessions.length > 1 && (
-            <ul aria-label={t.sessions}>
-              {e.sessions.map((s) => (
-                <li key={s.startsAt + (s.name ?? '')}>{t.sessionTime(sessionLabel(s), time(s.endsAt))}</li>
-              ))}
-            </ul>
-          )}
-          {e.locationText && <p>{e.locationText}</p>}
+          <Headline>{e.name}</Headline>
+          <When startsAt={e.startsAt} endsAt={e.endsAt} sessions={e.sessions} place={e.locationText} />
           {step === 'start' && !done && e.description && <p className="description">{e.description}</p>}
         </header>
-        <div className={step === 'start' && !done && e.availability === 'open' ? '' : 'panel'}>{body}</div>
+        <div className={choosing ? undefined : 'panel'}>{body}</div>
       </div>
     </PublicLayout>
   );
@@ -113,8 +129,106 @@ function Already() {
   );
 }
 
-function NewPerson({ code, back, onDone }: FlowProps) {
+/** Someone with an account registers with one button, and may tick the members of D-groups they lead. */
+function SignedIn({ me, event, onOther }: { me: Me; event: PublicEvent; onOther: () => void }) {
+  return (
+    <Loaded of={useApi<MyRegistrations>('myRegistrations')}>
+      {({ people, events }) => {
+        // shortcut: the two lists share no code or id, so this compares name and start. Use the event code once both have it.
+        const mine = events.find((x) => x.name === event.name && x.startsAt === event.startsAt);
+        return (
+          <section>
+            {mine && people.length ? (
+              <RegisterMine me={me} eventId={mine.id} people={people} registered={mine.registered} />
+            ) : (
+              <Banner tone="info">{t.notInList}</Banner>
+            )}
+            <button className="link" onClick={onOther}>
+              {mine && people.length ? t.someoneElse : t.haveId}
+            </button>
+          </section>
+        );
+      }}
+    </Loaded>
+  );
+}
+
+function RegisterMine({
+  me,
+  eventId,
+  people,
+  registered,
+}: {
+  me: Me;
+  eventId: string;
+  people: MyRegistrations['people'];
+  registered: string[];
+}) {
+  const [chosen, setChosen] = useState(people.filter((p) => p.isMe).map((p) => p.attendeeId));
+  const register = useAction('registerMine');
+  const attendeeIds = chosen.filter((id) => !registered.includes(id));
+  const iAmIn = people.some((p) => p.isMe && registered.includes(p.attendeeId));
+  return (
+    <>
+      {iAmIn ? (
+        <Banner tone="good">
+          <strong>{t.doneTitle}</strong>
+          <p>{t.doneReturning}</p>
+        </Banner>
+      ) : (
+        <p>
+          {t.signedInAs}
+          <strong className="as-name">{me.fullName}</strong>
+        </p>
+      )}
+      {people.length > 1 && (
+        <fieldset>
+          <legend>{t.whoComes}</legend>
+          {people.map((p) => {
+            const isIn = registered.includes(p.attendeeId);
+            return (
+              <label key={p.attendeeId} className="tick">
+                <input
+                  type="checkbox"
+                  disabled={isIn}
+                  checked={isIn || chosen.includes(p.attendeeId)}
+                  onChange={(e) =>
+                    setChosen(
+                      e.target.checked
+                        ? [...chosen, p.attendeeId]
+                        : chosen.filter((id) => id !== p.attendeeId),
+                    )
+                  }
+                />
+                <span>
+                  {p.isMe ? t.me : p.displayName}
+                  {isIn && <small>{t.isRegistered}</small>}
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+      )}
+      <ErrorBanner error={register.error} />
+      {people.some((p) => !registered.includes(p.attendeeId)) && (
+        <button
+          className="primary big"
+          disabled={register.isPending || !attendeeIds.length}
+          onClick={() => register.mutate({ body: { eventId, attendeeIds } })}
+        >
+          {register.isPending ? t.registering : t.registerCount(attendeeIds.length)}
+        </button>
+      )}
+    </>
+  );
+}
+
+function NewPerson({ code, event, back, onDone }: FlowProps & { event: PublicEvent }) {
   const settings = useSettings();
+  const satellites = useApi<PublicSatellite[]>('publicSatellites').data ?? [];
+  const [branchId, setBranchId] = useState(event.branchKind === 'satellite' ? event.branchId : '');
+  const [unchosen, setUnchosen] = useState(false);
+  const satelliteId = branchId || (satellites.length === 1 ? satellites[0]!.id : '');
   const register = useAction<'publicNew', PublicRegistration>('publicNew', onDone);
   const claim = useAction<'publicClaim', PublicRegistration>('publicClaim', onDone);
   const [asked, setAsked] = useState<Parameters<typeof register.mutate>[0] | null>(null);
@@ -122,10 +236,17 @@ function NewPerson({ code, back, onDone }: FlowProps) {
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const missing = !satelliteId && satellites.length > 1;
+    setUnchosen(missing);
+    if (missing) return;
     const form = new FormData(e.currentTarget);
     const options = {
       params: { code },
-      body: { ...readPerson(form), consent: (form.get('consent') === 'on') as true },
+      body: {
+        ...readPerson(form),
+        branchId: satelliteId || undefined,
+        consent: (form.get('consent') === 'on') as true,
+      },
     };
     setAsked(options);
     register.mutate(options);
@@ -148,12 +269,44 @@ function NewPerson({ code, back, onDone }: FlowProps) {
       <form onSubmit={submit} hidden={!!match}>
         {back}
         <PersonFields phoneRequired error={register.error} />
-        <details>
-          <summary>{t.privacyTitle}</summary>
-          <p className="prose">{settings.privacyNotice}</p>
-          <p>{t.privacyContact(settings.privacyContact)}</p>
-        </details>
-        <Field label={t.consent} name="consent" type="checkbox" required error={register.error} />
+        {satellites.length > 1 && (
+          <div className="field">
+            <span className="label">{t.yourSatellite}</span>
+            <PlacePicker
+              label={t.chooseSatellite}
+              search={t.searchSatellites}
+              none={t.noSatellite}
+              options={satellites.map((x) => ({ id: x.id, name: x.name, hint: x.address }))}
+              value={satelliteId}
+              onChange={(id) => {
+                setBranchId(id);
+                setUnchosen(false);
+              }}
+            />
+            <span className={unchosen ? 'field-error' : 'hint'} role={unchosen ? 'alert' : undefined}>
+              {unchosen ? t.satelliteNeeded : t.yourSatelliteHint}
+            </span>
+          </div>
+        )}
+        <fieldset>
+          <legend>{t.privacyTitle}</legend>
+          <p className="prose notice" tabIndex={0} role="region" aria-label={t.privacyTitle}>
+            {settings.privacyNotice}
+          </p>
+          <p>
+            <Link to="/privacy" target="_blank">
+              {t.readFull}
+            </Link>
+          </p>
+          <Field
+            label={t.consent}
+            hint={t.consentHint}
+            name="consent"
+            type="checkbox"
+            required
+            error={register.error}
+          />
+        </fieldset>
         <ErrorBanner error={match ? null : register.error} />
         <button className="primary big" disabled={register.isPending}>
           {register.isPending ? t.registering : t.register}
@@ -201,6 +354,8 @@ function Matches(props: {
 function Returning({ code, back, onDone }: FlowProps) {
   const [credential, setCredential] = useState('');
   const [scanning, setScanning] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [problem, setProblem] = useState('');
   const send = useAction<'publicReturning', PublicRegistration>(
     'publicReturning',
     (r) => r.status === 'registered' && onDone(r),
@@ -208,7 +363,19 @@ function Returning({ code, back, onDone }: FlowProps) {
   const go = (value: string, confirm: boolean) => {
     setCredential(value);
     setScanning(false);
+    setProblem('');
     send.mutate({ params: { code }, body: { credential: value, confirm } });
+  };
+  const upload = async (file?: File) => {
+    if (!file) return;
+    setScanning(false);
+    setProblem('');
+    send.reset();
+    setReading(true);
+    const text = await readPicture(file).catch(() => null);
+    setReading(false);
+    if (text) go(text, false);
+    else setProblem(t.noCode);
   };
 
   if (send.error?.code === 'ALREADY_REGISTERED') return <Already />;
@@ -225,37 +392,46 @@ function Returning({ code, back, onDone }: FlowProps) {
         </button>
       </section>
     );
+  const busy = reading || send.isPending;
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        go(fieldText(new FormData(e.currentTarget), 'credential'), false);
-      }}
-    >
+    <section>
       {back}
       <h2>{t.returningTitle}</h2>
       <p>{t.returningHint}</p>
-      {scanning && <Scanner onScan={(text) => go(text, false)} />}
-      <button type="button" className="big" onClick={() => setScanning(!scanning)}>
+      {scanning && (
+        <Scanner
+          unavailable={t.noCamera}
+          onScan={(text, isQr) => (isQr ? go(text, false) : setProblem(t.notQr))}
+        />
+      )}
+      <button
+        className="primary big"
+        disabled={busy}
+        onClick={() => {
+          setProblem('');
+          setScanning(!scanning);
+        }}
+      >
         {scanning ? t.stopScan : t.scan}
       </button>
-      <Field
-        label={t.returningLabel}
-        name="credential"
-        placeholder="CH-XXXXX-XXXXX-X"
-        required
-        minLength={5}
-        maxLength={200}
-        autoCapitalize="characters"
-        autoComplete="off"
-        spellCheck={false}
-      />
+      <label className="button big upload" aria-disabled={busy || undefined}>
+        {reading ? t.reading : t.upload}
+        <input
+          type="file"
+          accept="image/*"
+          disabled={busy}
+          onChange={(e) => {
+            void upload(e.target.files?.[0]);
+            // Choosing the same picture again has to work too.
+            e.target.value = '';
+          }}
+        />
+      </label>
+      <p className="hint">{t.uploadHint}</p>
+      {problem && <Banner tone="bad">{problem}</Banner>}
       <ErrorBanner error={send.error} />
-      <button className="primary big" disabled={send.isPending}>
-        {t.continue}
-      </button>
       <p className="hint">{t.lostQr}</p>
-    </form>
+    </section>
   );
 }
 

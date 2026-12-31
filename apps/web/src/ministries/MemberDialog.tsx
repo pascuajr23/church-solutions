@@ -1,7 +1,7 @@
 import type { MinistrySummary, MyMinistry } from '@church/api-contract';
 import { useState } from 'react';
 import { useAction } from '../api';
-import { Dialog } from '../components/ui';
+import { Banner, Dialog } from '../components/ui';
 import { useCan } from '../session';
 
 /** Sets what one person does in a ministry. With several ministries, it also lets you choose one. */
@@ -11,7 +11,7 @@ export function MemberDialog({
   memberOf,
   onClose,
 }: {
-  person: { id: string; name: string };
+  person: { id: string; name: string; dgroupLate?: boolean };
   ministries: Pick<MinistrySummary, 'id' | 'name' | 'roles'>[];
   memberOf: Pick<MyMinistry, 'id' | 'roles' | 'isHead'>[];
   onClose: () => void;
@@ -42,6 +42,12 @@ export function MemberDialog({
         })
       }
     >
+      {person.dgroupLate && (
+        <Banner tone="warn">
+          <strong>Not at a D-group lately</strong>
+          <p>You can still add them. It may help to ask how they are doing first.</p>
+        </Banner>
+      )}
       {ministries.length > 1 && (
         <div className="field">
           <label htmlFor="ministry">Ministry</label>

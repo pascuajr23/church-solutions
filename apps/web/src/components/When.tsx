@@ -1,5 +1,5 @@
 import { MapPin } from './icons';
-import { dateOf, dayOf, longDate, monthOf, shortDate, time } from '../lib';
+import { dateOf, dateRange, dayOf, longDate, monthOf, shortDate, time } from '../lib';
 
 const sameDay = (a: string, b: string) => dateOf(a) === dateOf(b);
 export const timeRange = (startsAt: string, endsAt: string) =>
@@ -21,9 +21,11 @@ interface WhenProps {
   place?: string | null;
   /** Shown one row per session when there is more than one. */
   sessions?: { name: string | null; startsAt: string; endsAt: string }[];
+  /** For a card: only how many sessions there are, not each one. */
+  sessionCount?: number;
 }
 /** Date, time and place, each on its own line. Several sessions become a short list instead of one long sentence. */
-export function When({ startsAt, endsAt, place, sessions = [] }: WhenProps) {
+export function When({ startsAt, endsAt, place, sessions = [], sessionCount = 1 }: WhenProps) {
   const many = sessions.length > 1;
   return (
     <div className="when">
@@ -34,10 +36,8 @@ export function When({ startsAt, endsAt, place, sessions = [] }: WhenProps) {
               <DateTile iso={s.startsAt} />
               <span>
                 <strong>{s.name ?? longDate(s.startsAt)}</strong>
-                <span className="hint">
-                  {s.name && `${longDate(s.startsAt)}, `}
-                  {timeRange(s.startsAt, s.endsAt)}
-                </span>
+                {s.name && <span className="hint">{longDate(s.startsAt)}</span>}
+                <span className="hint">{timeRange(s.startsAt, s.endsAt)}</span>
               </span>
             </li>
           ))}
@@ -46,8 +46,12 @@ export function When({ startsAt, endsAt, place, sessions = [] }: WhenProps) {
         <div className="when-one">
           <DateTile iso={startsAt} />
           <span>
-            <strong>{longDate(startsAt)}</strong>
-            <span className="hint">{timeRange(startsAt, endsAt)}</span>
+            <strong>{sessionCount > 1 ? dateRange(startsAt, endsAt) : longDate(startsAt)}</strong>
+            <span className="hint">
+              {sessionCount > 1
+                ? `${sessionCount} sessions, first at ${time(startsAt)}`
+                : timeRange(startsAt, endsAt)}
+            </span>
           </span>
         </div>
       )}

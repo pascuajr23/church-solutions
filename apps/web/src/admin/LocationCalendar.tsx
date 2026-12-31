@@ -20,11 +20,11 @@ export function LocationCalendar({ locations }: { locations: Location[] }) {
   });
   return (
     <section>
-      <h2>
+      <h3>
         {week
           ? `Week of ${shortDate(`${start}T00:00:00+08:00`)}`
           : `Bookings on ${longDate(`${start}T00:00:00+08:00`)}`}
-      </h2>
+      </h3>
       <div className="filters">
         <label>
           Location
@@ -92,7 +92,7 @@ export function LocationCalendar({ locations }: { locations: Location[] }) {
                           <td key={c.key} className={booked.length ? 'booked' : 'free'}>
                             {booked.length
                               ? booked.map((b) => (
-                                  <p key={b.eventId + b.startsAt + b.sessionName} title={bookingTimes(b)}>
+                                  <p key={`${b.eventId}${b.eventName}${b.startsAt}`} title={bookingTimes(b)}>
                                     <strong>Booked</strong> {bookingName(b)}
                                   </p>
                                 ))

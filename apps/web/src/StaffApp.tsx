@@ -1,21 +1,21 @@
-import { Link, Route, Routes } from 'react-router';
-import { AuditPage } from './admin/AuditPage';
-import { LocationsPage } from './admin/LocationsPage';
-import { RolesPage } from './admin/RolesPage';
-import { SettingsPage } from './admin/SettingsPage';
-import { UsersPage } from './admin/UsersPage';
+import { Link, Navigate, Route, Routes } from 'react-router';
+import { SatellitePage } from './admin/SatellitePage';
+import { SystemPage } from './admin/SystemPage';
+import { DgroupActivityPage } from './dgroups/DgroupActivityPage';
 import { DgroupPage } from './dgroups/DgroupPage';
 import { DgroupsPage } from './dgroups/DgroupsPage';
 import { CheckInPage } from './events/CheckInPage';
 import { EventFormPage } from './events/EventFormPage';
 import { EventPage } from './events/EventPage';
 import { EventsPage } from './events/EventsPage';
+import { GlcClassPage } from './glc/GlcClassPage';
+import { GlcPage } from './glc/GlcPage';
 import { MinistriesPage } from './ministries/MinistriesPage';
 import { MinistryPage } from './ministries/MinistryPage';
-import { AttendeePage } from './pages/AttendeePage';
+import { AccountPage } from './pages/AccountPage';
 import { AttendeesPage } from './pages/AttendeesPage';
 import { Layout } from './pages/Layout';
-import { AccountPage, LoginPage, SetPasswordPage } from './pages/LoginPages';
+import { LoginPage, SetPasswordPage } from './pages/LoginPages';
 import { RequireLogin } from './session';
 
 const NotFound = () => (
@@ -26,6 +26,14 @@ const NotFound = () => (
     </Link>
   </>
 );
+/** Where these pages were before each satellite had its own settings. */
+const MOVED = {
+  '/locations': '/satellite/locations',
+  '/admin/users': '/satellite/accounts',
+  '/admin/audit-log': '/satellite/audit',
+  '/admin/roles': '/system/roles',
+  '/admin/settings': '/system/church',
+};
 
 export default function StaffApp() {
   return (
@@ -52,17 +60,19 @@ export default function StaffApp() {
         <Route path="/events/new" element={<EventFormPage />} />
         <Route path="/events/:id/edit" element={<EventFormPage />} />
         <Route path="/events/:id/:tab?" element={<EventPage />} />
-        <Route path="/attendees" element={<AttendeesPage />} />
-        <Route path="/attendees/:id" element={<AttendeePage />} />
+        <Route path="/attendees/:id?" element={<AttendeesPage />} />
         <Route path="/dgroups" element={<DgroupsPage />} />
+        <Route path="/dgroups/activity" element={<DgroupActivityPage />} />
         <Route path="/dgroups/:id" element={<DgroupPage />} />
+        <Route path="/glc" element={<GlcPage />} />
+        <Route path="/glc/:id" element={<GlcClassPage />} />
         <Route path="/ministries" element={<MinistriesPage />} />
         <Route path="/ministries/:id" element={<MinistryPage />} />
-        <Route path="/locations" element={<LocationsPage />} />
-        <Route path="/admin/users" element={<UsersPage />} />
-        <Route path="/admin/roles" element={<RolesPage />} />
-        <Route path="/admin/settings" element={<SettingsPage />} />
-        <Route path="/admin/audit-log" element={<AuditPage />} />
+        <Route path="/satellite/:tab?" element={<SatellitePage />} />
+        <Route path="/system/:tab?" element={<SystemPage />} />
+        {Object.entries(MOVED).map(([from, to]) => (
+          <Route key={from} path={from} element={<Navigate to={to} replace />} />
+        ))}
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

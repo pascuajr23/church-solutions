@@ -3,6 +3,7 @@ import { type FormEvent, useState } from 'react';
 import { useAction, useApi } from '../api';
 import { fieldText, readPerson } from '../lib';
 import { PersonFields } from './PersonFields';
+import { useHere, useMe } from '../session';
 import { Banner, Dialog, ErrorBanner, Field, Reason } from './ui';
 
 interface Props {
@@ -13,11 +14,13 @@ interface Props {
 
 export function NewAttendeeForm({ onCreated, onExisting, onCancel }: Props) {
   const branches = useApi<Branch[]>('listBranches');
+  const { home } = useMe();
+  const here = useHere();
   const create = useAction<'createAttendee', IssuedId>('createAttendee', onCreated);
   const [body, setBody] = useState<Body<'createAttendee'> | null>(null);
   const [forcing, setForcing] = useState(false);
   const match = create.error?.code === 'DUPLICATE_ATTENDEE_CANDIDATES' ? create.error : null;
-  const active = branches.data?.filter((b) => b.isActive) ?? [];
+  const active = branches.data?.filter((b) => b.isActive && b.kind === 'satellite') ?? [];
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -25,7 +28,7 @@ export function NewAttendeeForm({ onCreated, onExisting, onCancel }: Props) {
     const next = {
       ...readPerson(form),
       consent: (form.get('consent') === 'on') as true,
-      branchId: fieldText(form, 'branchId') || undefined,
+      branchId: fieldText(form, 'branchId') || active[0]?.id,
     };
     setBody(next);
     create.mutate({ body: next });
@@ -36,7 +39,7 @@ export function NewAttendeeForm({ onCreated, onExisting, onCancel }: Props) {
       {active.length > 1 && (
         <div className="field">
           <label htmlFor="branchId">Satellite</label>
-          <select id="branchId" name="branchId">
+          <select id="branchId" name="branchId" defaultValue={here?.kind === 'satellite' ? here.id : home.id}>
             {active.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name} ({b.code})
@@ -49,7 +52,7 @@ export function NewAttendeeForm({ onCreated, onExisting, onCancel }: Props) {
         </div>
       )}
       <Field
-        label="They heard or read the privacy notice and agreed."
+        label="They heard or read the privacy notice and agreed to it, also to us keeping details that show their faith."
         name="consent"
         type="checkbox"
         required

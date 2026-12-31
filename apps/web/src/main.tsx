@@ -6,6 +6,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router';
+import { ScrollToTop } from './components/ScrollToTop';
 import { queryClient } from './api';
 import { Skeleton } from './components/ui';
 import { HomePage } from './pages/HomePage';
@@ -14,11 +15,13 @@ import { RegisterPage } from './pages/RegisterPage';
 
 // Attendees on slow phones download only the public pages.
 const StaffApp = lazy(() => import('./StaffApp'));
+const LegalPage = lazy(() => import('./pages/LegalPage').then((m) => ({ default: m.LegalPage })));
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
+        <ScrollToTop />
         <Suspense
           fallback={
             <main className="narrow">
@@ -30,6 +33,9 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/" element={<HomePage />} />
             <Route path="/register/:code" element={<RegisterPage />} />
             <Route path="/id" element={<DigitalIdPage />} />
+            {(['privacy', 'terms', 'cookies', 'your-data'] as const).map((page) => (
+              <Route key={page} path={`/${page}`} element={<LegalPage key={page} page={page} />} />
+            ))}
             <Route path="*" element={<StaffApp />} />
           </Routes>
         </Suspense>

@@ -1,11 +1,20 @@
-import { type OneTimeLink, PERMISSIONS, type Permission, type Role, type User } from '@church/api-contract';
+import {
+  CHURCH_WIDE,
+  type OneTimeLink,
+  PERMISSIONS,
+  type Permission,
+  type Role,
+  type User,
+} from '@church/api-contract';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useAction, useApi } from '../api';
 import { PersonPicker } from '../components/PersonPicker';
-import { Banner, Dialog, ErrorBanner, Field, Loaded, Status } from '../components/ui';
+import { type NewLink, SignInLink } from '../components/SignInLink';
+import { inTree, PlacePicker } from '../components/PlacePicker';
+import { Dialog, ErrorBanner, Field, Loaded, Status } from '../components/ui';
 import { dateTime, fieldText } from '../lib';
-import { useCan, useMe } from '../session';
+import { useCan, useHere, useMe } from '../session';
 
 interface Person {
   id: string;
@@ -21,42 +30,62 @@ function summary(r: Role) {
 }
 const linkFor = (token: string) => `${location.origin}/set-password#${token}`;
 
-export const UsersPage = () => (
-  <>
-    <h1>Staff</h1>
-    <Accounts show={() => true} />
-  </>
-);
-
 /** Shows some of the accounts. With a person, it can also give them one. */
-export function Accounts({ show, person }: { show: (u: User) => boolean; person?: Person }) {
+export function Accounts({
+  show,
+  person,
+  searchable,
+}: {
+  show: (u: User) => boolean;
+  person?: Person;
+  searchable?: boolean;
+}) {
   const me = useMe();
   const can = useCan();
   const users = useApi<User[]>('listUsers');
   const [editing, setEditing] = useState<User | 'new' | null>(null);
-  const [link, setLink] = useState<{ name: string; url: string } | null>(null);
+  const [link, setLink] = useState<NewLink | null>(null);
+  const [term, setTerm] = useState('');
+  const q = term.trim().toLowerCase();
+  const many = me.places.length > 1;
   const [resetting, setResetting] = useState<User | null>(null);
   const reset = useAction<'resetUser', OneTimeLink>('resetUser', ({ token }) => {
-    setLink({ name: resetting!.fullName, url: linkFor(token) });
+    setLink({ name: resetting!.fullName, email: resetting!.email, url: linkFor(token) });
     setResetting(null);
   });
   return (
     <>
-      {link && (
-        <Banner tone="good">
-          <strong>Send this link to {link.name}</strong>
-          <p>They use it to choose a password. It works once, for 3 days, and is only shown now.</p>
-          <p className="break">
-            <code>{link.url}</code>
-          </p>
-          <button onClick={() => void navigator.clipboard.writeText(link.url)}>Copy link</button>
-        </Banner>
+      {link && <SignInLink key={link.url} link={link} onClose={() => setLink(null)} />}
+      {searchable && (
+        <div className="filters">
+          <label className="search">
+            Search
+            <input
+              type="search"
+              autoComplete="off"
+              placeholder="Name, email, role or Church ID"
+              value={term}
+              onChange={(e) => setTerm(e.target.value)}
+            />
+          </label>
+          <button className="primary" onClick={() => setEditing('new')}>
+            Give someone access
+          </button>
+        </div>
       )}
       <Loaded of={users}>
         {(all) => {
-          const list = all.filter(show);
+          const list = all.filter(
+            (u) =>
+              show(u) &&
+              `${u.fullName} ${u.email} ${u.churchId} ${roleNames(u, many)}`.toLowerCase().includes(q),
+          );
           return !list.length ? (
-            person && <button onClick={() => setEditing('new')}>Give roles and sign-in</button>
+            person ? (
+              <button onClick={() => setEditing('new')}>Give roles and sign-in</button>
+            ) : (
+              <p role="status">Nobody matches.</p>
+            )
           ) : (
             <table>
               <thead>
@@ -76,7 +105,7 @@ export function Accounts({ show, person }: { show: (u: User) => boolean; person?
                     <td data-label="Name">{u.fullName}</td>
                     <td data-label="Church ID">{u.churchId}</td>
                     <td data-label="Email">{u.email}</td>
-                    <td data-label="Roles">{u.roles.map((r) => r.name).join(', ') || 'None'}</td>
+                    <td data-label="Roles">{roleNames(u, many) || 'None'}</td>
                     <td data-label="Last sign-in">
                       {u.lastLoginAt ? dateTime(u.lastLoginAt) : 'Never'}
                       {u.mfaEnabled && ', two-step on'}
@@ -85,22 +114,23 @@ export function Accounts({ show, person }: { show: (u: User) => boolean; person?
                       <Status value={u.status} />
                     </td>
                     <td>
-                      {u.id === me.id ? (
-                        can('dgroup.manage') && (
-                          <button className="link" onClick={() => setEditing(u)}>
-                            Church record
-                          </button>
-                        )
-                      ) : (
-                        <>
-                          <button className="link" onClick={() => setEditing(u)}>
-                            Change roles
-                          </button>{' '}
-                          <button className="link" onClick={() => setResetting(u)}>
-                            New sign-in link
-                          </button>
-                        </>
-                      )}
+                      {u.id === me.id
+                        ? can('dgroup.manage') && (
+                            <button className="link" onClick={() => setEditing(u)}>
+                              Church record
+                            </button>
+                          )
+                        : // Someone with a role above here is managed there. The server refuses it too.
+                          u.roles.every((r) => me.places.some((p) => p.id === r.branchId)) && (
+                            <>
+                              <button className="link" onClick={() => setEditing(u)}>
+                                Change roles
+                              </button>{' '}
+                              <button className="link" onClick={() => setResetting(u)}>
+                                New sign-in link
+                              </button>
+                            </>
+                          )}
                     </td>
                   </tr>
                 ))}
@@ -115,7 +145,7 @@ export function Accounts({ show, person }: { show: (u: User) => boolean; person?
           owner={person}
           self={editing !== 'new' && editing.id === me.id}
           onClose={() => setEditing(null)}
-          onLink={(name, token) => setLink({ name, url: linkFor(token) })}
+          onLink={(name, email, token) => setLink({ name, email, url: linkFor(token) })}
         />
       )}
       {resetting && (
@@ -137,6 +167,10 @@ export function Accounts({ show, person }: { show: (u: User) => boolean; person?
   );
 }
 
+/** The place is only worth saying to someone who works with several. */
+const roleNames = (u: User, withPlace: boolean) =>
+  u.roles.map((r) => (withPlace ? `${r.name} (${r.branchName})` : r.name)).join(', ');
+
 function EditUser({
   user,
   owner,
@@ -149,10 +183,24 @@ function EditUser({
   /** Nobody can change their own roles or status. */
   self: boolean;
   onClose: () => void;
-  onLink: (name: string, token: string) => void;
+  onLink: (name: string, email: string, token: string) => void;
 }) {
   const can = useCan();
+  const me = useMe();
+  const here = useHere();
+  const only = me.places.length === 1 ? me.places[0]! : null;
   const roles = useApi<Role[]>('listRoles');
+  // Roles elsewhere stay as they are, and are not shown.
+  const [grants, setGrants] = useState<Grant[]>(
+    () =>
+      user?.roles
+        .filter((r) => me.places.some((p) => p.id === r.branchId))
+        .map((r) => ({ roleId: r.id, branchId: r.branchId })) ?? [],
+  );
+  // The server refuses roles with more access than the person giving them has.
+  const offered = roles.data?.filter(
+    (r) => r.permissions.every((p) => me.permissions.includes(p)) || grants.some((g) => g.roleId === r.id),
+  );
   const [person, setPerson] = useState(
     user ? { id: user.attendeeId, label: `${user.fullName}, ${user.churchId}` } : (owner ?? null),
   );
@@ -160,22 +208,22 @@ function EditUser({
   const create = useAction<'createUser', OneTimeLink>('createUser');
   const update = useAction('updateUser', onClose);
   const save = (form: FormData) => {
-    const roleIds = form.getAll('role').map(String);
+    const email = fieldText(form, 'email');
     if (!person) setMissing(true);
     else if (user)
       update.mutate({
         params: { id: user.id },
         body: {
           attendeeId: person.id,
-          ...(!self && { roleIds, status: form.get('active') === 'on' ? 'active' : 'inactive' }),
+          ...(!self && { roles: grants, status: form.get('active') === 'on' ? 'active' : 'inactive' }),
         },
       });
     else
       create.mutate(
-        { body: { attendeeId: person.id, roleIds, email: fieldText(form, 'email') } },
+        { body: { attendeeId: person.id, roles: grants, email } },
         {
           onSuccess: ({ token }) => {
-            onLink(person.label, token);
+            onLink(person.label, email, token);
             onClose();
           },
         },
@@ -208,8 +256,7 @@ function EditUser({
             }}
           />
           <p className="hint">
-            Staff use the same Church ID as everyone else. If they have no record yet, add them under People
-            first.
+            Everyone uses one Church ID. If they have no record yet, add them under People first.
           </p>
         </>
       )}
@@ -223,28 +270,42 @@ function EditUser({
         <fieldset>
           <legend>Roles</legend>
           <p className="hint">
-            Tick as many as they need. With none, they can still sign in to serve and join a D-group.
+            Give as many as they need. With none, they can still sign in to serve and join a D-group.
             {can('role.manage') && (
               <>
                 {' '}
-                <Link to="/admin/roles">Make another role</Link>
+                <Link to="/system/roles">Make another role</Link>
               </>
             )}
           </p>
-          {roles.data?.map((r) => (
-            <label key={r.id} className="tick">
-              <input
-                type="checkbox"
-                name="role"
-                value={r.id}
-                defaultChecked={user?.roles.some((x) => x.id === r.id)}
-              />
-              <span>
-                <strong>{r.name}</strong>
-                <small className="hint">{summary(r)}</small>
-              </span>
-            </label>
-          ))}
+          {only ? (
+            offered?.map((r) => (
+              <label key={r.id} className="tick">
+                <input
+                  type="checkbox"
+                  checked={grants.some((g) => g.roleId === r.id)}
+                  onChange={(e) =>
+                    setGrants(
+                      e.target.checked
+                        ? [...grants, { roleId: r.id, branchId: only.id }]
+                        : grants.filter((g) => g.roleId !== r.id),
+                    )
+                  }
+                />
+                <span>
+                  <strong>{r.name}</strong>
+                  <small>{summary(r)}</small>
+                </span>
+              </label>
+            ))
+          ) : (
+            <GrantList
+              roles={offered ?? []}
+              grants={grants}
+              start={here?.id ?? me.home.id}
+              onChange={setGrants}
+            />
+          )}
         </fieldset>
       )}
       {user && !self && (
@@ -257,5 +318,88 @@ function EditUser({
       )}
       <ErrorBanner error={roles.error} />
     </Dialog>
+  );
+}
+
+interface Grant {
+  roleId: string;
+  branchId: string;
+}
+/** For people who work with several places: each role with the place where it counts. */
+function GrantList({
+  roles,
+  grants,
+  start,
+  onChange,
+}: {
+  roles: Role[];
+  grants: Grant[];
+  start: string;
+  onChange: (grants: Grant[]) => void;
+}) {
+  const { places } = useMe();
+  const [at, setAt] = useState(start);
+  const add = (roleId: string) => {
+    const role = roles.find((r) => r.id === roleId)!;
+    // Some of what these roles allow only counts for the whole church.
+    const church =
+      role.permissions.some((p) => CHURCH_WIDE.includes(p)) && places.find((p) => p.kind === 'church');
+    const branchId = church ? church.id : at;
+    if (!grants.some((g) => g.roleId === roleId && g.branchId === branchId))
+      onChange([...grants, { roleId, branchId }]);
+  };
+  return (
+    <>
+      <div className="pair">
+        <div className="field">
+          <span className="label">Where</span>
+          <PlacePicker
+            label="Where"
+            search="Search satellites"
+            none="No satellite with that name."
+            options={inTree(places)}
+            value={at}
+            onChange={setAt}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="grant-role">Add a role there</label>
+          <select id="grant-role" value="" onChange={(e) => add(e.target.value)}>
+            <option value="" disabled>
+              Choose a role
+            </option>
+            {roles.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <ul className="grants">
+        {grants.map((g) => {
+          const role = roles.find((r) => r.id === g.roleId);
+          const place = places.find((p) => p.id === g.branchId)?.name;
+          return (
+            <li key={g.roleId + g.branchId}>
+              <span>
+                <strong>
+                  {role?.name}, {place}
+                </strong>
+                {role && <small>{summary(role)}</small>}
+              </span>
+              <button
+                type="button"
+                className="link"
+                aria-label={`Remove ${role?.name} at ${place}`}
+                onClick={() => onChange(grants.filter((x) => x !== g))}
+              >
+                Remove
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }
