@@ -1,22 +1,55 @@
 import type { Archive, ChurchEvent } from '@church/api-contract';
+import { useState } from 'react';
 import { urlFor, useAction, useApi } from '../api';
 import { ErrorBanner, Loaded } from '../components/ui';
-import { dateTime } from '../lib';
+import { dateTime, toInput } from '../lib';
 
-export function ReportsTab({ event }: { event: ChurchEvent }) {
+export const ReportsTab = ({ event }: { event: ChurchEvent }) => (
+  <>
+    {!event.recurring && <Attendance event={event} />}
+    <VolunteerReport event={event} />
+  </>
+);
+
+function VolunteerReport({ event }: { event: ChurchEvent }) {
+  const [week, setWeek] = useState(() => toInput(new Date().toISOString()).slice(0, 10));
+  const params = { id: event.id };
+  return (
+    <section>
+      <h2>Volunteers</h2>
+      <p>Who serves at each {event.recurring ? 'date' : 'session'}, past and coming. Opens in Excel.</p>
+      {event.recurring && (
+        <div className="filters">
+          <label>
+            Any day in the week
+            <input type="date" value={week} onChange={(e) => e.target.value && setWeek(e.target.value)} />
+          </label>
+          <a className="button primary" href={urlFor('volunteersCsv', params, { week })} download>
+            Download that week
+          </a>
+        </div>
+      )}
+      <a className="button" href={urlFor('volunteersCsv', params)} download>
+        {event.recurring ? 'Download every week' : 'Download volunteer report'}
+      </a>
+    </section>
+  );
+}
+
+function Attendance({ event }: { event: ChurchEvent }) {
   const params = { id: event.id };
   const save = useAction('createArchive');
   return (
     <>
       <section>
-        <h2>Current report</h2>
+        <h2>Attendance</h2>
         <p>Everyone who registered or attended, with times. Opens in Excel.</p>
         <a className="button primary" href={urlFor('attendanceCsv', params)} download>
-          Download report
+          Download attendance report
         </a>
       </section>
       <section>
-        <h2>Saved copies</h2>
+        <h2>Saved attendance copies</h2>
         <p>A copy is saved by itself after check-in closes. Save another one if you correct records later.</p>
         <Loaded of={useApi<Archive[]>('listArchives', params)}>
           {(list) =>

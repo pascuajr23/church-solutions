@@ -41,7 +41,7 @@ function Serving({ mine }: { mine: MyVolunteering }) {
               {when(a)}
               {a.request && <Request assignment={a} mine={mine} />}
             </div>
-            {a.request?.status !== 'pending' && (
+            {a.request?.status !== 'pending' && Date.parse(a.startsAt) > Date.now() && (
               <button
                 aria-label={`Ask for a change: ${slotLabel(a)}`}
                 onClick={() => {
@@ -82,7 +82,8 @@ function Serving({ mine }: { mine: MyVolunteering }) {
                 <span className={own.length ? 'status good' : 'status'}>
                   {own.length ? 'You serve here' : 'Not signed up'}
                 </span>{' '}
-                Next on {longDate(event.startsAt)}, {time(event.startsAt)}
+                {Date.parse(event.startsAt) > Date.now() ? 'Next on' : 'Now on, since'}{' '}
+                {longDate(event.startsAt)}, {time(event.startsAt)}
                 {event.locationText && `, ${event.locationText}`}
               </p>
               {own.length > 0 && assignments(own.slice(0, 3))}
@@ -181,8 +182,7 @@ function noticeTexts(notices: VolunteerNotice[]) {
       assigned: `You were assigned to serve as ${role} at ${place}.`,
       role_changed: `Your role is now ${role} at ${place}.`,
       removed: `You no longer serve as ${role} at ${place}.`,
-      // Covers both a move and stepping down, which this notice does not tell apart.
-      approved: `Your request was approved: ${role} at ${place}. The events below are up to date.`,
+      approved: `Your request was approved. You now serve as ${role} at ${place}.`,
       declined: `Your request was declined. You still serve as ${role} at ${place}.`,
     }[kind];
   });

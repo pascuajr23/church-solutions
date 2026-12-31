@@ -4,10 +4,11 @@ Run these on the server, in the `infra` folder of the checkout. Settings live in
 
 ## Deploy
 
-1. `docker compose exec backup sh /backup.sh once` (skip on the first install)
-2. Set `VERSION` in `.env` to the new git commit.
-3. `docker compose build migrate && docker compose up -d`
-4. `curl http://BIND_ADDRESS:PORT/health/ready` should answer `{"status":"ok"}`.
+1. Set `VERSION` in `.env` to the new git commit, then `docker compose build migrate`.
+2. `docker compose stop app`, so nothing is saved after the backup (skip on the first install).
+3. `docker compose exec backup sh /backup.sh once` (skip on the first install)
+4. `docker compose up -d`
+5. `curl http://BIND_ADDRESS:PORT/health/ready` should answer `{"status":"ok"}`.
 
 Do not deploy from 24 hours before an event until 2 hours after it.
 
@@ -15,7 +16,7 @@ Do not deploy from 24 hours before an event until 2 hours after it.
 
 Set `VERSION` to the previous commit and run `docker compose up -d --no-deps app`. Most migrations only add, so the previous version keeps working.
 
-`003_sessions_volunteers_dgroups.sql` is the exception: versions from before it cannot check people in afterwards. To go back past it, restore the backup taken in step 1 of the deploy, which loses everything recorded since. Do not deploy it in the days before an event.
+`003_sessions_volunteers_dgroups.sql` is the exception: versions from before it cannot check people in afterwards. To go back past it, set `VERSION` to the previous commit and restore the backup taken during the deploy (see below), which loses everything recorded since. Do not deploy it in the days before an event.
 
 ## First administrator, or a locked-out one
 
@@ -28,8 +29,10 @@ It prints a one-time link for choosing a password. For everyone else, use Staff,
 This replaces everything recorded since the backup. Copy the current state first with `sh /backup.sh once`.
 
 1. `docker compose stop app`
-2. `docker compose exec backup pg_restore --clean --if-exists --single-transaction -d church /backups/FILE.dump`
+2. `docker compose exec backup sh -c 'dropdb --force church && createdb church && pg_restore --single-transaction --exit-on-error -d church /backups/FILE.dump'`
 3. `docker compose up -d`
+
+The database is emptied first because a restore over a newer version fails.
 
 A restore also brings back anyone whose details were erased after that backup was made. Before restoring, list them with `docker compose exec backup psql -d church -c "SELECT church_id, updated_at FROM attendees WHERE status = 'erased'"`, and erase them again afterwards.
 

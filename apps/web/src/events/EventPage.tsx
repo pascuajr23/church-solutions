@@ -44,7 +44,7 @@ function Details({ event }: { event: ChurchEvent }) {
     },
     { key: 'volunteers', label: 'Volunteers', show: mine && can('event.manage'), view: VolunteersTab },
     { key: 'staff', label: 'Event staff', show: mine && can('event.manage'), view: StaffTab },
-    { key: 'reports', label: 'Reports', show: checksIn && mine && can('report.export'), view: ReportsTab },
+    { key: 'reports', label: 'Reports', show: mine && can('report.export'), view: ReportsTab },
   ].filter((t) => t.show);
   const View = (tabs.find((t) => t.key === tab) ?? tabs[0]!).view;
   return (
@@ -112,13 +112,14 @@ const ACTIONS: Record<Action, { label: string; from: string[]; explain: string }
     label: 'Cancel event',
     from: ['draft', 'published'],
     explain:
-      'Registration and check-in stop, and the public page says the event was cancelled. This cannot be undone.',
+      'Registration and check-in stop, and the public page says the event was cancelled. Volunteers do not get a notice, so tell them yourself. This cannot be undone.',
   },
 };
 const STOP_WEEKLY = {
   label: 'Stop weekly service',
   from: ['published'],
-  explain: 'No more dates are planned and volunteers can no longer be changed. This cannot be undone.',
+  explain:
+    'No more dates are planned and volunteers can no longer be changed. Volunteers do not get a notice, so tell them yourself. This cannot be undone.',
 };
 
 function EventActions({ event }: { event: ChurchEvent }) {

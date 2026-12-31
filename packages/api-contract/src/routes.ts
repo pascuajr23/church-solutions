@@ -553,6 +553,14 @@ export const routes = {
     access: 'report.export',
     eventScoped: true,
   },
+  volunteersCsv: {
+    method: 'GET',
+    path: '/events/:id/reports/volunteers.csv',
+    summary:
+      'Download who serves at every session, or in the Monday to Sunday week that holds ?week=2027-01-31',
+    access: 'report.export',
+    eventScoped: true,
+  },
   listArchives: {
     method: 'GET',
     path: '/events/:id/archives',

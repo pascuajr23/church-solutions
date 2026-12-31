@@ -60,16 +60,17 @@ function Kiosk({ event }: { event: ChurchEvent }) {
   const totals = useApi<ChurchEvent>('getEvent', params, undefined, 15_000).data ?? event;
   const working = useRef(false);
 
-  // Follows the clock from one session to the next, until someone picks a session by hand.
+  // Follows the clock from one session to the next. A session picked by hand stays until it ends;
+  // one that was already over when picked stays, for late records.
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
   }, []);
-  const [picked, setPicked] = useState('');
+  const [picked, setPicked] = useState({ id: '', over: false });
   const { sessions } = totals;
   const session =
-    sessions.find((s) => s.id === picked) ??
+    sessions.find((s) => s.id === picked.id && (picked.over || Date.parse(s.endsAt) > now)) ??
     sessions.find((s) => Date.parse(s.endsAt) > now) ??
     sessions.at(-1)!;
   const sessionId = session.id;
@@ -142,7 +143,13 @@ function Kiosk({ event }: { event: ChurchEvent }) {
       {sessions.length > 1 && (
         <label className="station">
           Checking in to
-          <select value={sessionId} onChange={(e) => setPicked(e.target.value)}>
+          <select
+            value={sessionId}
+            onChange={(e) => {
+              const s = sessions.find((s) => s.id === e.target.value)!;
+              setPicked({ id: s.id, over: Date.parse(s.endsAt) <= Date.now() });
+            }}
+          >
             {sessions.map((s) => (
               <option key={s.id} value={s.id}>
                 {sessionLabel(s)}
@@ -347,7 +354,7 @@ function NameSearch({
         />
       </label>
       {q.trim().length > 1 && matches.data?.length === 0 && (
-        <p>Nobody registered for this event has that name.</p>
+        <p>Nobody registered for this event has that name. Send them to the registration desk.</p>
       )}
       <ul className="pick">
         {matches.data?.map((m) => (

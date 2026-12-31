@@ -120,7 +120,9 @@ function Totals({ event }: { event: ChurchEvent }) {
             </div>
             <div className="rose">
               <dt>
-                <Link to={`/events/${event.id}/registrations?show=missing`}>not here yet</Link>
+                <Link to={`/events/${event.id}/registrations?show=missing`}>
+                  {event.sessions.length > 1 ? 'not checked in to any session yet' : 'not here yet'}
+                </Link>
               </dt>
               <dd>{d.notAttended}</dd>
             </div>

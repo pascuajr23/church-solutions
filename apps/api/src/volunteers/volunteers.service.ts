@@ -18,6 +18,8 @@ type Slot = Parsed<'takeSlot'>;
 
 /** Volunteers only see and change upcoming sessions of events that are really happening. */
 const UPCOMING = `s.starts_at > now() AND e.status IN ('published', 'closed')`;
+/** People still need to see where they serve while it is going on. */
+const NOT_OVER = UPCOMING.replace('starts_at', 'ends_at');
 const SLOT = `e.id AS event_id, e.name AS event_name, e.location_text, s.id AS session_id, s.name AS session_name, s.starts_at, s.ends_at`;
 
 @Injectable()
@@ -168,13 +170,13 @@ export class VolunteersService {
     const notices = await this.db.query<VolunteerNotice>(
       `SELECT n.id, n.kind, e.name AS event_name, s.name AS session_name, s.starts_at, n.role, n.created_at
        FROM volunteer_notices n JOIN event_sessions s ON s.id = n.session_id JOIN events e ON e.id = s.event_id
-       WHERE n.attendee_id = $1 AND n.read_at IS NULL AND e.status <> 'draft'
+       WHERE n.attendee_id = $1 AND n.read_at IS NULL AND e.status NOT IN ('draft', 'cancelled')
        ORDER BY n.created_at DESC, s.starts_at LIMIT 100`,
       [me],
     );
     const events = await this.db.query<MyVolunteering['events'][number]>(
       `SELECT e.id, e.name, e.location_text, min(s.starts_at) AS starts_at
-       FROM events e JOIN event_sessions s ON s.event_id = e.id WHERE ${UPCOMING} GROUP BY e.id ORDER BY 4, e.id`,
+       FROM events e JOIN event_sessions s ON s.event_id = e.id WHERE ${NOT_OVER} GROUP BY e.id ORDER BY 4, e.id`,
     );
     const assignments = await this.db.query<MyVolunteering['assignments'][number]>(
       `SELECT ${SLOT}, v.role,
@@ -184,7 +186,7 @@ export class VolunteersService {
           WHERE r.session_id = v.session_id AND r.attendee_id = v.attendee_id AND r.requested_at >= v.assigned_at
           ORDER BY r.requested_at DESC LIMIT 1) AS request
        FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id JOIN events e ON e.id = s.event_id
-       WHERE v.attendee_id = $1 AND ${UPCOMING} ORDER BY s.starts_at`,
+       WHERE v.attendee_id = $1 AND ${NOT_OVER} ORDER BY s.starts_at`,
       [me],
     );
     const open = await this.db.query<ServingSlot & { left: number }>(
@@ -338,7 +340,8 @@ export class VolunteersService {
         'UPDATE volunteer_requests SET status = $2, decided_by = $3, decided_at = now() WHERE id = $1',
         [id, approve ? 'approved' : 'rejected', ctx.actor.id],
       );
-      if (slot) await this.notify(q, ctx, attendeeId, approve ? 'approved' : 'declined', slot);
+      const kind = !approve ? 'declined' : toSessionId ? 'approved' : 'removed';
+      if (slot) await this.notify(q, ctx, attendeeId, kind, slot);
       await audit(
         q,
         ctx,

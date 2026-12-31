@@ -317,7 +317,9 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         `SELECT count(*)::int FROM event_registrations WHERE event_id = $1 AND status = 'registered'`,
         [id],
       );
-      if (body.capacity !== null && body.capacity < count) throw new AppError('CAPACITY_TOO_LOW');
+      // Staff can let people in past the limit, so only lowering the limit is refused.
+      const lowered = body.capacity !== null && (before.capacity === null || body.capacity < before.capacity);
+      if (lowered && body.capacity! < count) throw new AppError('CAPACITY_TOO_LOW');
       await this.assertBranch(q, body.branchId);
       await this.saveSessions(q, id, body.sessions);
       await q(

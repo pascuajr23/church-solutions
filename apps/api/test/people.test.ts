@@ -350,8 +350,13 @@ test('volunteers take open slots themselves and see nothing else', async () => {
   await startNow(e.evening);
   expectError(await take(v.client, e.evening), 'NOT_FOUND');
   assert.equal((await mine(v.client)).open.length, 0);
+  await startNow(e.morning);
+  assert.equal((await mine(v.client)).assignments.length, 1, 'still shown while it is going on');
+  ok(await e.assign(v.attendeeId, 'Sound', [e.evening]));
+  assert.equal((await notices(v.client)).length, 1);
   ok(await e.minister.client.post(`/events/${e.id}/actions`, { action: 'cancel' }));
   assert.equal((await mine(v.client)).assignments.length, 0);
+  assert.deepEqual(await notices(v.client), [], 'nothing about a cancelled event');
   const draft = await w.event(w.admin, {}, false);
   const needs = [{ role: 'Usher', needed: 1 }];
   ok(await w.admin.send('PUT', `/events/${draft.id}/volunteer-needs`, { needs }));
@@ -421,7 +426,7 @@ test('an assigned volunteer changes or leaves only after the ministry head appro
   assert.deepEqual(await e.roster(), [[rival.attendeeId, e.evening, 'Usher']]);
   assert.deepEqual(await e.statuses(), ['approved', 'approved', 'approved', 'rejected']);
   assert.deepEqual(await notices(v.client), [
-    ['approved', 'Evening', 'Worship'],
+    ['removed', 'Evening', 'Worship'],
     ['approved', 'Evening', 'Worship'],
     ['approved', 'Morning', 'Worship'],
     ['declined', 'Morning', 'Usher'],
@@ -605,6 +610,17 @@ test('volunteers see every upcoming event, and can be assigned and told months a
   assert.equal(mine.notices.length, sessionIds.length);
   assert.equal(mine.assignments.length, sessionIds.length);
   assert.ok(mine.events.some((e: { id: string }) => e.id === id));
+
+  const { text } = await minister.client.get(`/events/${id}/reports/volunteers.csv`);
+  const lines = text.trim().split('\r\n');
+  assert.equal(lines.length, sessionIds.length + 1);
+  assert.match(lines[1]!, /^\d{4}-\d\d-\d\d 08:00:00,.*,Usher,CH-/);
+
+  const week = lines[2]!.slice(0, 10);
+  const report = (day: string) => minister.client.get(`/events/${id}/reports/volunteers.csv?week=${day}`);
+  const ofWeek = (await report(week)).text.trim().split('\r\n');
+  assert.deepEqual(ofWeek, [lines[0], lines[2]]);
+  expectError(await report('soon'), 'VALIDATION_FAILED');
 
   // They only look: managing events, people and locations stays with others.
   for (const path of ['/events', `/events/${id}`, '/attendees', '/users', '/locations'])

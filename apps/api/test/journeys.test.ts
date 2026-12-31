@@ -224,7 +224,14 @@ test('closed and full events refuse the public but staff can override with a rea
   );
   ok(await w.admin.post(`/events/${id}/registrations`, { attendeeId: p.id, overrideReason: 'Speaker' }));
   const event = ok(await w.admin.get(`/events/${id}`));
-  expectError(await w.admin.send('PATCH', `/events/${id}`, event), 'CAPACITY_TOO_LOW');
+  // One over the limit: other details can still be saved, and only lowering the limit is refused.
+  ok(await w.admin.send('PATCH', `/events/${id}`, event));
+  const roomy = { ...event, capacity: 2, version: event.version + 1 };
+  ok(await w.admin.send('PATCH', `/events/${id}`, roomy));
+  expectError(
+    await w.admin.send('PATCH', `/events/${id}`, { ...event, version: event.version + 2 }),
+    'CAPACITY_TOO_LOW',
+  );
   expectError(await w.admin.post(`/events/${id}/actions`, { action: 'archive' }), 'INVALID_TRANSITION');
   ok(await w.admin.post(`/events/${id}/actions`, { action: 'cancel' }));
   expectError(

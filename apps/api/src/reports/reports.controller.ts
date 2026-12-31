@@ -1,4 +1,4 @@
-import { Controller, Inject, Param, Res } from '@nestjs/common';
+import { Controller, Inject, Param, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { Context, type Ctx, Route } from '../lib/route.js';
 import { ReportsService } from './reports.service.js';
@@ -23,6 +23,18 @@ export class ReportsController {
   @Route('attendanceCsv')
   async csv(@Context() ctx: Ctx, @Param('id') id: string, @Res({ passthrough: true }) res: Response) {
     const file = await this.reports.csv(id);
+    await this.reports.recordExport(ctx, id);
+    return sendCsv(res, file);
+  }
+
+  @Route('volunteersCsv')
+  async volunteers(
+    @Context() ctx: Ctx,
+    @Param('id') id: string,
+    @Res({ passthrough: true }) res: Response,
+    @Query('week') week?: string,
+  ) {
+    const file = await this.reports.volunteersCsv(id, week?.toString());
     await this.reports.recordExport(ctx, id);
     return sendCsv(res, file);
   }

@@ -2,6 +2,7 @@ import { access, mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { Archive, Dashboard } from '@church/api-contract';
+import { z } from 'zod';
 import { audit } from '../lib/audit.js';
 import { CONFIG, type Config } from '../lib/config.js';
 import { toCsv } from '../lib/csv.js';
@@ -33,6 +34,9 @@ interface ReportRow {
   method: string | null;
   overrideReason: string | null;
 }
+
+const localTime = (d: Date | null, timeZone: string) => d?.toLocaleString('sv-SE', { timeZone }) ?? '';
+const stamp = (timeZone: string) => localTime(new Date(), timeZone).replace(/[-:]/g, '').replace(' ', '-');
 
 @Injectable()
 export class ReportsService implements OnModuleInit, OnModuleDestroy {
@@ -103,14 +107,14 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
        ORDER BY lower(a.last_name), lower(a.first_name), a.id, s.starts_at, s.id`,
       [eventId],
     );
-    const local = (d: Date | null) => d?.toLocaleString('sv-SE', { timeZone: event.timezone }) ?? '';
+    const local = (d: Date | null) => localTime(d, event.timezone);
     const content = toCsv([
       HEADER,
       ...rows.map((r) => [
         r.churchId,
         r.lastName,
         r.firstName,
-        r.sessionName ?? local(r.startsAt),
+        [local(r.startsAt), r.sessionName].filter(Boolean).join(' '), // two days can both have a Morning
         r.registeredAt ? 'Yes' : 'No',
         local(r.registeredAt),
         r.checkedInAt ? 'Yes' : 'No',
@@ -119,14 +123,50 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
         r.overrideReason,
       ]),
     ]);
-    const stamp = new Date()
-      .toLocaleString('sv-SE', { timeZone: event.timezone })
-      .replace(/[-:]/g, '')
-      .replace(' ', '-');
     return {
       content,
       rowCount: new Set(rows.map((r) => r.churchId)).size,
-      filename: `${event.eventCode}-${stamp}.csv`,
+      filename: `${event.eventCode}-${stamp(event.timezone)}.csv`,
+    };
+  }
+
+  /** Sessions without anyone are listed too, so gaps show. */
+  async volunteersCsv(eventId: string, week?: string) {
+    if (week && !z.iso.date().safeParse(week).success) throw new AppError('VALIDATION_FAILED');
+    const [event] = await this.db.query<{ eventCode: string; timezone: string }>(
+      'SELECT event_code, timezone FROM events WHERE id = $1',
+      [eventId],
+    );
+    if (!event) throw new AppError('NOT_FOUND');
+    const rows = await this.db.query<{
+      startsAt: Date;
+      endsAt: Date;
+      sessionName: string | null;
+      role: string | null;
+      churchId: string | null;
+      lastName: string | null;
+      firstName: string | null;
+    }>(
+      `SELECT s.starts_at, s.ends_at, s.name AS session_name, v.role, a.church_id, a.last_name, a.first_name
+       FROM event_sessions s LEFT JOIN session_volunteers v ON v.session_id = s.id LEFT JOIN attendees a ON a.id = v.attendee_id
+       WHERE s.event_id = $1 AND ($2::date IS NULL OR date_trunc('week', s.starts_at AT TIME ZONE $3) = date_trunc('week', $2::date::timestamp))
+       ORDER BY s.starts_at, s.id, lower(v.role), lower(a.last_name), lower(a.first_name)`,
+      [eventId, week || null, event.timezone],
+    );
+    return {
+      content: toCsv([
+        ['Starts', 'Ends', 'Session', 'Role', 'Church ID', 'Last name', 'First name'],
+        ...rows.map((r) => [
+          localTime(r.startsAt, event.timezone),
+          localTime(r.endsAt, event.timezone),
+          r.sessionName,
+          r.role ?? 'Nobody assigned',
+          r.churchId,
+          r.lastName,
+          r.firstName,
+        ]),
+      ]),
+      filename: `${event.eventCode}-volunteers-${week ? `week-of-${week}` : stamp(event.timezone)}.csv`,
     };
   }
 

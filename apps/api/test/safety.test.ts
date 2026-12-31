@@ -99,6 +99,7 @@ test('a minister cannot open an event that belongs to someone else', async () =>
     'registrations',
     'attendance',
     'reports/attendance.csv',
+    'reports/volunteers.csv',
     'archives',
     'staff',
   ])
