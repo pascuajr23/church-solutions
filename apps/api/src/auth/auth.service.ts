@@ -51,7 +51,9 @@ export class AuthService {
     }
     const token = newToken();
     await this.db.tx(async (q) => {
-      await q(`DELETE FROM sessions WHERE created_at < now() - interval '12 hours'`);
+      await q(
+        `DELETE FROM sessions WHERE created_at < now() - interval '12 hours' OR last_seen_at < now() - interval '30 minutes'`,
+      );
       await q(
         'INSERT INTO sessions (token_hash, user_id, csrf_token, ip, user_agent) VALUES ($1, $2, $3, $4, $5)',
         [hashToken(token), user.id, newToken(), ip, userAgent.slice(0, 300)],
@@ -186,7 +188,11 @@ export class AuthService {
     rateLimit('confirm', ctx.actor.id, 10);
     const [user] = await this.db.query<UserRow>(`${USER} WHERE id = $1`, [ctx.actor.id]);
     if (!user || !(await this.useMfaCode(user, code))) throw new AppError('INVALID_LOGIN');
-    await this.db.query('UPDATE users SET mfa_enabled = true WHERE id = $1', [ctx.actor.id]);
+    const rows = await this.db.query(
+      'UPDATE users SET mfa_enabled = true WHERE id = $1 AND mfa_secret IS NOT NULL AND NOT mfa_enabled RETURNING id',
+      [ctx.actor.id],
+    );
+    if (!rows.length) throw new AppError('CONFLICT');
     await audit(this.db.query, ctx, 'user.mfa_enabled', 'user', ctx.actor.id);
   }
 

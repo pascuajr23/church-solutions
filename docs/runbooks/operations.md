@@ -13,7 +13,9 @@ Do not deploy from 24 hours before an event until 2 hours after it.
 
 ## Roll back
 
-Set `VERSION` to the previous commit and run `docker compose up -d --no-deps app`. Migrations only add, so the previous version keeps working.
+Set `VERSION` to the previous commit and run `docker compose up -d --no-deps app`. Most migrations only add, so the previous version keeps working.
+
+`003_sessions_volunteers_dgroups.sql` is the exception: versions from before it cannot check people in afterwards. To go back past it, restore the backup taken in step 1 of the deploy, which loses everything recorded since. Do not deploy it in the days before an event.
 
 ## First administrator, or a locked-out one
 
@@ -39,11 +41,16 @@ A restore also brings back anyone whose details were erased after that backup wa
 - Schedule: `5 * * * * ALERT_ENV=/path/to/telegram.env bash /path/to/infra/r2-copy.sh >> /path/to/infra/r2-copy.log 2>&1`
 - See what is there: `bash r2-copy.sh list`
 - Get one back: `bash r2-copy.sh get db/FILE.dump > /tmp/FILE.dump`, then `docker compose cp /tmp/FILE.dump backup:/backups/FILE.dump`, delete the `/tmp` copy, and follow "Restore a backup".
-- Keep `APP_SECRET` from `.env` in a password manager. It is not in the backups, and without it staff must set up two-step sign-in again.
+- Keep `APP_SECRET` from `.env` in a password manager. It is not in the backups, and without it staff must set up two-step sign-in again and existing ID cards cannot be reprinted (they still scan).
 
 ## Reverse proxy
 
 Send the public domain to `BIND_ADDRESS:PORT` over HTTPS. The camera only works over HTTPS. The proxy must set `X-Forwarded-For`, which Caddy does by default.
+
+## After deploying sessions, volunteers and D-groups
+
+- Staff accounts made earlier have no church record yet. Link each one under Staff, Edit. A D-group leader sees no D-groups until their account is linked.
+- Roles that administrators renamed or made themselves do not get the new D-group permissions. Add them under Roles.
 
 ## Before an event
 

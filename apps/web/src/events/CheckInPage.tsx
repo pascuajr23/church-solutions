@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router';
 import { ApiError, call, queryClient, useAction, useApi } from '../api';
 import { Scanner } from '../components/Scanner';
 import { Dialog, Loaded, Reason } from '../components/ui';
-import { dateTime, fieldText, time } from '../lib';
+import { dateTime, fieldText, sessionLabel, time } from '../lib';
 import { useCan } from '../session';
 
 type Scan = Body<'checkIn'>;
@@ -14,6 +14,7 @@ interface Result {
   name?: string;
   detail?: string;
   attendeeId?: string;
+  sessionId?: string;
   retry?: { scan: Scan; key: string };
 }
 const STATION = 'stationLabel';
@@ -28,7 +29,8 @@ function refusal(e: ApiError, scan: Scan, key: string): Result {
       name,
       detail: checkedInAt && `First checked in ${dateTime(checkedInAt)}`,
     };
-  if (e.code === 'NOT_REGISTERED') return { tone: 'bad', title: 'Not registered', name, attendeeId };
+  if (e.code === 'NOT_REGISTERED')
+    return { tone: 'bad', title: 'Not registered', name, attendeeId, sessionId: scan.sessionId };
   if (e.code === 'ID_NOT_FOUND')
     return { tone: 'bad', title: 'ID not recognized', detail: 'Scan again, or search by name.' };
   if (e.code === 'NETWORK' || e.code === 'INTERNAL')
@@ -58,9 +60,24 @@ function Kiosk({ event }: { event: ChurchEvent }) {
   const totals = useApi<ChurchEvent>('getEvent', params, undefined, 15_000).data ?? event;
   const working = useRef(false);
 
+  // Follows the clock from one session to the next, until someone picks a session by hand.
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
+  const [picked, setPicked] = useState('');
+  const { sessions } = totals;
+  const session =
+    sessions.find((s) => s.id === picked) ??
+    sessions.find((s) => Date.parse(s.endsAt) > now) ??
+    sessions.at(-1)!;
+  const sessionId = session.id;
+
   const send = useCallback(
-    async (scan: Scan, key: string = crypto.randomUUID()) => {
+    async (request: Scan, key: string = crypto.randomUUID()) => {
       if (working.current) return;
+      const scan = { sessionId, ...request }; // a retry keeps the session it was first scanned for
       working.current = true;
       setBusy(true);
       try {
@@ -85,7 +102,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         setBusy(false);
       }
     },
-    [event.id],
+    [event.id, sessionId],
   );
 
   // Success and duplicates clear themselves. Anything that needs a decision stays until someone acts.
@@ -113,13 +130,27 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         <div>
           <h1>{event.name}</h1>
           <p>
-            {totals.checkedInCount} checked in, {totals.registeredCount} registered
+            {session.checkedInCount} checked in{sessions.length > 1 && ' to this session'},{' '}
+            {totals.registeredCount} registered
           </p>
         </div>
         <Link className="button" to={`/events/${event.id}`}>
           Close scanner
         </Link>
       </header>
+
+      {sessions.length > 1 && (
+        <label className="station">
+          Checking in to
+          <select value={sessionId} onChange={(e) => setPicked(e.target.value)}>
+            {sessions.map((s) => (
+              <option key={s.id} value={s.id}>
+                {sessionLabel(s)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       <div className="tabs" role="group" aria-label="How to check in">
         {(
@@ -159,7 +190,11 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         />
       )}
       {mode === 'search' && (
-        <NameSearch eventId={event.id} onPick={(attendeeId) => void send({ method: 'manual', attendeeId })} />
+        <NameSearch
+          eventId={event.id}
+          sessionId={sessionId}
+          onPick={(attendeeId) => void send({ method: 'manual', attendeeId })}
+        />
       )}
 
       <label className="station">
@@ -239,7 +274,9 @@ function Admit({
   onDone: (r: Result) => void;
 }) {
   const attendeeId = person.attendeeId!;
+  const { sessionId } = person;
   const params = { id: eventId };
+  const [key] = useState(() => crypto.randomUUID());
   const finish = (title: string, tone: Result['tone'], detail?: string) => () => {
     onClose();
     onDone({ tone, title, name: person.name, detail });
@@ -252,8 +289,19 @@ function Admit({
   const action = direct ? admit : ask;
   const submit = (form: FormData) => {
     const reason = fieldText(form, 'reason');
-    if (direct) admit.mutate({ params, body: { method: 'manual', attendeeId, overrideReason: reason } });
-    else ask.mutate({ params, body: { attendeeId, reason } });
+    if (direct)
+      admit.mutate({
+        params,
+        body: {
+          sessionId,
+          method: 'manual',
+          attendeeId,
+          overrideReason: reason,
+          stationLabel: readStation() || undefined,
+        },
+        idempotencyKey: key,
+      });
+    else ask.mutate({ params, body: { sessionId, attendeeId, reason } });
   };
   return (
     <Dialog
@@ -274,10 +322,18 @@ function Admit({
   );
 }
 
-function NameSearch({ eventId, onPick }: { eventId: string; onPick: (attendeeId: string) => void }) {
+function NameSearch({
+  eventId,
+  sessionId,
+  onPick,
+}: {
+  eventId: string;
+  sessionId: string;
+  onPick: (attendeeId: string) => void;
+}) {
   const [term, setTerm] = useState('');
   const q = useDeferredValue(term);
-  const matches = useApi<CheckInMatch[]>('checkInSearch', { id: eventId }, { q });
+  const matches = useApi<CheckInMatch[]>('checkInSearch', { id: eventId }, { q, session: sessionId });
   return (
     <section>
       <label className="search">

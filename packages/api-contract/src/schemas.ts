@@ -42,6 +42,27 @@ const person = z.object({
 /** How someone presents themselves: scanned QR text, or a typed or barcode-scanned Church ID. */
 const credential = z.string().trim().min(5).max(200);
 
+const session = z
+  .object({
+    /** Left out for a new session. */
+    id: z.uuid().optional(),
+    name: optionalText(80),
+    startsAt: z.iso.datetime(),
+    endsAt: z.iso.datetime(),
+  })
+  .refine((s) => s.endsAt > s.startsAt, { path: ['endsAt'], error: 'Must be after the start' });
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter a time');
+const weeklyTime = z
+  .object({
+    id: z.uuid().optional(),
+    name: optionalText(80),
+    /** 0 is Sunday. */
+    weekday: z.number().int().min(0).max(6),
+    startTime: clock,
+    endTime: clock,
+  })
+  .refine((t) => t.endTime > t.startTime, { path: ['endTime'], error: 'Must be after the start' });
+
 export const schemas = {
   login: z.object({ email, password: z.string().min(1).max(200), code: code6.optional() }),
   changePassword: z.object({ currentPassword: z.string().min(1).max(200), password }),
@@ -49,9 +70,11 @@ export const schemas = {
   mfaCode: z.object({ code: code6 }),
   passwordOnly: z.object({ password: z.string().min(1).max(200) }),
 
-  createUser: z.object({ email, fullName: text(120), roleIds: z.array(z.uuid()) }),
+  createUser: z.object({ email, attendeeId: z.uuid(), roleIds: z.array(z.uuid()) }),
   updateUser: z.object({
+    /** Only for older accounts without a church record. Linked accounts take their name from it. */
     fullName: text(120).optional(),
+    attendeeId: z.uuid().nullable().optional(),
     status: z.enum(['active', 'inactive']).optional(),
     roleIds: z.array(z.uuid()).optional(),
   }),
@@ -63,6 +86,12 @@ export const schemas = {
       .trim()
       .toUpperCase()
       .regex(/^[A-Z]{2,5}$/, 'Use 2 to 5 letters'),
+  }),
+  saveLocation: z.object({
+    name: text(120),
+    address: optionalText(170),
+    seats: z.number().int().min(1).max(100_000).nullish(),
+    isActive: z.boolean(),
   }),
   updateBranch: z.object({ name: text(120), isActive: z.boolean() }),
   settings: z.object({ churchName: text(120), privacyNotice: text(10_000), privacyContact: text(200) }),
@@ -80,8 +109,9 @@ export const schemas = {
       name: text(150),
       description: optionalText(5000),
       locationText: optionalText(300),
-      startsAt: z.iso.datetime(),
-      endsAt: z.iso.datetime(),
+      /** Replaces locationText with the name and address of a listed location. */
+      locationId: z.uuid().nullish(),
+      sessions: z.array(session).min(1).max(50),
       regOpensAt: z.iso.datetime(),
       regClosesAt: z.iso.datetime(),
       capacity: z.number().int().min(1).max(100_000).nullable(),
@@ -90,17 +120,60 @@ export const schemas = {
       checkinClosesMinutesAfter: z.number().int().min(0).max(43_200).optional(),
       version: z.number().int().optional(),
     })
-    .refine((e) => e.endsAt > e.startsAt, { path: ['endsAt'], error: 'Must be after the start' })
-    .refine((e) => e.regClosesAt <= e.startsAt, {
+    .refine((e) => e.sessions.every((s) => e.regClosesAt <= s.startsAt), {
       path: ['regClosesAt'],
-      error: 'Must be at or before the event start',
+      error: 'Must be at or before the first session',
     })
     .refine((e) => e.regOpensAt < e.regClosesAt, {
       path: ['regClosesAt'],
       error: 'Must be after registration opens',
     }),
+  saveRecurringEvent: z.object({
+    name: text(150),
+    description: optionalText(5000),
+    locationText: optionalText(300),
+    /** Replaces locationText with the name and address of a listed location. */
+    locationId: z.uuid().nullish(),
+    weeklyTimes: z.array(weeklyTime).min(1).max(20),
+    branchId: z.uuid().optional(),
+    version: z.number().int().optional(),
+  }),
   eventAction: z.object({ action: z.enum(['publish', 'close', 'reopen', 'cancel', 'archive']) }),
   eventStaff: z.object({ userIds: z.array(z.uuid()).max(200) }),
+
+  assignVolunteer: z.object({
+    attendeeId: z.uuid(),
+    role: text(80),
+    sessionIds: z.array(z.uuid()).min(1).max(50),
+  }),
+  /** For every session of the event. */
+  volunteerNeeds: z.object({
+    needs: z
+      .array(z.object({ role: text(80), needed: z.number().int().min(1).max(500) }))
+      .max(50)
+      .refine(
+        (n) => new Set(n.map((x) => x.role.toLowerCase())).size === n.length,
+        'Each role can be listed once',
+      ),
+  }),
+  takeSlot: z.object({ sessionId: z.uuid(), role: text(80) }),
+  readNotices: z.object({ ids: z.array(z.uuid()).min(1).max(200) }),
+  volunteerChange: z.object({
+    sessionId: z.uuid(),
+    /** Another open slot in the same event, or null to step down. */
+    to: z.object({ sessionId: z.uuid(), role: text(80) }).nullable(),
+    reason,
+  }),
+  removeVolunteer: z.object({ attendeeId: z.uuid(), sessionId: z.uuid() }),
+  saveDgroup: z.object({
+    name: text(120),
+    meeting: optionalText(200),
+    leaderId: z.uuid(),
+    branchId: z.uuid().optional(),
+  }),
+  /** `move` takes the person out of the D-group they are in now. */
+  addDgroupMember: z.object({ attendeeId: z.uuid(), move: z.boolean().optional() }),
+  removeDgroupMember: z.object({ attendeeId: z.uuid() }),
 
   register: z.object({
     attendeeId: z.uuid().optional(),
@@ -108,13 +181,15 @@ export const schemas = {
     overrideReason: reason.optional(),
   }),
   checkIn: z.object({
+    /** May be left out when the event has one session. */
+    sessionId: z.uuid().optional(),
     method: z.enum(['qr', 'barcode', 'manual']),
     credential: credential.optional(),
     attendeeId: z.uuid().optional(),
     stationLabel: z.string().trim().max(60).optional(),
     overrideReason: reason.optional(),
   }),
-  checkInRequest: z.object({ attendeeId: z.uuid(), reason }),
+  checkInRequest: z.object({ sessionId: z.uuid().optional(), attendeeId: z.uuid(), reason }),
   decision: z.object({ approve: z.boolean() }),
   reason: z.object({ reason }),
 

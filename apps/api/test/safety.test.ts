@@ -142,8 +142,13 @@ test('nobody can grant or take over more access than they have', async () => {
   const { id: roleId } = ok(
     await w.admin.post('/roles', { name: 'Account helper', permissions: ['user.manage', 'role.manage'] }),
   );
+  const helperRecord = ok(await w.admin.post('/attendees', person()));
   const { token } = ok(
-    await w.admin.post('/users', { email: 'helper@example.test', fullName: 'Helper', roleIds: [roleId] }),
+    await w.admin.post('/users', {
+      email: 'helper@example.test',
+      attendeeId: helperRecord.id,
+      roleIds: [roleId],
+    }),
   );
   const helper = w.anon();
   ok(await helper.post('/auth/password/set', { token, password: PASSWORD }));
@@ -152,7 +157,11 @@ test('nobody can grant or take over more access than they have', async () => {
   const system = roles.find((r: { isSystem: boolean }) => r.isSystem);
   const adminId = ok(await w.admin.get('/auth/me')).id;
   expectError(
-    await helper.post('/users', { email: 'x@example.test', fullName: 'X', roleIds: [system.id] }),
+    await helper.post('/users', {
+      email: 'x@example.test',
+      attendeeId: ok(await w.admin.post('/attendees', person())).id,
+      roleIds: [system.id],
+    }),
     'FORBIDDEN',
   );
   expectError(await helper.post(`/users/${adminId}/reset`), 'FORBIDDEN');

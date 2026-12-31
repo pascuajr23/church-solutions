@@ -1,7 +1,7 @@
 import type { ChurchEvent, CheckInRequest } from '@church/api-contract';
 import { useAction, useApi } from '../api';
 import { ErrorBanner, Loaded, Status } from '../components/ui';
-import { dateTime } from '../lib';
+import { dateTime, sessionLabel } from '../lib';
 
 export function ApprovalsTab({ event }: { event: ChurchEvent }) {
   const decide = useAction('decideCheckInRequest');
@@ -19,6 +19,9 @@ export function ApprovalsTab({ event }: { event: ChurchEvent }) {
                 <li key={r.id}>
                   <div>
                     <h2>{r.displayName}</h2>
+                    {event.sessions.length > 1 && (
+                      <p>For {event.sessions.filter((s) => s.id === r.sessionId).map(sessionLabel)}</p>
+                    )}
                     <p>{r.reason}</p>
                     <p className="hint">
                       Asked by {r.requestedBy}, {dateTime(r.requestedAt)}

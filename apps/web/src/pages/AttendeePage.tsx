@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router';
 import { useAction, useApi } from '../api';
 import { CardWithActions, Window } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
+import { ReprintButton } from '../components/ReprintCard';
 import { Banner, Dialog, ErrorBanner, Field, Loaded, Status } from '../components/ui';
 import { dateTime, fieldText, readPerson, shortDate } from '../lib';
 import { useCan, useSettings } from '../session';
@@ -31,6 +32,8 @@ function Profile({ person }: { person: AttendeeDetail }) {
   const erase = useAction('eraseAttendee', () => setMode('view'));
   const erased = person.status === 'erased';
   const { guardian } = person;
+  const groupName = (g: { id: string; name: string }) =>
+    can('dgroup.manage') ? <Link to={`/dgroups/${g.id}`}>{g.name}</Link> : g.name;
 
   if (card)
     return (
@@ -50,6 +53,7 @@ function Profile({ person }: { person: AttendeeDetail }) {
         </h1>
         {!erased && (
           <div className="actions">
+            {person.status === 'active' && <ReprintButton attendeeId={person.id} onCard={setCard} />}
             {can('attendee.write') && (
               <>
                 <button onClick={() => setMode('edit')}>Edit details</button>
@@ -107,6 +111,31 @@ function Profile({ person }: { person: AttendeeDetail }) {
           <dt>Privacy consent</dt>
           <dd>{shortDate(person.consentRecordedAt)}</dd>
         </div>
+        {!erased && (
+          <div>
+            <dt>D-group</dt>
+            <dd>{person.dgroup ? groupName(person.dgroup) : 'None'}</dd>
+          </div>
+        )}
+        {person.leads.length > 0 && (
+          <div>
+            <dt>Leads</dt>
+            <dd>
+              {person.leads.map((g, i) => (
+                <span key={g.id}>
+                  {i > 0 && ', '}
+                  {groupName(g)}
+                </span>
+              ))}
+            </dd>
+          </div>
+        )}
+        {person.staffRoles && (
+          <div>
+            <dt>Staff account</dt>
+            <dd>{person.staffRoles.join(', ') || 'No roles'}</dd>
+          </div>
+        )}
       </dl>
       {person.isMinor && guardian && (
         <section>
@@ -127,6 +156,32 @@ function Profile({ person }: { person: AttendeeDetail }) {
             </Banner>
           )}
           <ErrorBanner error={verify.error} />
+        </section>
+      )}
+      {person.volunteering.length > 0 && (
+        <section>
+          <h2>Upcoming volunteering</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>When</th>
+                <th>Role</th>
+              </tr>
+            </thead>
+            <tbody>
+              {person.volunteering.map((v) => (
+                <tr key={v.sessionId}>
+                  <td data-label="Event">
+                    <Link to={`/events/${v.eventId}`}>{v.eventName}</Link>
+                    {v.sessionName && `, ${v.sessionName}`}
+                  </td>
+                  <td data-label="When">{dateTime(v.startsAt)}</td>
+                  <td data-label="Role">{v.role}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </section>
       )}
       <section>
@@ -187,7 +242,7 @@ function Profile({ person }: { person: AttendeeDetail }) {
           <p>
             This cannot be undone. Their name, birth date, contact and guardian details are removed here, in
             the audit log and in saved reports. Their ID stops working and upcoming registrations are
-            cancelled.
+            cancelled. They are also taken off their volunteer duties and out of their D-group.
           </p>
           <p>Past attendance stays under "Removed person", so event totals do not change.</p>
           <Field

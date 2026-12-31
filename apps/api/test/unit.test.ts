@@ -92,9 +92,17 @@ test('registration availability', () => {
 });
 
 test('Cloudflare visitor header is trusted only from Cloudflare', () => {
-  const req = (xff: string) =>
-    ({ headers: { 'x-forwarded-for': xff, 'cf-connecting-ip': '1.2.3.4' }, socket: {} }) as never;
+  const req = (xff: string, remoteAddress?: string, cf = '1.2.3.4') =>
+    ({
+      headers: { 'x-forwarded-for': xff, 'cf-connecting-ip': cf },
+      socket: { remoteAddress },
+    }) as never;
   assert.equal(clientIp(req('172.70.1.1')), '1.2.3.4');
   assert.equal(clientIp(req('9.9.9.9')), '9.9.9.9');
   assert.equal(clientIp(req('172.70.1.1, 9.9.9.9')), '9.9.9.9');
+  assert.equal(clientIp(req('not-an-ip')), 'not-an-ip');
+  assert.equal(clientIp(req('172.70.1.1', '10.251.21.1')), '1.2.3.4');
+  assert.equal(clientIp(req('172.70.1.1', '::ffff:100.97.1.2')), '1.2.3.4');
+  assert.equal(clientIp(req('172.70.1.1', '203.0.113.5')), '203.0.113.5');
+  assert.equal(clientIp(req('172.70.1.1', '10.251.21.1', 'not-an-ip')), '172.70.1.1');
 });

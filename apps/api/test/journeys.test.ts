@@ -188,7 +188,7 @@ test('someone not registered is admitted only after the ministry head approves',
 
 test('check-in window follows the default and only some roles can move it', async () => {
   const minister = await w.staff('Minister Head');
-  const later = { startsAt: inHours(48), endsAt: inHours(50), regClosesAt: inHours(47) };
+  const later = { sessions: [{ startsAt: inHours(48), endsAt: inHours(50) }], regClosesAt: inHours(47) };
   const { id } = await w.event(minister.client, later);
   const p = ok(await w.admin.post('/attendees', person()));
   ok(await w.admin.post(`/events/${id}/registrations`, { attendeeId: p.id }));
@@ -353,7 +353,10 @@ test('erasing a person removes their details everywhere but keeps event totals',
   // Only this person's line changed, and only the name and reason in it.
   const line = report.slice(report.indexOf(issued.churchId), report.indexOf('\r\n', report.indexOf('late')));
   const cleaned = await saved();
-  assert.match(cleaned, new RegExp(`\n${issued.churchId},person,Removed,No,,Yes,[^,]+,staff override,\r\n`));
+  assert.match(
+    cleaned,
+    new RegExp(`\n${issued.churchId},person,Removed,[^,]*,No,,Yes,[^,]+,staff override,\r\n`),
+  );
   assert.equal(
     cleaned.replace(new RegExp(`${issued.churchId}[^\r]*`), () => line),
     report,

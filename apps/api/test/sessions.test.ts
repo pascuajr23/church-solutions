@@ -1,0 +1,309 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import type { ChurchEvent, EventSession } from '@church/api-contract';
+import { EventsService } from '../src/events/events.service.js';
+import { Db } from '../src/lib/db.js';
+import { ReportsService } from '../src/reports/reports.service.js';
+import { createWorld, expectError, inHours, ok, person, type World } from './harness.js';
+
+let w: World;
+before(async () => void (w = await createWorld()));
+after(() => w.close());
+
+const twoSessions = [
+  { name: 'Morning', startsAt: inHours(3), endsAt: inHours(5) },
+  { name: 'Evening', startsAt: inHours(7), endsAt: inHours(9) },
+];
+const get = async (id: string): Promise<ChurchEvent> => ok(await w.admin.get(`/events/${id}`));
+
+test('one person checks in once per session of the same event', async () => {
+  const { id, code } = await w.event(w.admin, { sessions: twoSessions });
+  const event = await get(id);
+  assert.equal(event.startsAt, twoSessions[0]!.startsAt);
+  assert.equal(event.endsAt, twoSessions[1]!.endsAt);
+  const [morning, evening] = event.sessions as [EventSession, EventSession];
+  assert.deepEqual([morning.name, evening.name], ['Morning', 'Evening']);
+  assert.equal(ok(await w.anon().get(`/public/events/${code}`)).sessions.length, 2);
+
+  const p = ok(await w.admin.post('/attendees', person()));
+  const absent = ok(await w.admin.post('/attendees', person()));
+  const guest = ok(await w.admin.post('/attendees', person()));
+  for (const { id: attendeeId } of [p, absent])
+    ok(await w.admin.post(`/events/${id}/registrations`, { attendeeId }));
+  const enter = (credential: string, sessionId?: string) =>
+    w.admin.post(`/events/${id}/check-ins`, { method: 'qr', credential, sessionId });
+  const other = await get((await w.event(w.admin)).id);
+  expectError(await enter(p.token), 'SESSION_REQUIRED');
+  expectError(await enter(p.token, other.sessions[0]!.id), 'NOT_FOUND');
+  ok(await enter(p.token, morning.id));
+  expectError(await enter(p.token, morning.id), 'DUPLICATE_CHECKIN');
+  const search = async (sessionId: string) =>
+    ok(
+      await w.admin.get(
+        `/events/${id}/check-in-search?q=${p.displayName.split(' ')[0]}&session=${sessionId}`,
+      ),
+    );
+  assert.ok((await search(morning.id))[0].checkedInAt);
+  assert.equal((await search(evening.id))[0].checkedInAt, null);
+  ok(await enter(p.token, evening.id));
+
+  const ask = (sessionId?: string) =>
+    w.admin.post(`/events/${id}/check-in-requests`, { attendeeId: guest.id, reason: 'Guest', sessionId });
+  expectError(await ask(), 'SESSION_REQUIRED');
+  const request = ok(await ask(evening.id));
+  ok(await w.admin.post(`/events/${id}/check-in-requests/${request.id}/decision`, { approve: true }));
+  const records = ok(await w.admin.get(`/events/${id}/attendance`));
+  assert.equal(records.find((r: { attendeeId: string }) => r.attendeeId === guest.id).sessionId, evening.id);
+
+  const seen = await get(id);
+  assert.equal(seen.checkedInCount, 2);
+  assert.deepEqual(
+    seen.sessions.map((s) => s.checkedInCount),
+    [1, 2],
+  );
+  const totals = ok(await w.admin.get(`/events/${id}/dashboard`));
+  assert.deepEqual([totals.attendedRegistered, totals.notAttended, totals.attendedUnregistered], [1, 1, 1]);
+  assert.equal(ok(await w.admin.get(`/events/${id}/registrations`)).items.length, 2);
+  const { text } = await w.admin.get(`/events/${id}/reports/attendance.csv`);
+  const lines = (churchId: string) => text.split('\r\n').filter((l) => l.includes(churchId));
+  assert.match(text, /First name,Session,Registered/);
+  assert.match(lines(p.churchId).join(), /Morning,Yes,.*,Yes,.*Evening,Yes,.*,Yes,/);
+  assert.match(lines(absent.churchId).join(), /Morning,Yes,.*,No,.*Evening,Yes,.*,No,/);
+  assert.equal(lines(guest.churchId).length, 1);
+  ok(await w.admin.post(`/events/${id}/archives`));
+  assert.equal(ok(await w.admin.get(`/events/${id}/archives`))[0].rowCount, 3);
+});
+
+test('the check-in window belongs to each session', async () => {
+  const { id } = await w.event(w.admin, {
+    sessions: [...twoSessions, { name: 'Next week', startsAt: inHours(170), endsAt: inHours(172) }],
+  });
+  const p = ok(await w.admin.post('/attendees', person()));
+  ok(await w.admin.post(`/events/${id}/registrations`, { attendeeId: p.id }));
+  const late = (await get(id)).sessions[2]!;
+  expectError(
+    await w.admin.post(`/events/${id}/check-ins`, {
+      method: 'qr',
+      credential: p.token,
+      sessionId: late.id,
+    }),
+    'CHECKIN_NOT_OPEN',
+  );
+});
+
+test('sessions can be changed, but not removed once someone checked in', async () => {
+  const { id } = await w.event(w.admin, { sessions: twoSessions });
+  const p = ok(await w.admin.post('/attendees', person()));
+  ok(await w.admin.post(`/events/${id}/registrations`, { attendeeId: p.id }));
+  const event = await get(id);
+  const [morning, evening] = event.sessions as [EventSession, EventSession];
+  ok(
+    await w.admin.post(`/events/${id}/check-ins`, {
+      method: 'qr',
+      credential: p.token,
+      sessionId: morning.id,
+    }),
+  );
+  const save = (sessions: object[], version = event.version) =>
+    w.admin.send('PATCH', `/events/${id}`, { ...event, sessions, version });
+  expectError(await save([evening]), 'SESSION_IN_USE');
+  const other = await get((await w.event(w.admin)).id);
+  expectError(await save([morning, other.sessions[0]!]), 'NOT_FOUND');
+  ok(
+    await save([
+      { ...morning, name: 'Early' },
+      { startsAt: inHours(10), endsAt: inHours(12) },
+    ]),
+  );
+  const saved = await get(id);
+  assert.equal(saved.sessions[0]!.id, morning.id);
+  assert.deepEqual(
+    saved.sessions.map((s) => s.name),
+    ['Early', null],
+  );
+  assert.notEqual(saved.sessions[1]!.id, evening.id);
+  assert.equal(saved.endsAt, saved.sessions[1]!.endsAt);
+});
+
+test('recurring events plan their weeks ahead and keep volunteers when a time moves', async () => {
+  const sunday = (name: string, startTime: string, endTime: string) => ({
+    name,
+    weekday: 0,
+    startTime,
+    endTime,
+  });
+  const body = {
+    name: 'Weekly services',
+    weeklyTimes: [
+      sunday('First', '08:00', '09:30'),
+      sunday('Second', '10:00', '11:30'),
+      sunday('Third', '17:00', '18:30'),
+      { name: 'Youth', weekday: 5, startTime: '19:00', endTime: '21:00' },
+    ],
+  };
+  const { id } = ok(await w.admin.post('/recurring-events', body));
+  const event = await get(id);
+  assert.equal(event.status, 'published');
+  assert.equal(event.recurring, true);
+  assert.equal(event.regOpensAt, null);
+  assert.equal(event.startsAt, event.sessions[0]!.startsAt);
+  const local = (s: EventSession) =>
+    new Date(s.startsAt).toLocaleString('en-GB', {
+      timeZone: 'Asia/Manila',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  const named = (e: ChurchEvent, name: string) => e.sessions.filter((s) => s.name === name);
+  for (const name of ['First', 'Second', 'Third', 'Youth'])
+    assert.ok([8, 9].includes(named(event, name).length), `${name}: ${named(event, name).length}`);
+  assert.match(local(named(event, 'First')[0]!), /Sun.*08:00/);
+  assert.match(local(named(event, 'Youth')[0]!), /Fri.*19:00/);
+  await w.app.get(Db).tx((q) => w.app.get(EventsService).planAhead(q));
+  assert.equal((await get(id)).sessions.length, event.sessions.length);
+  assert.ok(ok(await w.admin.get('/events')).some((e: ChurchEvent) => e.id === id));
+
+  const p = ok(await w.admin.post('/attendees', person()));
+  const serve = (s: EventSession) =>
+    w.owner.query(`INSERT INTO session_volunteers (session_id, attendee_id, role) VALUES ($1, $2, 'Usher')`, [
+      s.id,
+      p.id,
+    ]);
+  const first = named(event, 'First')[1]!;
+  await serve(first);
+  await serve(named(event, 'Youth')[1]!);
+  const past = await w.owner.query(
+    `INSERT INTO event_sessions (id, event_id, weekly_time_id, service_date, name, starts_at, ends_at)
+     SELECT gen_random_uuid(), event_id, id, current_date - 14, 'Past youth', now() - interval '14 days', now() - interval '13 days'
+     FROM weekly_times WHERE event_id = $1 AND name = 'Youth' RETURNING id`,
+    [id],
+  );
+  const weeklyTimes = event.weeklyTimes
+    .filter((t) => t.name !== 'Third')
+    .map((t) =>
+      t.name === 'First'
+        ? { ...t, name: 'Early', startTime: '07:30' }
+        : t.name === 'Youth'
+          ? { ...t, weekday: 6 }
+          : t,
+    );
+  const save = (version: number) =>
+    w.admin.send('PATCH', `/recurring-events/${id}`, { ...body, weeklyTimes, version });
+  ok(await save(event.version));
+  expectError(await save(event.version), 'CONFLICT');
+  const changed = await get(id);
+  assert.equal(named(changed, 'Third').length, 0);
+  assert.equal(named(changed, 'Early')[1]!.id, first.id);
+  assert.match(local(named(changed, 'Early')[1]!), /Sun.*07:30/);
+  assert.ok(named(changed, 'Youth').every((s) => /Sat/.test(local(s))));
+  assert.ok(changed.sessions.some((s) => s.id === past.rows[0].id));
+  const serving = await w.owner.query('SELECT session_id FROM session_volunteers WHERE attendee_id = $1', [
+    p.id,
+  ]);
+  assert.deepEqual(serving.rows, [{ session_id: first.id }]);
+
+  // No registration, check-in, public page, one-time edit or automatic report.
+  expectError(await w.admin.post(`/events/${id}/registrations`, { attendeeId: p.id }), 'NOT_FOUND');
+  expectError(
+    await w.admin.post(`/events/${id}/check-ins`, { method: 'qr', credential: p.token, sessionId: first.id }),
+    'CHECKIN_NOT_OPEN',
+  );
+  expectError(await w.anon().get(`/public/events/${event.eventCode}`), 'NOT_FOUND');
+  const oneTime = await get((await w.event(w.admin)).id);
+  expectError(await w.admin.send('PATCH', `/events/${id}`, oneTime), 'NOT_FOUND');
+  expectError(
+    await w.admin.send('PATCH', `/recurring-events/${oneTime.id}`, { ...body, version: oneTime.version }),
+    'NOT_FOUND',
+  );
+  expectError(await w.admin.post(`/events/${id}/actions`, { action: 'close' }), 'INVALID_TRANSITION');
+  ok(await w.admin.post(`/events/${id}/actions`, { action: 'cancel' }));
+  await w.owner.query(
+    `UPDATE events SET starts_at = now() - interval '9 days', ends_at = now() - interval '8 days' WHERE id = $1`,
+    [id],
+  );
+  await w.app.get(ReportsService).archiveFinishedEvents();
+  assert.equal(ok(await w.admin.get(`/events/${id}/archives`)).length, 0);
+  assert.ok(!ok(await w.admin.get('/events')).some((e: ChurchEvent) => e.id === id));
+  assert.ok(ok(await w.admin.get('/events?when=past')).some((e: ChurchEvent) => e.id === id));
+});
+
+test('an event takes its place from the list of locations and follows its changes', async () => {
+  const hall = { name: 'Grace Hall', address: '1 Main St', isActive: true };
+  const { id: locationId } = ok(await w.admin.post('/locations', hall));
+  expectError(await w.admin.post('/locations', hall), 'LOCATION_EXISTS');
+  const head = await w.staff('Minister Head');
+  expectError(await head.client.post('/locations', { ...hall, name: 'Other' }), 'FORBIDDEN');
+  assert.equal(ok(await head.client.get('/locations')).length, 1);
+  const { id, code } = await w.event(head.client, { locationId, locationText: 'ignored' });
+  const event = ok(await head.client.get(`/events/${id}`));
+  assert.equal(event.locationText, 'Grace Hall, 1 Main St');
+  assert.equal(event.locationId, locationId);
+
+  ok(await w.admin.send('PATCH', `/locations/${locationId}`, { ...hall, name: 'New Hall', isActive: false }));
+  assert.equal(ok(await w.anon().get(`/public/events/${code}`)).locationText, 'New Hall, 1 Main St');
+  // No longer offered, but an event already there can still be edited.
+  ok(await head.client.send('PATCH', `/events/${id}`, event));
+  const { version } = ok(await head.client.get(`/events/${id}`));
+  const typed = { ...event, version, locationId: null, locationText: 'The park' };
+  ok(await head.client.send('PATCH', `/events/${id}`, typed));
+  assert.equal(ok(await head.client.get(`/events/${id}`)).locationText, 'The park');
+  const weekly = {
+    name: 'Prayer',
+    locationId,
+    weeklyTimes: [{ weekday: 3, startTime: '19:00', endTime: '20:00' }],
+  };
+  expectError(await head.client.post('/recurring-events', weekly), 'NOT_FOUND');
+});
+
+test('bookings show when a location is taken, for weekly services on any date', async () => {
+  const { id: locationId } = ok(await w.admin.post('/locations', { name: 'Room 1', isActive: true }));
+  const head = await w.staff('Minister Head');
+  const other = await w.staff('Minister Head');
+  const far = 24 * 120;
+  const later = {
+    sessions: [{ name: 'Talk', startsAt: inHours(far), endsAt: inHours(far + 1) }],
+    regClosesAt: inHours(1),
+  };
+  const draft = await w.event(head.client, { ...later, locationId }, false);
+  await w.event(head.client, { ...later, locationText: 'The beach' });
+  const cancelled = await w.event(head.client, { ...later, locationId });
+  ok(await head.client.post(`/events/${cancelled.id}/actions`, { action: 'cancel' }));
+  const path = (from: number, to: number) => `/location-bookings?from=${inHours(from)}&to=${inHours(to)}`;
+  const day = path(far - 1, far + 2);
+  const seen = ok(await head.client.get(day));
+  assert.deepEqual(
+    seen.map((b: { eventId: string; eventName: string }) => [b.eventId, b.eventName]),
+    [[draft.id, 'Youth Night']],
+  );
+  assert.equal(ok(await other.client.get(day))[0].eventName, null, 'the name of a draft stays private');
+
+  ok(
+    await head.client.post('/recurring-events', {
+      name: 'Prayer',
+      locationId,
+      weeklyTimes: [{ weekday: 3, startTime: '19:00', endTime: '20:00' }],
+    }),
+  );
+  const week = ok(await other.client.get(path(24 * 200, 24 * 207)));
+  assert.equal(week.length, 1);
+  assert.equal(week[0].eventName, 'Prayer');
+  assert.equal(new Date(week[0].startsAt).getUTCHours(), 11);
+  expectError(await head.client.get('/location-bookings'), 'VALIDATION_FAILED');
+  expectError(await head.client.get(path(0, 24 * 401)), 'VALIDATION_FAILED');
+});
+
+test('the seats of a location limit how many can register', async () => {
+  const { id: locationId } = ok(
+    await w.admin.post('/locations', { name: 'Room 2', seats: 2, isActive: true }),
+  );
+  const { id, code } = await w.event(w.admin, { locationId });
+  const event = ok(await w.admin.get(`/events/${id}`));
+  assert.equal(event.capacity, 2);
+  const tooMany = await w.admin.send('PATCH', `/events/${id}`, { ...event, capacity: 3 });
+  expectError(tooMany, 'VALIDATION_FAILED');
+  assert.match(tooMany.body.fields.capacity, /2 seats/);
+  const join = () => w.anon().post(`/public/events/${code}/registrations/new`, person());
+  ok(await join());
+  ok(await join());
+  expectError(await join(), 'EVENT_FULL');
+});

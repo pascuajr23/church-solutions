@@ -28,7 +28,7 @@ export function AttendeesPage() {
       <>
         <h1 className="no-print">{issued.displayName} is registered</h1>
         <p className="no-print">
-          Print or save this card now. The QR code is not shown again, but you can issue a new one later.
+          Print or save this card now. Later, only staff who may reprint ID cards can show it again.
         </p>
         <CardWithActions card={issued} churchName={churchName}>
           <button onClick={() => setIssued(null)}>Done</button>

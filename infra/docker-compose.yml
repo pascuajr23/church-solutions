@@ -64,6 +64,13 @@ services:
     entrypoint: ['sh', '/backup.sh']
     environment: { PGHOST: db, PGUSER: church, PGDATABASE: church, PGPASSWORD: '${POSTGRES_PASSWORD}' }
     volumes: ['./backup.sh:/backup.sh:ro', '${BACKUP_PATH:-./backups}:/backups']
+    tmpfs: ['/tmp']
+    read_only: true
+    cap_drop: [ALL]
+    healthcheck:
+      test: ['CMD-SHELL', "find /backups -name 'church-*.dump' -mmin -125 | grep -q ."]
+      interval: 60s
+      start_period: 30s
     depends_on: { db: { condition: service_healthy } }
     mem_limit: 128m
     networks: [internal]

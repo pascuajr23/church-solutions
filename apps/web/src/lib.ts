@@ -11,6 +11,25 @@ export const monthOf = format({ month: 'short' });
 export const dayOf = format({ day: 'numeric' });
 export const time = format({ hour: 'numeric', minute: '2-digit' });
 export const dateTime = format({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+export const dayAndTime = format({
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+export const sessionLabel = (s: { name: string | null; startsAt: string }) =>
+  (s.name ? `${s.name}, ` : '') + dayAndTime(s.startsAt);
+
+export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** 09:00 becomes 9:00 AM. */
+const clock = (value: string) => time(`2000-01-01T${value}:00+08:00`);
+export const weeklyLabel = (w: {
+  name: string | null;
+  weekday: number;
+  startTime: string;
+  endTime: string;
+}) => `${w.name ? `${w.name}: ` : ''}${WEEKDAYS[w.weekday]}, ${clock(w.startTime)} to ${clock(w.endTime)}`;
 
 export const toInput = (iso: string) =>
   new Date(iso).toLocaleString('sv-SE', { timeZone: TIME_ZONE }).slice(0, 16).replace(' ', 'T');

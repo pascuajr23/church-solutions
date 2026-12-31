@@ -2,7 +2,7 @@ import type { AttendanceRecord, ChurchEvent } from '@church/api-contract';
 import { useState } from 'react';
 import { useAction, useApi } from '../api';
 import { Dialog, Loaded, Reason, Status } from '../components/ui';
-import { dateTime, fieldText } from '../lib';
+import { dateTime, fieldText, sessionLabel } from '../lib';
 import { useCan } from '../session';
 
 const METHODS = {
@@ -14,6 +14,7 @@ const METHODS = {
 
 export function AttendanceTab({ event }: { event: ChurchEvent }) {
   const can = useCan();
+  const several = event.sessions.length > 1;
   const [voiding, setVoiding] = useState<AttendanceRecord | null>(null);
   const cancel = useAction('voidAttendance', () => setVoiding(null));
   return (
@@ -26,6 +27,7 @@ export function AttendanceTab({ event }: { event: ChurchEvent }) {
                 <tr>
                   <th>Name</th>
                   <th>Church ID</th>
+                  {several && <th>Session</th>}
                   <th>Checked in</th>
                   <th>How</th>
                   <th>By</th>
@@ -39,6 +41,11 @@ export function AttendanceTab({ event }: { event: ChurchEvent }) {
                       {r.lastName}, {r.firstName}
                     </td>
                     <td data-label="Church ID">{r.churchId}</td>
+                    {several && (
+                      <td data-label="Session">
+                        {event.sessions.filter((s) => s.id === r.sessionId).map(sessionLabel)}
+                      </td>
+                    )}
                     <td data-label="Checked in">{dateTime(r.checkedInAt)}</td>
                     <td data-label="How">
                       {METHODS[r.method]}

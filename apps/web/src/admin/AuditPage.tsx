@@ -11,6 +11,8 @@ const GROUPS = {
   event: 'Events',
   registration: 'Registrations',
   attendance: 'Attendance',
+  dgroup: 'D-groups',
+  location: 'Locations',
   user: 'Staff accounts',
   role: 'Roles',
   report: 'Report downloads',

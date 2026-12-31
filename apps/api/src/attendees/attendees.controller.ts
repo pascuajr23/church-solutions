@@ -38,6 +38,11 @@ export class AttendeesController {
     return this.attendees.rotateQr(ctx, id);
   }
 
+  @Route('showCard')
+  card(@Context() ctx: Ctx, @Param('id') id: string) {
+    return this.attendees.showCard(ctx, id);
+  }
+
   @Route('eraseAttendee')
   async erase(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'eraseAttendee'>) {
     await this.attendees.erase(ctx, id, body);

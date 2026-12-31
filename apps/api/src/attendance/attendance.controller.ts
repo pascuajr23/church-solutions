@@ -18,8 +18,8 @@ export class AttendanceController {
   }
 
   @Route('checkInSearch')
-  search(@Param('id') id: string, @Query('q') q?: string) {
-    return this.attendance.search(id, q);
+  search(@Param('id') id: string, @Query('q') q?: string, @Query('session') sessionId?: string) {
+    return this.attendance.search(id, q, sessionId);
   }
 
   @Route('requestCheckIn')

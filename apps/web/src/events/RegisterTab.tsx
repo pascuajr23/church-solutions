@@ -56,7 +56,7 @@ export function RegisterTab({ event }: { event: ChurchEvent }) {
             <p>
               {refused
                 ? 'They now have a Church ID, but are not registered for this event.'
-                : 'Print or save this card now. The QR code is not shown again.'}
+                : 'Print or save this card now. Later, only staff who can reprint ID cards can show it again.'}
             </p>
           )}
         </div>

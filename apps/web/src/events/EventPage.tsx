@@ -12,6 +12,7 @@ import { RegisterTab } from './RegisterTab';
 import { RegistrationsTab } from './RegistrationsTab';
 import { ReportsTab } from './ReportsTab';
 import { StaffTab } from './StaffTab';
+import { PendingRequests, VolunteersTab } from './VolunteersTab';
 
 export function EventPage() {
   const { id = '' } = useParams();
@@ -22,21 +23,28 @@ function Details({ event }: { event: ChurchEvent }) {
   const { tab = 'overview' } = useParams();
   const can = useCan();
   const mine = event.assigned;
-  const reports = mine && can('event.manage', 'report.export');
+  const checksIn = !event.recurring;
+  const reports = checksIn && mine && can('event.manage', 'report.export');
   const live = event.status === 'published' || event.status === 'closed';
   const tabs = [
     { key: 'overview', label: 'Overview', show: true, view: OverviewTab },
     {
       key: 'register',
       label: 'Register people',
-      show: live && can('registration.manage'),
+      show: checksIn && live && can('registration.manage'),
       view: RegisterTab,
     },
     { key: 'registrations', label: 'Registrations', show: reports, view: RegistrationsTab },
     { key: 'attendance', label: 'Attendance', show: reports, view: AttendanceTab },
-    { key: 'approvals', label: 'Approvals', show: mine && can('attendance.override'), view: ApprovalsTab },
+    {
+      key: 'approvals',
+      label: 'Approvals',
+      show: checksIn && mine && can('attendance.override'),
+      view: ApprovalsTab,
+    },
+    { key: 'volunteers', label: 'Volunteers', show: mine && can('event.manage'), view: VolunteersTab },
     { key: 'staff', label: 'Event staff', show: mine && can('event.manage'), view: StaffTab },
-    { key: 'reports', label: 'Reports', show: mine && can('report.export'), view: ReportsTab },
+    { key: 'reports', label: 'Reports', show: checksIn && mine && can('report.export'), view: ReportsTab },
   ].filter((t) => t.show);
   const View = (tabs.find((t) => t.key === tab) ?? tabs[0]!).view;
   return (
@@ -48,12 +56,13 @@ function Details({ event }: { event: ChurchEvent }) {
         <div>
           <h1>{event.name}</h1>
           <p>
+            {event.recurring && event.status === 'published' && 'Every week, next on '}
             {longDate(event.startsAt)}, {time(event.startsAt)}
             {event.locationText && `, ${event.locationText}`} <Status value={event.status} />
           </p>
         </div>
         <div className="actions no-print">
-          {mine && live && can('checkin.perform') && (
+          {checksIn && mine && live && can('checkin.perform') && (
             <Link className="button primary" to={`/checkin/${event.id}`}>
               Open scanner
             </Link>
@@ -66,6 +75,7 @@ function Details({ event }: { event: ChurchEvent }) {
           {tabs.map((t) => (
             <NavLink key={t.key} end to={`/events/${event.id}${t.key === 'overview' ? '' : '/' + t.key}`}>
               {t.label}
+              {t.key === 'volunteers' && <PendingRequests eventId={event.id} />}
             </NavLink>
           ))}
         </nav>
@@ -105,11 +115,17 @@ const ACTIONS: Record<Action, { label: string; from: string[]; explain: string }
       'Registration and check-in stop, and the public page says the event was cancelled. This cannot be undone.',
   },
 };
+const STOP_WEEKLY = {
+  label: 'Stop weekly service',
+  from: ['published'],
+  explain: 'No more dates are planned and volunteers can no longer be changed. This cannot be undone.',
+};
 
 function EventActions({ event }: { event: ChurchEvent }) {
   const [asking, setAsking] = useState<Action | null>(null);
   const act = useAction('eventAction', () => setAsking(null));
-  const available = (Object.keys(ACTIONS) as Action[]).filter((a) => ACTIONS[a].from.includes(event.status));
+  const actions: Partial<typeof ACTIONS> = event.recurring ? { cancel: STOP_WEEKLY } : ACTIONS;
+  const available = (Object.keys(actions) as Action[]).filter((a) => actions[a]!.from.includes(event.status));
   return (
     <>
       {!['archived', 'cancelled'].includes(event.status) && (
@@ -119,13 +135,13 @@ function EventActions({ event }: { event: ChurchEvent }) {
       )}
       {available.map((a) => (
         <button key={a} className={a === 'publish' ? 'primary' : ''} onClick={() => setAsking(a)}>
-          {ACTIONS[a].label}
+          {actions[a]!.label}
         </button>
       ))}
       {asking && (
         <Dialog
-          title={ACTIONS[asking].label}
-          confirm={ACTIONS[asking].label}
+          title={actions[asking]!.label}
+          confirm={actions[asking]!.label}
           danger={asking === 'cancel'}
           busy={act.isPending}
           onClose={() => {
@@ -134,7 +150,7 @@ function EventActions({ event }: { event: ChurchEvent }) {
           }}
           onConfirm={() => act.mutate({ params: { id: event.id }, body: { action: asking } })}
         >
-          <p>{ACTIONS[asking].explain}</p>
+          <p>{actions[asking]!.explain}</p>
           <ErrorBanner error={act.error} />
         </Dialog>
       )}

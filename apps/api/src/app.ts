@@ -14,6 +14,8 @@ import { AttendeesController } from './attendees/attendees.controller.js';
 import { AttendeesService } from './attendees/attendees.service.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthService } from './auth/auth.service.js';
+import { DgroupsController } from './dgroups/dgroups.controller.js';
+import { DgroupsService } from './dgroups/dgroups.service.js';
 import { EventsController } from './events/events.controller.js';
 import { EventsService } from './events/events.service.js';
 import { RegistrationsService } from './events/registrations.service.js';
@@ -27,6 +29,8 @@ import { PublicController } from './public/public.controller.js';
 import { PublicService } from './public/public.service.js';
 import { ReportsController } from './reports/reports.controller.js';
 import { ReportsService } from './reports/reports.service.js';
+import { VolunteersController } from './volunteers/volunteers.controller.js';
+import { VolunteersService } from './volunteers/volunteers.service.js';
 
 @Module({})
 class AppModule {
@@ -38,6 +42,8 @@ class AppModule {
         AdminController,
         AttendeesController,
         EventsController,
+        VolunteersController,
+        DgroupsController,
         AttendanceController,
         ReportsController,
         PublicController,
@@ -51,6 +57,8 @@ class AppModule {
         AttendeesService,
         EventsService,
         RegistrationsService,
+        VolunteersService,
+        DgroupsService,
         AttendanceService,
         ReportsService,
         PublicService,
@@ -64,35 +72,40 @@ class AppModule {
 const SECURITY_HEADERS = {
   'Content-Security-Policy':
     "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
-  'Strict-Transport-Security': 'max-age=15552000',
 };
 
-function requestLog(req: AppRequest, res: Response, next: NextFunction) {
-  const started = performance.now();
-  req.requestId = randomUUID();
-  req.clientIp = clientIp(req);
-  res.set(SECURITY_HEADERS);
-  if (req.path.startsWith('/api')) {
-    res.set('Cache-Control', 'no-store');
-    // The query string is left out: it can hold names typed into a search box.
-    res.on('finish', () =>
-      console.log(
-        JSON.stringify({
-          level: 'info',
-          event: 'request',
-          requestId: req.requestId,
-          method: req.method,
-          path: req.path,
-          status: res.statusCode,
-          ms: Math.round(performance.now() - started),
-        }),
-      ),
-    );
-  }
-  next();
+function requestLog(secureCookies: boolean) {
+  const headers = secureCookies
+    ? { ...SECURITY_HEADERS, 'Strict-Transport-Security': 'max-age=15552000' }
+    : SECURITY_HEADERS;
+  return (req: AppRequest, res: Response, next: NextFunction) => {
+    const started = performance.now();
+    req.requestId = randomUUID();
+    req.clientIp = clientIp(req);
+    res.set(headers);
+    if (req.path.startsWith('/api')) {
+      res.set('Cache-Control', 'no-store');
+      // The query string is left out: it can hold names typed into a search box.
+      res.on('finish', () =>
+        console.log(
+          JSON.stringify({
+            level: 'info',
+            event: 'request',
+            requestId: req.requestId,
+            method: req.method,
+            path: req.path,
+            status: res.statusCode,
+            ms: Math.round(performance.now() - started),
+          }),
+        ),
+      );
+    }
+    next();
+  };
 }
 
 export async function createApp(config: Config): Promise<NestExpressApplication> {
@@ -100,7 +113,7 @@ export async function createApp(config: Config): Promise<NestExpressApplication>
     logger: ['error', 'warn'],
   });
   app.disable('x-powered-by');
-  app.use(requestLog);
+  app.use(requestLog(config.secureCookies));
   const db = app.get(Db);
   app.use('/health/ready', (_: unknown, res: Response) =>
     db.query('SELECT 1').then(

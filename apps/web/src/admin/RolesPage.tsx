@@ -24,7 +24,8 @@ export function RolesPage() {
                   <p>
                     {r.isSystem
                       ? 'Can do everything. This role cannot be changed.'
-                      : r.permissions.map((p) => PERMISSIONS[p]).join('. ') || 'No permissions yet'}
+                      : r.permissions.map((p) => PERMISSIONS[p]).join('. ') ||
+                        'Can sign in and sign up to serve. No other access'}
                   </p>
                 </div>
                 {!r.isSystem && <button onClick={() => setEditing(r)}>Edit</button>}

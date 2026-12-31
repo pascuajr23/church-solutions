@@ -5,11 +5,12 @@ import { Link } from 'react-router';
 import { useApi } from '../api';
 import { QrImage } from '../components/IdCard';
 import { Banner, Loaded } from '../components/ui';
-import { dateTime } from '../lib';
+import { dateTime, sessionLabel, weeklyLabel } from '../lib';
 import { useCan } from '../session';
 
 export function OverviewTab({ event }: { event: ChurchEvent }) {
   const can = useCan();
+  if (event.recurring) return <Weekly event={event} />;
   return (
     <>
       {event.assigned && can('report.export') && <Totals event={event} />}
@@ -21,7 +22,7 @@ export function OverviewTab({ event }: { event: ChurchEvent }) {
             <div>
               <dt>Registration</dt>
               <dd>
-                {dateTime(event.regOpensAt)} to {dateTime(event.regClosesAt)}
+                {dateTime(event.regOpensAt!)} to {dateTime(event.regClosesAt!)}
               </dd>
             </div>
             <div>
@@ -35,7 +36,8 @@ export function OverviewTab({ event }: { event: ChurchEvent }) {
             <div>
               <dt>Check-in</dt>
               <dd>
-                Opens {event.checkinOpensMinutesBefore / 60} hours before the start, closes{' '}
+                Opens {event.checkinOpensMinutesBefore / 60} hours before{' '}
+                {event.sessions.length > 1 ? 'each session' : 'the start'}, closes{' '}
                 {event.checkinClosesMinutesAfter / 60} hours after the end
               </dd>
             </div>
@@ -44,6 +46,18 @@ export function OverviewTab({ event }: { event: ChurchEvent }) {
               <dd>{event.branchName}</dd>
             </div>
           </dl>
+          {event.sessions.length > 1 && (
+            <>
+              <h3>Sessions</h3>
+              <ul>
+                {event.sessions.map((s) => (
+                  <li key={s.id}>
+                    {sessionLabel(s)}: {s.checkedInCount} checked in
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </section>
         {event.status === 'draft' ? (
           <Banner tone="info">Publish this event to get its registration QR code.</Banner>
@@ -52,6 +66,40 @@ export function OverviewTab({ event }: { event: ChurchEvent }) {
         )}
       </div>
     </>
+  );
+}
+
+function Weekly({ event }: { event: ChurchEvent }) {
+  const next = event.sessions.filter((s) => Date.parse(s.endsAt) > Date.now()).slice(0, 6);
+  return (
+    <div className="columns">
+      <section className="panel">
+        <h2>Every week</h2>
+        {event.description && <p className="prose">{event.description}</p>}
+        <ul>
+          {event.weeklyTimes.map((w) => (
+            <li key={w.id}>{weeklyLabel(w)}</li>
+          ))}
+        </ul>
+        <dl>
+          <div>
+            <dt>Satellite</dt>
+            <dd>{event.branchName}</dd>
+          </div>
+        </dl>
+        <p className="hint">Nobody registers or checks in. You can assign volunteers to each date.</p>
+      </section>
+      {event.status === 'published' && (
+        <section className="panel">
+          <h2>Next dates</h2>
+          <ul>
+            {next.map((s) => (
+              <li key={s.id}>{sessionLabel(s)}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }
 

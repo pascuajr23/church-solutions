@@ -6,7 +6,7 @@ import { type Card, CardWithActions } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
 import { Scanner } from '../components/Scanner';
 import { Banner, ErrorBanner, Field, Headline } from '../components/ui';
-import { dateTime, fieldText, longDate, readPerson, time } from '../lib';
+import { dateTime, fieldText, longDate, readPerson, sessionLabel, time } from '../lib';
 import { useSettings } from '../session';
 import { t } from '../strings';
 import { PublicLayout } from './PublicLayout';
@@ -78,6 +78,13 @@ export function RegisterPage() {
             {longDate(e.startsAt)}, {time(e.startsAt)} to{' '}
             {longDate(e.endsAt) === longDate(e.startsAt) ? time(e.endsAt) : dateTime(e.endsAt)}
           </p>
+          {e.sessions.length > 1 && (
+            <ul aria-label={t.sessions}>
+              {e.sessions.map((s) => (
+                <li key={s.startsAt + (s.name ?? '')}>{t.sessionTime(sessionLabel(s), time(s.endsAt))}</li>
+              ))}
+            </ul>
+          )}
           {e.locationText && <p>{e.locationText}</p>}
           {step === 'start' && !done && e.description && <p className="description">{e.description}</p>}
         </header>

@@ -1,0 +1,51 @@
+import type { AttendeeSummary } from '@church/api-contract';
+import { useDeferredValue, useState } from 'react';
+import { useApi } from '../api';
+import { ErrorBanner } from './ui';
+
+/** Finds one person in the church records. Safe to use inside a form or dialog. */
+export function PersonPicker({ label, onPick }: { label: string; onPick: (p: AttendeeSummary) => void }) {
+  const [term, setTerm] = useState('');
+  const q = useDeferredValue(term);
+  const found = useApi<AttendeeSummary[]>('lookupAttendees', undefined, { q });
+  return (
+    <div>
+      <label className="search">
+        {label}
+        <input
+          type="search"
+          autoComplete="off"
+          placeholder="Name, phone or Church ID"
+          value={term}
+          onChange={(e) => setTerm(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
+        />
+      </label>
+      <ErrorBanner error={found.error} />
+      <ul className="pick">
+        {found.data?.map((p) => (
+          <li key={p.id}>
+            <button
+              type="button"
+              onClick={() => {
+                onPick(p);
+                setTerm('');
+              }}
+            >
+              <strong>
+                {p.firstName} {p.lastName}
+              </strong>
+              <span>
+                {p.churchId}
+                {p.isMinor && ', under 18'}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {q.trim().length > 1 && found.data?.length === 0 && (
+        <p role="status">Nobody matches. Check the spelling.</p>
+      )}
+    </div>
+  );
+}

@@ -13,7 +13,7 @@ import type {
 import { audit } from '../lib/audit.js';
 import { newIdBody, parseChurchId } from '../lib/church-id.js';
 import { CONFIG, type Config } from '../lib/config.js';
-import { hashToken, newToken } from '../lib/crypto.js';
+import { hashToken, newToken, seal, unseal } from '../lib/crypto.js';
 import { Db, PAGE_SIZE, type Query, toPage, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
 import { ageOn, isMinor, normalizePhone } from '../lib/people.js';
@@ -116,11 +116,38 @@ export class AttendeesService {
       `SELECT e.id AS event_id, e.name AS event_name, e.starts_at, r.id IS NOT NULL AS registered, t.checked_in_at
        FROM events e
        LEFT JOIN event_registrations r ON r.event_id = e.id AND r.attendee_id = $1 AND r.status = 'registered'
-       LEFT JOIN attendance_records t ON t.event_id = e.id AND t.attendee_id = $1 AND t.status = 'valid'
-       WHERE r.id IS NOT NULL OR t.id IS NOT NULL ORDER BY e.starts_at DESC`,
+       LEFT JOIN (SELECT event_id, min(checked_in_at) AS checked_in_at FROM attendance_records
+                  WHERE attendee_id = $1 AND status = 'valid' GROUP BY event_id) t ON t.event_id = e.id
+       WHERE r.id IS NOT NULL OR t.event_id IS NOT NULL ORDER BY e.starts_at DESC`,
       [id],
     );
-    return { ...present(row), history };
+    const volunteering = await this.db.query<AttendeeDetail['volunteering'][number]>(
+      `SELECT e.id AS event_id, e.name AS event_name, s.id AS session_id, s.name AS session_name, s.starts_at, v.role
+       FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id JOIN events e ON e.id = s.event_id
+       WHERE v.attendee_id = $1 AND s.ends_at > now() AND e.status <> 'cancelled' ORDER BY s.starts_at`,
+      [id],
+    );
+    const [dgroup] = await this.db.query<{ id: string; name: string }>(
+      'SELECT g.id, g.name FROM dgroup_members m JOIN dgroups g ON g.id = m.dgroup_id WHERE m.attendee_id = $1',
+      [id],
+    );
+    const leads = await this.db.query<{ id: string; name: string }>(
+      'SELECT id, name FROM dgroups WHERE leader_attendee_id = $1 ORDER BY lower(name)',
+      [id],
+    );
+    const [account] = await this.db.query<{ roles: string[] }>(
+      `SELECT ARRAY(SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id ORDER BY 1) AS roles
+       FROM users u WHERE attendee_id = $1 AND status = 'active'`,
+      [id],
+    );
+    return {
+      ...present(row),
+      history,
+      volunteering,
+      dgroup: dgroup ?? null,
+      leads,
+      staffRoles: account?.roles ?? null,
+    };
   }
 
   findMatches(q: Query, p: Person) {
@@ -189,11 +216,10 @@ export class AttendeesService {
 
   private async issueToken(q: Query, attendeeId: string) {
     const token = QR_PREFIX + newToken();
-    await q('INSERT INTO attendee_identifiers (id, attendee_id, token_hash) VALUES ($1, $2, $3)', [
-      uuidv7(),
-      attendeeId,
-      hashToken(token),
-    ]);
+    await q(
+      'INSERT INTO attendee_identifiers (id, attendee_id, token_hash, sealed_token) VALUES ($1, $2, $3, $4)',
+      [uuidv7(), attendeeId, hashToken(token), seal(this.config.appSecret, token)],
+    );
     return token;
   }
 
@@ -231,6 +257,10 @@ export class AttendeesService {
         [id],
       );
       if (!row) throw new AppError('NOT_FOUND');
+      if (body.branchId !== row.branchId) {
+        const branch = await q('SELECT 1 FROM branches WHERE id = $1', [body.branchId]);
+        if (!branch.length) throw new AppError('NOT_FOUND');
+      }
       const before = present(row);
       const sameGuardian =
         guardian?.name === before.guardian?.name && guardian?.phone === before.guardian?.phone;
@@ -250,6 +280,10 @@ export class AttendeesService {
           ctx.actor.id,
         ],
       );
+      await q('UPDATE users SET full_name = $2 WHERE attendee_id = $1', [
+        id,
+        `${body.firstName} ${body.lastName}`,
+      ]);
       // An adult's earlier guardian record is kept: it documents the consent given at the time.
       if (guardian && !sameGuardian)
         await q(
@@ -269,7 +303,7 @@ export class AttendeesService {
       );
       if (!row) throw new AppError('NOT_FOUND');
       await q(
-        'UPDATE attendee_identifiers SET revoked_at = now() WHERE attendee_id = $1 AND revoked_at IS NULL',
+        'UPDATE attendee_identifiers SET revoked_at = now(), sealed_token = NULL WHERE attendee_id = $1 AND revoked_at IS NULL',
         [id],
       );
       await audit(q, ctx, 'attendee.qr_rotated', 'attendee', id);
@@ -282,9 +316,31 @@ export class AttendeesService {
     });
   }
 
-  /** Cannot be undone. Attendance stays, under "Removed person", so event totals do not change. */
-  erase(ctx: Ctx, id: string, body: Parsed<'eraseAttendee'>) {
+  /** The card as it was issued, for reprinting. It never makes or changes a QR code. */
+  showCard(ctx: Ctx, id: string): Promise<IssuedId> {
     return this.db.tx(async (q) => {
+      const [row] = await q<{
+        churchId: string;
+        displayName: string;
+        tokenHash: string | null;
+        sealedToken: string | null;
+      }>(
+        `SELECT a.church_id, a.first_name || ' ' || a.last_name AS display_name, i.token_hash, i.sealed_token
+         FROM attendees a LEFT JOIN attendee_identifiers i ON i.attendee_id = a.id AND i.revoked_at IS NULL
+         WHERE a.id = $1 AND a.status = 'active' ORDER BY i.issued_at DESC LIMIT 1`,
+        [id],
+      );
+      if (!row) throw new AppError('NOT_FOUND');
+      const token = row.sealedToken && unseal(this.config.appSecret, row.sealedToken);
+      if (!token || hashToken(token) !== row.tokenHash) throw new AppError('CARD_NOT_KEPT');
+      await audit(q, ctx, 'attendee.card_shown', 'attendee', id);
+      return { id, churchId: row.churchId, displayName: row.displayName, token };
+    });
+  }
+
+  /** Cannot be undone. Attendance stays, under "Removed person", so event totals do not change. */
+  async erase(ctx: Ctx, id: string, body: Parsed<'eraseAttendee'>) {
+    const files = await this.db.tx(async (q) => {
       const [row] = await q<{ idBody: string }>(
         `SELECT id_body FROM attendees WHERE id = $1 AND status <> 'erased' FOR UPDATE`,
         [id],
@@ -292,15 +348,23 @@ export class AttendeesService {
       if (!row) throw new AppError('NOT_FOUND');
       if (parseChurchId(body.churchId) !== row.idBody)
         throw new AppError('VALIDATION_FAILED', { fields: { churchId: 'This is not the Church ID shown.' } });
-      const files = await q<{ filename: string }>('SELECT erase_attendee($1, $2) AS filename', [
+      const account = await q(`SELECT 1 FROM users WHERE attendee_id = $1 AND status = 'active' FOR UPDATE`, [
+        id,
+      ]);
+      if (account.length)
+        throw new AppError('CONFLICT', {
+          title: 'This person has an active staff account. Deactivate it on the Staff page first.',
+        });
+      const erasedFiles = await q<{ filename: string }>('SELECT erase_attendee($1, $2) AS filename', [
         id,
         ctx.actor.id,
       ]);
       await audit(q, ctx, 'attendee.erased', 'attendee', id, { reason: body.reason });
-      // The report job writes missing files again within minutes, from the cleaned copy.
-      if (this.config.exportDir)
-        for (const { filename } of files) await rm(join(this.config.exportDir, filename), { force: true });
+      return erasedFiles;
     });
+    // The report job writes missing files again within minutes, from the cleaned copy.
+    if (this.config.exportDir)
+      for (const { filename } of files) await rm(join(this.config.exportDir, filename), { force: true });
   }
 
   verifyGuardian(ctx: Ctx, id: string) {

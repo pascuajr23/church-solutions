@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { AuditEntry, Branch, Parsed, PublicSettings } from '@church/api-contract';
+import type { AuditEntry, Booking, Branch, Location, Parsed, PublicSettings } from '@church/api-contract';
 import { audit } from '../lib/audit.js';
 import { Db, PAGE_SIZE, toPage, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -52,17 +52,70 @@ export class SettingsService {
     });
   }
 
+  locations() {
+    return this.db.query<Location>(
+      'SELECT id, name, address, seats, is_active FROM locations ORDER BY lower(name)',
+    );
+  }
+
+  /** Weekly services count on every date, also beyond the weeks already planned. */
+  bookings(ctx: Ctx, from = '', to = '') {
+    const [start, end] = [Date.parse(from), Date.parse(to)];
+    if (!(start < end) || end - start > 400 * 86_400_000) throw new AppError('VALIDATION_FAILED');
+    return this.db.query<Booking>(
+      `SELECT e.location_id, e.id AS event_id, s.name AS session_name, s.starts_at, s.ends_at,
+         CASE WHEN e.status <> 'draft' OR $3 OR EXISTS (SELECT 1 FROM event_staff f WHERE f.event_id = e.id AND f.user_id = $4) THEN e.name END AS event_name
+       FROM events e CROSS JOIN LATERAL (
+         SELECT name, starts_at, ends_at FROM event_sessions WHERE event_id = e.id AND NOT e.recurring
+         UNION ALL
+         SELECT w.name, (d::date + w.start_time) AT TIME ZONE e.timezone, (d::date + w.end_time) AT TIME ZONE e.timezone
+         FROM weekly_times w
+         CROSS JOIN generate_series(($1::timestamptz AT TIME ZONE e.timezone)::date, ($2::timestamptz AT TIME ZONE e.timezone)::date, interval '1 day') d
+         WHERE w.event_id = e.id AND e.recurring AND extract(dow FROM d) = w.weekday AND d >= (e.created_at AT TIME ZONE e.timezone)::date) s
+       WHERE e.location_id IS NOT NULL AND e.status IN ('draft', 'published', 'closed') AND s.starts_at < $2 AND s.ends_at > $1
+       ORDER BY s.starts_at, e.id`,
+      [new Date(start), new Date(end), ctx.actor.permissions.has('event.all'), ctx.actor.id],
+    );
+  }
+
+  saveLocation(ctx: Ctx, id: string | null, body: Parsed<'saveLocation'>) {
+    return this.db.tx(async (q) => {
+      const locationId = id ?? uuidv7();
+      if (id) {
+        const rows = await q(
+          'UPDATE locations SET name = $2, address = $3, is_active = $4, seats = $5 WHERE id = $1 RETURNING id',
+          [id, body.name, body.address, body.isActive, body.seats ?? null],
+        );
+        if (!rows.length) throw new AppError('NOT_FOUND');
+        // Finished events keep the name the place had then.
+        await q(
+          `UPDATE events SET location_text = concat_ws(', ', $2::text, $3::text)
+           WHERE location_id = $1 AND (ends_at > now() OR (recurring AND status = 'published'))`,
+          [id, body.name, body.address],
+        );
+      } else
+        await q('INSERT INTO locations (id, name, address, is_active, seats) VALUES ($1, $2, $3, $4, $5)', [
+          locationId,
+          body.name,
+          body.address,
+          body.isActive,
+          body.seats ?? null,
+        ]);
+      await audit(q, ctx, id ? 'location.updated' : 'location.created', 'location', locationId, {
+        after: body,
+      });
+      return { id: locationId };
+    });
+  }
+
   async auditLog(filter: { entityId?: string; action?: string; cursor?: string }) {
+    const actionPrefix = filter.action ? filter.action.replace(/[\\%_]/g, '\\$&') : null;
     const rows = await this.db.query<AuditEntry>(
       `SELECT a.id, a.created_at, u.full_name AS actor_name, action, entity_type, entity_id, reason, before_json AS before, after_json AS after
        FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id
-       WHERE ($1::text IS NULL OR entity_id = $1) AND ($2::text IS NULL OR action LIKE $2 || '%') AND ($3::bigint IS NULL OR a.id < $3)
+       WHERE ($1::text IS NULL OR entity_id = $1) AND ($2::text IS NULL OR action LIKE $2 || '%' ESCAPE '\\') AND ($3::bigint IS NULL OR a.id < $3)
        ORDER BY a.id DESC LIMIT ${PAGE_SIZE + 1}`,
-      [
-        filter.entityId || null,
-        filter.action || null,
-        /^\d{1,18}$/.test(filter.cursor ?? '') ? filter.cursor : null,
-      ],
+      [filter.entityId || null, actionPrefix, /^\d{1,18}$/.test(filter.cursor ?? '') ? filter.cursor : null],
     );
     return toPage(rows);
   }

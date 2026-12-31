@@ -16,6 +16,8 @@ export const t = {
     cancelled: 'This event was cancelled',
   },
   closedHint: 'Please speak to our staff if you still hope to join.',
+  sessions: 'Sessions',
+  sessionTime: (start: string, end: string) => `${start} to ${end}`,
   haveId: 'I have a Church ID',
   haveIdHint: 'You registered with us before.',
   newHere: "I'm new here",

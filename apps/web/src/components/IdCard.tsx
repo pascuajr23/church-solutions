@@ -43,10 +43,17 @@ export function Window({ churchId }: { churchId: string }) {
 
 export function QrImage({ text, label, size = 480 }: { text: string; label: string; size?: number }) {
   const [src, setSrc] = useState('');
-  useEffect(
-    () => void QRCode.toDataURL(text, { width: size, margin: 2, errorCorrectionLevel: 'M' }).then(setSrc),
-    [text, size],
-  );
+  useEffect(() => {
+    let cancelled = false;
+    void QRCode.toDataURL(text, { width: size, margin: 2, errorCorrectionLevel: 'M' })
+      .then((url) => {
+        if (!cancelled) setSrc(url);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [text, size]);
   return src ? (
     <img className="qr" src={src} alt={label} width={size} height={size} />
   ) : (

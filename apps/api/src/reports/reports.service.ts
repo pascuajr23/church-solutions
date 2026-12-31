@@ -13,6 +13,7 @@ const HEADER = [
   'Church ID',
   'Last name',
   'First name',
+  'Session',
   'Registered',
   'Registered at',
   'Attended',
@@ -25,6 +26,8 @@ interface ReportRow {
   churchId: string;
   lastName: string;
   firstName: string;
+  sessionName: string | null;
+  startsAt: Date;
   registeredAt: Date | null;
   checkedInAt: Date | null;
   method: string | null;
@@ -34,6 +37,7 @@ interface ReportRow {
 @Injectable()
 export class ReportsService implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
+  private archiving = false;
 
   constructor(
     @Inject(Db) private readonly db: Db,
@@ -41,13 +45,20 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    const run = () =>
-      this.archiveFinishedEvents().catch((e) =>
-        console.error(
-          JSON.stringify({ level: 'error', event: 'archive_failed', name: e?.name, code: e?.code }),
-        ),
-      );
-    void run();
+    const run = () => {
+      if (this.archiving) return;
+      this.archiving = true;
+      void this.archiveFinishedEvents()
+        .catch((e) =>
+          console.error(
+            JSON.stringify({ level: 'error', event: 'archive_failed', name: e?.name, code: e?.code }),
+          ),
+        )
+        .finally(() => {
+          this.archiving = false;
+        });
+    };
+    run();
     this.timer = setInterval(run, 5 * 60_000);
   }
 
@@ -58,7 +69,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   async dashboard(eventId: string): Promise<Dashboard> {
     const [row] = await this.db.query<Omit<Dashboard, 'notAttended' | 'attendancePercent'>>(
       `WITH reg AS (SELECT attendee_id FROM event_registrations WHERE event_id = $1 AND status = 'registered'),
-            att AS (SELECT attendee_id FROM attendance_records WHERE event_id = $1 AND status = 'valid')
+            att AS (SELECT DISTINCT attendee_id FROM attendance_records WHERE event_id = $1 AND status = 'valid')
        SELECT (SELECT count(*)::int FROM reg) AS registered,
               (SELECT count(*)::int FROM att JOIN reg USING (attendee_id)) AS attended_registered,
               (SELECT count(*)::int FROM att WHERE attendee_id NOT IN (SELECT attendee_id FROM reg)) AS attended_unregistered,
@@ -80,10 +91,16 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     );
     if (!event) throw new AppError('NOT_FOUND');
     const rows = await this.db.query<ReportRow>(
-      `SELECT a.church_id, a.last_name, a.first_name, r.registered_at, t.checked_in_at, t.method, t.override_reason
-       FROM (SELECT * FROM event_registrations WHERE event_id = $1 AND status = 'registered') r
-       FULL JOIN (SELECT * FROM attendance_records WHERE event_id = $1 AND status = 'valid') t USING (attendee_id)
-       JOIN attendees a ON a.id = attendee_id ORDER BY lower(a.last_name), lower(a.first_name)`,
+      `WITH reg AS (SELECT * FROM event_registrations WHERE event_id = $1 AND status = 'registered'),
+            att AS (SELECT * FROM attendance_records WHERE event_id = $1 AND status = 'valid')
+       SELECT a.church_id, a.last_name, a.first_name, s.name AS session_name, s.starts_at, r.registered_at, t.checked_in_at, t.method, t.override_reason
+       FROM event_sessions s
+       CROSS JOIN (SELECT attendee_id FROM reg UNION SELECT attendee_id FROM att) p
+       JOIN attendees a ON a.id = p.attendee_id
+       LEFT JOIN reg r ON r.attendee_id = a.id
+       LEFT JOIN att t ON t.attendee_id = a.id AND t.session_id = s.id
+       WHERE s.event_id = $1 AND (r.id IS NOT NULL OR t.id IS NOT NULL)
+       ORDER BY lower(a.last_name), lower(a.first_name), a.id, s.starts_at, s.id`,
       [eventId],
     );
     const local = (d: Date | null) => d?.toLocaleString('sv-SE', { timeZone: event.timezone }) ?? '';
@@ -93,6 +110,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
         r.churchId,
         r.lastName,
         r.firstName,
+        r.sessionName ?? local(r.startsAt),
         r.registeredAt ? 'Yes' : 'No',
         local(r.registeredAt),
         r.checkedInAt ? 'Yes' : 'No',
@@ -105,7 +123,11 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       .toLocaleString('sv-SE', { timeZone: event.timezone })
       .replace(/[-:]/g, '')
       .replace(' ', '-');
-    return { content, rowCount: rows.length, filename: `${event.eventCode}-${stamp}.csv` };
+    return {
+      content,
+      rowCount: new Set(rows.map((r) => r.churchId)).size,
+      filename: `${event.eventCode}-${stamp}.csv`,
+    };
   }
 
   archives(eventId: string) {
@@ -118,12 +140,18 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   async archive(eventId: string, ctx?: Ctx) {
     const { content, rowCount, filename } = await this.csv(eventId);
     const id = uuidv7();
-    await this.db.query(
+    const uniqueName = ctx ? filename.replace(/\.csv$/, `-${id.slice(-4)}.csv`) : filename;
+    const [inserted] = await this.db.query<{ id: string }>(
       `INSERT INTO event_archives (id, event_id, filename, row_count, content, created_by) VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (event_id) WHERE created_by IS NULL DO NOTHING`,
-      [id, eventId, filename, rowCount, content, ctx?.actor.id ?? null],
+       ON CONFLICT (event_id) WHERE created_by IS NULL DO NOTHING RETURNING id`,
+      [id, eventId, uniqueName, rowCount, content, ctx?.actor.id ?? null],
     );
-    return { id };
+    if (inserted) return inserted;
+    const [existing] = await this.db.query<{ id: string }>(
+      'SELECT id FROM event_archives WHERE event_id = $1 AND created_by IS NULL',
+      [eventId],
+    );
+    return existing ?? { id };
   }
 
   async download(eventId: string, id: string) {
@@ -142,7 +170,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   /** Saves one report copy once an event's check-in has closed, then writes any copy missing from the export folder. */
   async archiveFinishedEvents() {
     const due = await this.db.query<{ id: string }>(
-      `SELECT id FROM events e WHERE status IN ('published', 'closed', 'archived')
+      `SELECT id FROM events e WHERE status IN ('published', 'closed', 'archived') AND NOT recurring
          AND ends_at + make_interval(mins => checkin_closes_minutes_after) < now()
          AND NOT EXISTS (SELECT 1 FROM event_archives a WHERE a.event_id = e.id AND a.created_by IS NULL)`,
     );

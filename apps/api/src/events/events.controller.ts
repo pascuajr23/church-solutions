@@ -32,6 +32,21 @@ export class EventsController {
     return {};
   }
 
+  @Route('createRecurringEvent')
+  createRecurring(@Context() ctx: Ctx, @Body() body: Parsed<'saveRecurringEvent'>) {
+    return this.events.createRecurring(ctx, body);
+  }
+
+  @Route('updateRecurringEvent')
+  async updateRecurring(
+    @Context() ctx: Ctx,
+    @Param('id') id: string,
+    @Body() body: Parsed<'saveRecurringEvent'>,
+  ) {
+    await this.events.updateRecurring(ctx, id, body);
+    return {};
+  }
+
   @Route('eventAction')
   async act(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'eventAction'>) {
     await this.events.act(ctx, id, body.action);

@@ -8,6 +8,7 @@ const ROLES: Record<string, Permission[]> = {
     'attendee.read',
     'attendee.create',
     'attendee.write',
+    'attendee.reprint',
     'attendee.search_limited',
     'event.read',
     'event.manage',
@@ -18,6 +19,8 @@ const ROLES: Record<string, Permission[]> = {
     'checkin.perform',
     'attendance.override',
     'attendance.correct',
+    'location.manage',
+    'dgroup.manage',
     'report.export',
     'audit.read',
   ],
@@ -40,7 +43,15 @@ const ROLES: Record<string, Permission[]> = {
     'event.read',
     'registration.manage',
   ],
-  'D-group Leader': ['attendee.search_limited', 'attendee.create', 'event.read', 'registration.manage'],
+  'D-group Leader': [
+    'attendee.search_limited',
+    'attendee.create',
+    'event.read',
+    'registration.manage',
+    'dgroup.lead',
+  ],
+  // Any signed-in person can serve, so this role needs no permissions of its own.
+  Volunteer: [],
   'Check-in Personnel': ['attendee.search_limited', 'event.read', 'checkin.perform'],
 };
 

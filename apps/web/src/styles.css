@@ -470,11 +470,12 @@ dd {
   display: flex;
   align-items: center;
   gap: 0.1rem;
+  flex-wrap: wrap;
   width: min(78rem, calc(100% - 2rem));
   margin: 0.75rem auto 0;
   padding: 0.4rem 0.5rem 0.4rem 1.25rem;
   background: #fff;
-  border-radius: 999px;
+  border-radius: 30px;
   box-shadow: var(--lift);
 }
 .shell > nav a {
@@ -1028,6 +1029,7 @@ section > :is(dl, table, form) {
     width: auto;
     margin: 0;
     padding: 0.35rem;
+    flex-wrap: nowrap;
     overflow-x: auto;
   }
   .shell > nav :focus-visible {
@@ -1118,4 +1120,71 @@ section > :is(dl, table, form) {
   .window path {
     print-color-adjust: exact;
   }
+}
+
+/* D-groups */
+.tree {
+  width: 100%;
+  display: grid;
+  gap: 0.6rem;
+  padding: 0;
+  list-style: none;
+}
+.tree p {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.8rem 1.25rem;
+  background: #fff;
+  border-radius: 20px;
+  box-shadow: var(--lift);
+}
+.tree a {
+  font-weight: 600;
+}
+.tree .tree {
+  width: auto;
+  margin: 0.6rem 0 0 0.75rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--line);
+}
+
+/* Serving */
+.count {
+  min-width: 1.4rem;
+  margin-left: 0.4rem;
+  padding: 0 0.4rem;
+  color: #fff;
+  background: var(--ruby);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  text-align: center;
+}
+.notices {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0.75rem;
+  padding-left: 1.1rem;
+}
+.slots {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.event-list h3,
+.panel h3,
+.slots h4 {
+  margin: 0;
+}
+.slots ul {
+  padding: 0;
+  list-style: none;
+}
+.slots li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
 }

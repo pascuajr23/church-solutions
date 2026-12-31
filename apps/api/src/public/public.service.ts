@@ -26,12 +26,15 @@ export class PublicService {
   async event(code: string): Promise<PublicEvent> {
     const [row] = await this.db.query<OpenEvent & Omit<PublicEvent, 'availability' | 'regOpensAt'>>(
       `SELECT id, event_code, name, description, location_text, starts_at, ends_at, timezone, reg_opens_at, reg_closes_at, capacity, status, branch_id,
+         (SELECT json_agg(json_build_object('name', s.name, 'startsAt', s.starts_at, 'endsAt', s.ends_at) ORDER BY s.starts_at, s.id)
+          FROM event_sessions s WHERE s.event_id = e.id) AS sessions,
          (SELECT count(*)::int FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered') AS registered_count
-       FROM events e WHERE event_code = $1 AND status <> 'draft'`,
+       FROM events e WHERE event_code = $1 AND status <> 'draft' AND NOT recurring`,
       [code.toLowerCase()],
     );
     if (!row) throw new AppError('NOT_FOUND');
-    const { eventCode, name, description, locationText, startsAt, endsAt, timezone, regOpensAt } = row;
+    const { eventCode, name, description, locationText, startsAt, endsAt, timezone, sessions, regOpensAt } =
+      row;
     return {
       eventCode,
       name,
@@ -40,13 +43,14 @@ export class PublicService {
       startsAt,
       endsAt,
       timezone,
+      sessions,
       regOpensAt: regOpensAt.toISOString(),
       availability: availability(row),
     };
   }
 
   private claimFor(match: Match, event: OpenEvent): Candidate {
-    const claim = JSON.stringify({ a: match.id, e: event.id, x: Date.now() + 15 * 60_000 });
+    const claim = JSON.stringify({ t: 'claim', a: match.id, e: event.id, x: Date.now() + 15 * 60_000 });
     return { displayName: publicName(match), claim: seal(this.config.appSecret, claim) };
   }
 
@@ -85,8 +89,24 @@ export class PublicService {
 
   registerClaim(code: string, claim: string): Promise<PublicRegistration> {
     const opened = unseal(this.config.appSecret, claim);
-    const { a: attendeeId, e: eventId, x: expires } = opened ? JSON.parse(opened) : {};
-    if (!opened || !(expires > Date.now())) throw new AppError('LINK_EXPIRED');
+    let parsed: { t?: unknown; a?: unknown; e?: unknown; x?: unknown } | null = null;
+    if (opened) {
+      try {
+        parsed = JSON.parse(opened);
+      } catch {
+        parsed = null;
+      }
+    }
+    if (
+      !parsed ||
+      parsed.t !== 'claim' ||
+      typeof parsed.a !== 'string' ||
+      typeof parsed.e !== 'string' ||
+      typeof parsed.x !== 'number' ||
+      !(parsed.x > Date.now())
+    )
+      throw new AppError('LINK_EXPIRED');
+    const { a: attendeeId, e: eventId } = parsed;
     return this.db.tx(async (q) => {
       const event = await this.registrations.lockEvent(q, { code });
       if (event.id !== eventId) throw new AppError('LINK_EXPIRED');

@@ -27,6 +27,9 @@ export interface User {
   status: 'active' | 'inactive';
   mfaEnabled: boolean;
   lastLoginAt: string | null;
+  /** The church record this account belongs to. Null only for older accounts nobody has linked yet. */
+  attendeeId: string | null;
+  churchId: string | null;
   roles: { id: string; name: string }[];
 }
 /** Shown once. The token goes after # in the link, so it never reaches server logs. */
@@ -39,6 +42,24 @@ export interface Branch {
   code: string;
   name: string;
   isActive: boolean;
+}
+export interface Location {
+  id: string;
+  name: string;
+  address: string | null;
+  /** Events held here cannot register more people than this. */
+  seats: number | null;
+  isActive: boolean;
+}
+/** A time at which a listed location is taken by an event. */
+export interface Booking {
+  locationId: string;
+  eventId: string;
+  /** Null for someone else's draft. */
+  eventName: string | null;
+  sessionName: string | null;
+  startsAt: string;
+  endsAt: string;
 }
 export interface PublicSettings {
   churchName: string;
@@ -90,6 +111,19 @@ export interface AttendeeDetail extends Attendee {
     registered: boolean;
     checkedInAt: string | null;
   }[];
+  /** Upcoming sessions they serve at. */
+  volunteering: {
+    eventId: string;
+    eventName: string;
+    sessionId: string;
+    sessionName: string | null;
+    startsAt: string;
+    role: string;
+  }[];
+  dgroup: { id: string; name: string } | null;
+  leads: { id: string; name: string }[];
+  /** Role names, or null when they have no active staff account. */
+  staffRoles: string[] | null;
 }
 /** A possible duplicate. Names are masked for public callers and hidden for minors. */
 export interface Candidate {
@@ -104,6 +138,109 @@ export interface IssuedId {
   displayName: string;
   token: string;
 }
+export interface EventSession {
+  id: string;
+  name: string | null;
+  startsAt: string;
+  endsAt: string;
+  checkedInCount: number;
+}
+export interface WeeklyTime {
+  id: string;
+  name: string | null;
+  /** 0 is Sunday. */
+  weekday: number;
+  /** HH:MM */
+  startTime: string;
+  endTime: string;
+}
+export interface Volunteer {
+  sessionId: string;
+  attendeeId: string;
+  churchId: string;
+  displayName: string;
+  role: string;
+  /** They can sign in and read their notices. Otherwise someone has to tell them. */
+  hasAccount: boolean;
+}
+export interface VolunteerNeed {
+  role: string;
+  /** People needed in this role at each session. */
+  needed: number;
+}
+export interface VolunteerRequest {
+  id: string;
+  attendeeId: string;
+  displayName: string;
+  sessionId: string;
+  /** Their role now. Null when they are no longer assigned there. */
+  role: string | null;
+  /** Null when they want to step down. */
+  toSessionId: string | null;
+  toRole: string | null;
+  reason: string;
+  requestedAt: string;
+  status: 'pending' | 'approved' | 'rejected';
+  decidedBy: string | null;
+}
+export interface ServingSlot {
+  eventId: string;
+  eventName: string;
+  locationText: string | null;
+  sessionId: string;
+  sessionName: string | null;
+  startsAt: string;
+  endsAt: string;
+  role: string;
+}
+export interface VolunteerNotice {
+  id: string;
+  kind: 'assigned' | 'role_changed' | 'removed' | 'approved' | 'declined';
+  eventName: string;
+  sessionName: string | null;
+  startsAt: string;
+  /** The role this is about. For an approved move, the new session and role. */
+  role: string;
+  createdAt: string;
+}
+export interface MyVolunteering {
+  /** False when the account has no church record yet, so they cannot take slots. */
+  linked: boolean;
+  /** Unread, newest first. */
+  notices: VolunteerNotice[];
+  /** Upcoming sessions they serve at, each with their latest request unless it was approved. */
+  assignments: (ServingSlot & {
+    request: Pick<VolunteerRequest, 'toSessionId' | 'toRole' | 'reason' | 'status'> | null;
+  })[];
+  /** Upcoming slots that still need people, including at sessions where they already serve. */
+  open: (ServingSlot & { left: number })[];
+}
+/** D-groups form a tree: a person is a member of one D-group at most, and can lead any number of them. */
+export interface DgroupSummary {
+  id: string;
+  /** The D-group in which this one's leader is a member. Null at the top of the tree, or when the user may not see it. */
+  parentId: string | null;
+  /** The signed-in user can add, move and remove members: they lead it, or manage every D-group. */
+  canEdit: boolean;
+  name: string;
+  meeting: string | null;
+  branchId: string;
+  branchName: string;
+  /** Null after the leader's details were erased. */
+  leaderId: string | null;
+  leaderName: string | null;
+  memberCount: number;
+}
+export interface Dgroup extends DgroupSummary {
+  members: {
+    attendeeId: string;
+    churchId: string;
+    firstName: string;
+    lastName: string;
+    isMinor: boolean;
+    joinedAt: string;
+  }[];
+}
 export interface ChurchEvent {
   id: string;
   eventCode: string;
@@ -112,9 +249,18 @@ export interface ChurchEvent {
   locationText: string | null;
   startsAt: string;
   endsAt: string;
+  /** Set when the place comes from the list of locations. */
+  locationId: string | null;
   timezone: string;
-  regOpensAt: string;
-  regClosesAt: string;
+  /** Held every week, with volunteers but no registration or check-in. startsAt is then the next session. */
+  recurring: boolean;
+  /** In time order. For recurring events: the last 30 days and the weeks already planned ahead. */
+  sessions: EventSession[];
+  /** Empty unless recurring. */
+  weeklyTimes: WeeklyTime[];
+  /** Null only for recurring events. */
+  regOpensAt: string | null;
+  regClosesAt: string | null;
   capacity: number | null;
   status: EventStatus;
   branchId: string;
@@ -123,6 +269,7 @@ export interface ChurchEvent {
   checkinClosesMinutesAfter: number;
   version: number;
   registeredCount: number;
+  /** People, however many sessions each of them attended. */
   checkedInCount: number;
   /** The signed-in user can open this event's dashboard, registrations and scanner. */
   assigned: boolean;
@@ -136,6 +283,7 @@ export interface PublicEvent {
   startsAt: string;
   endsAt: string;
   timezone: string;
+  sessions: Pick<EventSession, 'name' | 'startsAt' | 'endsAt'>[];
   regOpensAt: string;
   availability: Availability;
 }
@@ -158,6 +306,7 @@ export interface Registration {
 }
 export interface AttendanceRecord {
   id: string;
+  sessionId: string;
   attendeeId: string;
   churchId: string;
   firstName: string;
@@ -185,6 +334,7 @@ export interface CheckInMatch {
 }
 export interface CheckInRequest {
   id: string;
+  sessionId: string;
   attendeeId: string;
   displayName: string;
   reason: string;

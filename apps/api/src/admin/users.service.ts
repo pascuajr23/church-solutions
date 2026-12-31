@@ -20,10 +20,10 @@ export class UsersService {
 
   list() {
     return this.db.query<User>(
-      `SELECT u.id, email, full_name, status, mfa_enabled, last_login_at,
+      `SELECT u.id, u.email, full_name, u.status, mfa_enabled, last_login_at, attendee_id, a.church_id,
          COALESCE((SELECT json_agg(json_build_object('id', r.id, 'name', r.name) ORDER BY r.name)
                    FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), '[]') AS roles
-       FROM users u ORDER BY status, full_name`,
+       FROM users u LEFT JOIN attendees a ON a.id = u.attendee_id ORDER BY u.status, full_name`,
     );
   }
 
@@ -50,9 +50,19 @@ export class UsersService {
     ]);
   }
 
+  /** The name on the church record. The row lock keeps the person from being erased while they are linked. */
+  private async recordName(q: Query, attendeeId: string) {
+    const [person] = await q<{ fullName: string }>(
+      `SELECT first_name || ' ' || last_name AS full_name FROM attendees WHERE id = $1 AND status = 'active' FOR KEY SHARE`,
+      [attendeeId],
+    );
+    if (!person) throw new AppError('ID_NOT_FOUND');
+    return person.fullName;
+  }
+
   private async lockTarget(q: Query, ctx: Ctx, id: string) {
-    const [user] = await q<{ id: string; fullName: string; status: string }>(
-      'SELECT id, full_name, status FROM users WHERE id = $1 FOR UPDATE',
+    const [user] = await q<{ id: string; fullName: string; status: string; attendeeId: string | null }>(
+      'SELECT id, full_name, status, attendee_id FROM users WHERE id = $1 FOR UPDATE',
       [id],
     );
     if (!user) throw new AppError('NOT_FOUND');
@@ -70,10 +80,11 @@ export class UsersService {
   create(ctx: Ctx, body: Parsed<'createUser'>): Promise<OneTimeLink> {
     return this.db.tx(async (q) => {
       const id = uuidv7();
-      await q('INSERT INTO users (id, email, full_name) VALUES ($1, $2, $3)', [
+      await q('INSERT INTO users (id, email, full_name, attendee_id) VALUES ($1, $2, $3, $4)', [
         id,
         body.email,
-        body.fullName,
+        await this.recordName(q, body.attendeeId),
+        body.attendeeId,
       ]);
       await this.setRoles(q, ctx, id, body.roleIds);
       await audit(q, ctx, 'user.created', 'user', id, { after: body });
@@ -86,9 +97,19 @@ export class UsersService {
     if (id === ctx.actor.id && (body.status || body.roleIds)) throw new AppError('FORBIDDEN');
     return this.db.tx(async (q) => {
       const before = await this.lockTarget(q, ctx, id);
+      const attendeeId = body.attendeeId === undefined ? before.attendeeId : body.attendeeId;
+      const relinked = attendeeId !== before.attendeeId;
+      // A church record brings the D-groups that person leads, so only someone who sees them all may pick their own.
+      if (relinked && id === ctx.actor.id && !ctx.actor.permissions.has('dgroup.manage'))
+        throw new AppError('FORBIDDEN');
+      const fullName = !attendeeId
+        ? body.fullName
+        : relinked
+          ? await this.recordName(q, attendeeId)
+          : undefined;
       await q(
-        'UPDATE users SET full_name = COALESCE($2, full_name), status = COALESCE($3, status) WHERE id = $1',
-        [id, body.fullName ?? null, body.status ?? null],
+        'UPDATE users SET full_name = COALESCE($2, full_name), status = COALESCE($3, status), attendee_id = $4 WHERE id = $1',
+        [id, fullName ?? null, body.status ?? null, attendeeId],
       );
       if (body.roleIds) await this.setRoles(q, ctx, id, body.roleIds);
       if (body.status === 'inactive') {

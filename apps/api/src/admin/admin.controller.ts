@@ -68,6 +68,26 @@ export class AdminController {
     return {};
   }
 
+  @Route('listLocations')
+  listLocations() {
+    return this.settings.locations();
+  }
+
+  @Route('listBookings')
+  bookings(@Context() ctx: Ctx, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.settings.bookings(ctx, from, to);
+  }
+
+  @Route('createLocation')
+  createLocation(@Context() ctx: Ctx, @Body() body: Parsed<'saveLocation'>) {
+    return this.settings.saveLocation(ctx, null, body);
+  }
+
+  @Route('updateLocation')
+  updateLocation(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'saveLocation'>) {
+    return this.settings.saveLocation(ctx, id, body);
+  }
+
   @Route('updateSettings')
   async updateSettings(@Context() ctx: Ctx, @Body() body: Parsed<'settings'>) {
     await this.settings.updateSettings(ctx, body);

@@ -6,7 +6,8 @@ backup() {
   if pg_dump -Fc -f "$file.part" && pg_restore -l "$file.part" >/dev/null; then
     mv "$file.part" "$file"
     echo "{\"level\":\"info\",\"event\":\"backup_saved\",\"file\":\"$file\"}"
-    cp "$file" "/backups/daily-$(date -u +%Y%m%d).dump" # the day's latest copy wins
+    daily=/backups/daily-$(date -u +%Y%m%d).dump
+    cp "$file" "$daily.part" && mv "$daily.part" "$daily" # the day's latest copy wins
     find /backups -name 'church-*.dump' -mmin +2880 -delete
     find /backups -name 'daily-*.dump' -mtime +30 -delete
   else

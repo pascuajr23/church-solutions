@@ -88,11 +88,13 @@ export function useApi<T>(
   params?: Record<string, string>,
   query?: Record<string, string | undefined>,
   refetchInterval?: number,
+  enabled = true,
 ) {
   return useQuery<T, ApiError>({
     queryKey: [name, params, query],
     queryFn: () => call<T>(name, { params, query }),
     refetchInterval,
+    enabled,
   });
 }
 

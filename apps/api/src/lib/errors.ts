@@ -20,6 +20,10 @@ const CONSTRAINTS: Record<string, ErrorCode> = {
   users_email_key: 'EMAIL_TAKEN',
   branches_code_key: 'CODE_TAKEN',
   roles_name_key: 'CODE_TAKEN',
+  users_attendee_id_key: 'PERSON_HAS_ACCOUNT',
+  one_volunteer_request: 'REQUEST_PENDING',
+  one_location_name: 'LOCATION_EXISTS',
+  one_dgroup: 'ALREADY_IN_DGROUP',
 };
 
 function toAppError(e: unknown): AppError {

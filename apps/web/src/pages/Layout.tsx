@@ -1,22 +1,46 @@
-import type { Permission } from '@church/api-contract';
-import { NavLink, Outlet, useNavigate } from 'react-router';
-import { queryClient, useAction } from '../api';
-import { useCan, useMe, useSettings } from '../session';
+import type { MyVolunteering, Permission } from '@church/api-contract';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { queryClient, useAction, useApi } from '../api';
+import { useCan, useSettings } from '../session';
 
+/** No permissions listed means every signed-in user. */
 const LINKS: [string, string, Permission[]][] = [
   ['/events', 'Events', ['event.read']],
-  ['/attendees', 'Attendees', ['attendee.read']],
-  ['/admin/users', 'Staff', ['user.manage']],
-  ['/admin/roles', 'Roles', ['role.manage']],
-  ['/admin/settings', 'Settings', ['settings.manage']],
-  ['/admin/audit-log', 'Audit log', ['audit.read']],
+  ['/serving', 'Serving', []],
+  ['/locations', 'Locations', ['event.manage', 'location.manage']],
+];
+
+/** One menu item each, with the pages as tabs inside. */
+const GROUPS: { name: string; pages: [string, string, Permission[]][] }[] = [
+  {
+    name: 'People',
+    pages: [
+      ['/attendees', 'Attendees', ['attendee.read']],
+      ['/dgroups', 'D-groups', ['dgroup.manage', 'dgroup.lead']],
+      ['/admin/users', 'Staff', ['user.manage']],
+      ['/admin/roles', 'Roles', ['role.manage']],
+    ],
+  },
+  {
+    name: 'Settings',
+    pages: [
+      ['/admin/settings', 'Church', ['settings.manage']],
+      ['/admin/audit-log', 'Audit log', ['audit.read']],
+      ['/account', 'My account', []],
+    ],
+  },
 ];
 
 export function Layout() {
-  const me = useMe();
   const can = useCan();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const allowed = ([, , needs]: [string, string, Permission[]]) => !needs.length || can(...needs);
+  const groups = GROUPS.map((g) => ({ ...g, pages: g.pages.filter(allowed) })).filter((g) => g.pages.length);
+  const open = groups.find((g) => g.pages.some(([to]) => pathname === to || pathname.startsWith(`${to}/`)));
   const { churchName } = useSettings();
+  // Not polled: a request every minute would keep an unattended screen signed in.
+  const unread = useApi<MyVolunteering>('myVolunteering').data?.notices.length;
   const logout = useAction('logout', () => {
     queryClient.clear();
     void navigate('/login', { replace: true });
@@ -28,21 +52,46 @@ export function Layout() {
           <img src="/icon.svg" alt="" width={26} height={26} />
           <span>{churchName}</span>
         </p>
-        {LINKS.filter(([, , needs]) => can(...needs)).map(([to, label]) => (
-          <NavLink key={to} to={to}>
+        {LINKS.filter(allowed).map(([to, label]) => (
+          <NavLink
+            key={to}
+            to={to}
+            aria-label={
+              to === '/serving' && unread
+                ? `${label}, ${unread} unread ${unread === 1 ? 'notice' : 'notices'}`
+                : undefined
+            }
+          >
             {label}
+            {to === '/serving' && !!unread && <span className="count">{unread}</span>}
           </NavLink>
         ))}
+        {groups.map((g) => (
+          <Link
+            key={g.name}
+            to={g.pages[0]![0]}
+            className={g === open ? 'active' : undefined}
+            aria-current={g === open || undefined}
+          >
+            {g.name}
+          </Link>
+        ))}
         <div className="nav-end">
-          <NavLink to="/account" title={me.fullName}>
-            Account
-          </NavLink>
           <button className="link" onClick={() => logout.mutate({})}>
             Sign out
           </button>
         </div>
       </nav>
       <main>
+        {open && open.pages.length > 1 && (
+          <nav className="tabs no-print" aria-label={open.name}>
+            {open.pages.map(([to, label]) => (
+              <NavLink key={to} to={to}>
+                {label}
+              </NavLink>
+            ))}
+          </nav>
+        )}
         <Outlet />
       </main>
     </div>

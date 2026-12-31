@@ -69,7 +69,7 @@ export interface World {
   appDb: pg.Client;
   admin: Client;
   anon: () => Client;
-  staff: (role: string) => Promise<{ client: Client; id: string; email: string }>;
+  staff: (role: string) => Promise<{ client: Client; id: string; email: string; attendeeId: string }>;
   event: (
     by: Client,
     changes?: Record<string, unknown>,
@@ -151,25 +151,25 @@ export async function createWorld(): Promise<World> {
     anon,
     async staff(role) {
       const email = `staff${++serial}@example.test`;
+      const record = ok(await admin.post('/attendees', person()));
       const link: OneTimeLink = ok(
         await admin.post('/users', {
           email,
-          fullName: `${role} ${serial}`,
+          attendeeId: record.id,
           roleIds: [roles.find((r) => r.name === role)!.id],
         }),
       );
       const client = anon();
       ok(await client.post('/auth/password/set', { token: link.token, password: PASSWORD }));
       ok(await client.login(email));
-      return { client, id: link.id, email };
+      return { client, id: link.id, email, attendeeId: record.id };
     },
     async event(by, changes = {}, publish = true) {
       const body = {
         name: 'Youth Night',
         description: null,
         locationText: 'Main hall',
-        startsAt: inHours(3),
-        endsAt: inHours(6),
+        sessions: [{ startsAt: inHours(3), endsAt: inHours(6) }],
         regOpensAt: inHours(-24),
         regClosesAt: inHours(2),
         capacity: null,

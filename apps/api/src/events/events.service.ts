@@ -1,8 +1,8 @@
 import { randomInt } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { ChurchEvent, EventStatus, Parsed } from '@church/api-contract';
 import { audit } from '../lib/audit.js';
-import { Db, uuidv7 } from '../lib/db.js';
+import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
 import type { Ctx } from '../lib/route.js';
 
@@ -18,16 +18,71 @@ export const TRANSITIONS: Record<Parsed<'eventAction'>['action'], [EventStatus[]
   cancel: [['draft', 'published'], 'cancelled'],
 };
 
-const SELECT = `SELECT e.id, event_code, e.name, description, location_text, starts_at, ends_at, timezone, reg_opens_at, reg_closes_at, capacity, status,
+/** Written like the timestamps the API accepts, so an event that was read can be sent back. */
+const iso = (column: string) => `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+const SELECT = `SELECT e.id, event_code, e.name, description, location_text, location_id, starts_at, ends_at, timezone, reg_opens_at, reg_closes_at, capacity, status,
     e.branch_id, b.name AS branch_name, checkin_opens_minutes_before, checkin_closes_minutes_after, version,
     (SELECT count(*)::int FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered') AS registered_count,
-    (SELECT count(*)::int FROM attendance_records t WHERE t.event_id = e.id AND t.status = 'valid') AS checked_in_count,
+    (SELECT count(DISTINCT attendee_id)::int FROM attendance_records t WHERE t.event_id = e.id AND t.status = 'valid') AS checked_in_count,
+    recurring,
+    COALESCE((SELECT json_agg(json_build_object('id', s.id, 'name', s.name, 'startsAt', ${iso('s.starts_at')}, 'endsAt', ${iso('s.ends_at')},
+        'checkedInCount', (SELECT count(*) FROM attendance_records t WHERE t.session_id = s.id AND t.status = 'valid')) ORDER BY s.starts_at, s.id)
+      FROM event_sessions s WHERE s.event_id = e.id AND (NOT e.recurring OR s.ends_at > now() - interval '30 days')), '[]') AS sessions,
+    COALESCE((SELECT json_agg(json_build_object('id', w.id, 'name', w.name, 'weekday', w.weekday,
+        'startTime', to_char(w.start_time, 'HH24:MI'), 'endTime', to_char(w.end_time, 'HH24:MI')) ORDER BY w.weekday, w.start_time, w.id)
+      FROM weekly_times w WHERE w.event_id = e.id), '[]') AS weekly_times,
     ($1 OR EXISTS (SELECT 1 FROM event_staff s WHERE s.event_id = e.id AND s.user_id = $2)) AS assigned
   FROM events e JOIN branches b ON b.id = e.branch_id`;
 
 @Injectable()
-export class EventsService {
+export class EventsService implements OnModuleInit, OnModuleDestroy {
+  private timer?: NodeJS.Timeout;
+
   constructor(@Inject(Db) private readonly db: Db) {}
+
+  onModuleInit() {
+    const run = () =>
+      void this.db
+        .tx((q) => this.planAhead(q))
+        .catch((e) =>
+          console.error(
+            JSON.stringify({ level: 'error', event: 'plan_ahead_failed', name: e?.name, code: e?.code }),
+          ),
+        );
+    run();
+    this.timer = setInterval(run, 5 * 60_000);
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+
+  /** Adds the coming 8 weeks of sessions to one recurring event, or to all of them. */
+  async planAhead(q: Query, eventId: string | null = null) {
+    // Locked first, so the inserts below never work from weekly times that are being changed.
+    const events = await q<{ id: string }>(
+      `SELECT id FROM events WHERE recurring AND status = 'published' AND ($1::uuid IS NULL OR id = $1) ORDER BY id FOR UPDATE`,
+      [eventId],
+    );
+    const ids = events.map((e) => e.id);
+    await q(
+      `INSERT INTO event_sessions (id, event_id, weekly_time_id, service_date, name, starts_at, ends_at)
+       SELECT gen_random_uuid(), e.id, w.id, d::date, w.name, (d::date + w.start_time) AT TIME ZONE e.timezone, (d::date + w.end_time) AT TIME ZONE e.timezone
+       FROM events e JOIN weekly_times w ON w.event_id = e.id
+       CROSS JOIN LATERAL generate_series((now() AT TIME ZONE e.timezone)::date, (now() AT TIME ZONE e.timezone)::date + 56, interval '1 day') d
+       WHERE e.id = ANY($1) AND extract(dow FROM d) = w.weekday AND (d::date + w.start_time) AT TIME ZONE e.timezone > now()
+       ON CONFLICT (weekly_time_id, service_date) DO NOTHING`,
+      [ids],
+    );
+    await q(
+      `UPDATE events e SET starts_at = s.next_start, ends_at = s.last_end
+       FROM (SELECT event_id, min(starts_at) AS next_start, max(ends_at) AS last_end FROM event_sessions
+             WHERE event_id = ANY($1) AND ends_at > now() GROUP BY event_id) s
+       WHERE e.id = s.event_id`,
+      [ids],
+    );
+  }
 
   private scope(ctx: Ctx) {
     return [ctx.actor.permissions.has('event.all'), ctx.actor.id];
@@ -38,7 +93,7 @@ export class EventsService {
     const past = when === 'past';
     return this.db.query<ChurchEvent>(
       `SELECT * FROM (${SELECT}) e WHERE (assigned OR status <> 'draft')
-         AND ${past ? 'ends_at <= now()' : 'ends_at > now()'} ORDER BY starts_at ${past ? 'DESC' : 'ASC'} LIMIT 200`,
+         AND ${past ? 'NOT' : ''} (CASE WHEN recurring THEN status = 'published' ELSE ends_at > now() END) ORDER BY starts_at ${past ? 'DESC' : 'ASC'} LIMIT 200`,
       this.scope(ctx),
     );
   }
@@ -64,20 +119,162 @@ export class EventsService {
   create(ctx: Ctx, body: Parsed<'saveEvent'>) {
     const window = this.checkinWindow(ctx, body, { opens: DEFAULT_OPENS, closes: DEFAULT_CLOSES });
     return this.db.tx(async (q) => {
+      body.capacity = await this.capacityFor(q, body);
       const id = uuidv7();
-      const code = Array.from({ length: 7 }, () => '23456789abcdefghjkmnpqrstvwxyz'[randomInt(30)]).join('');
       const rows = await q(
         `INSERT INTO events (id, event_code, created_by, name, description, location_text, starts_at, ends_at, reg_opens_at, reg_closes_at, capacity,
            checkin_opens_minutes_before, checkin_closes_minutes_after, branch_id)
          SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, id FROM branches
          WHERE is_active AND ($14::uuid IS NULL OR id = $14) ORDER BY created_at LIMIT 1 RETURNING id`,
-        [id, code, ctx.actor.id, ...this.fields(body), ...window, body.branchId ?? null],
+        [id, this.newCode(), ctx.actor.id, ...this.fields(body), ...window, body.branchId ?? null],
       );
       if (!rows.length) throw new AppError('NOT_FOUND');
+      await this.setLocation(q, id, body.locationId);
+      await this.saveSessions(q, id, body.sessions);
       await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2)', [id, ctx.actor.id]);
       await audit(q, ctx, 'event.created', 'event', id, { after: body });
       return { id };
     });
+  }
+
+  private newCode() {
+    return Array.from({ length: 7 }, () => '23456789abcdefghjkmnpqrstvwxyz'[randomInt(30)]).join('');
+  }
+
+  /** Makes the event's sessions match the list. The event row must be locked, so nobody is checking in meanwhile. */
+  private async saveSessions(q: Query, eventId: string, sessions: Parsed<'saveEvent'>['sessions']) {
+    const current = await q<{ id: string; used: boolean }>(
+      `SELECT id, EXISTS (SELECT 1 FROM attendance_records WHERE session_id = s.id)
+               OR EXISTS (SELECT 1 FROM check_in_requests WHERE session_id = s.id) AS used
+       FROM event_sessions s WHERE event_id = $1`,
+      [eventId],
+    );
+    if (sessions.some((s) => s.id && !current.some((c) => c.id === s.id))) throw new AppError('NOT_FOUND');
+    const removed = current.filter((c) => !sessions.some((s) => s.id === c.id));
+    if (removed.some((r) => r.used)) throw new AppError('SESSION_IN_USE');
+    await q('DELETE FROM event_sessions WHERE id = ANY($1)', [removed.map((r) => r.id)]);
+    for (const s of sessions)
+      await q(
+        `INSERT INTO event_sessions (id, event_id, name, starts_at, ends_at) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (id) DO UPDATE SET name = $3, starts_at = $4, ends_at = $5`,
+        [s.id ?? uuidv7(), eventId, s.name, s.startsAt, s.endsAt],
+      );
+  }
+
+  createRecurring(ctx: Ctx, body: Parsed<'saveRecurringEvent'>) {
+    return this.db.tx(async (q) => {
+      const id = uuidv7();
+      // The times are placeholders until planAhead sets them from the sessions.
+      const rows = await q(
+        `INSERT INTO events (id, event_code, created_by, name, description, location_text, starts_at, ends_at, recurring, status, branch_id)
+         SELECT $1, $2, $3, $4, $5, $6, now(), now() + interval '1 hour', true, 'published', id FROM branches
+         WHERE is_active AND ($7::uuid IS NULL OR id = $7) ORDER BY created_at LIMIT 1 RETURNING id`,
+        [
+          id,
+          this.newCode(),
+          ctx.actor.id,
+          body.name,
+          body.description,
+          body.locationText,
+          body.branchId ?? null,
+        ],
+      );
+      if (!rows.length) throw new AppError('NOT_FOUND');
+      await this.setLocation(q, id, body.locationId);
+      await this.saveWeeklyTimes(q, id, body.weeklyTimes);
+      await this.planAhead(q, id);
+      await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2)', [id, ctx.actor.id]);
+      await audit(q, ctx, 'event.created', 'event', id, { after: body });
+      return { id };
+    });
+  }
+
+  updateRecurring(ctx: Ctx, id: string, body: Parsed<'saveRecurringEvent'>) {
+    return this.db.tx(async (q) => {
+      const [before] = await q<{ status: EventStatus; version: number }>(
+        `SELECT status, version, name, description, location_text, branch_id,
+           (SELECT json_agg(w) FROM weekly_times w WHERE w.event_id = e.id) AS weekly_times
+         FROM events e WHERE id = $1 AND recurring FOR UPDATE`,
+        [id],
+      );
+      if (!before) throw new AppError('NOT_FOUND');
+      if (before.status !== 'published') throw new AppError('INVALID_TRANSITION');
+      if (body.version !== before.version) throw new AppError('CONFLICT');
+      await this.assertBranch(q, body.branchId);
+      await q(
+        `UPDATE events SET name = $2, description = $3, location_text = $4, branch_id = COALESCE($5, branch_id),
+           version = version + 1, updated_at = now() WHERE id = $1`,
+        [id, body.name, body.description, body.locationText, body.branchId ?? null],
+      );
+      await this.setLocation(q, id, body.locationId);
+      await this.saveWeeklyTimes(q, id, body.weeklyTimes);
+      await this.planAhead(q, id);
+      await audit(q, ctx, 'event.updated', 'event', id, { before, after: body });
+    });
+  }
+
+  /** Sessions that already started never change. Volunteers stay when only the name or clock time changes. */
+  private async saveWeeklyTimes(
+    q: Query,
+    eventId: string,
+    times: Parsed<'saveRecurringEvent'>['weeklyTimes'],
+  ) {
+    const current = await q<{ id: string; weekday: number }>(
+      'SELECT id, weekday FROM weekly_times WHERE event_id = $1',
+      [eventId],
+    );
+    if (times.some((t) => t.id && !current.some((c) => c.id === t.id))) throw new AppError('NOT_FOUND');
+    const moved = current.filter((c) => times.find((t) => t.id === c.id)?.weekday !== c.weekday);
+    await q('DELETE FROM event_sessions WHERE weekly_time_id = ANY($1) AND starts_at > now()', [
+      moved.map((m) => m.id),
+    ]);
+    await q('DELETE FROM weekly_times WHERE event_id = $1 AND id <> ALL($2)', [
+      eventId,
+      times.flatMap((t) => t.id ?? []),
+    ]);
+    for (const t of times)
+      await q(
+        `INSERT INTO weekly_times (id, event_id, name, weekday, start_time, end_time) VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (id) DO UPDATE SET name = $3, weekday = $4, start_time = $5, end_time = $6`,
+        [t.id ?? uuidv7(), eventId, t.name, t.weekday, t.startTime, t.endTime],
+      );
+    await q(
+      `UPDATE event_sessions s SET name = w.name, starts_at = (s.service_date + w.start_time) AT TIME ZONE e.timezone,
+         ends_at = (s.service_date + w.end_time) AT TIME ZONE e.timezone
+       FROM weekly_times w JOIN events e ON e.id = w.event_id
+       WHERE s.weekly_time_id = w.id AND w.event_id = $1 AND s.starts_at > now()`,
+      [eventId],
+    );
+  }
+
+  /** A place with a set number of seats limits the event, also when no capacity was entered. */
+  private async capacityFor(q: Query, { locationId, capacity }: Parsed<'saveEvent'>) {
+    const [place] = locationId
+      ? await q<{ seats: number | null }>('SELECT seats FROM locations WHERE id = $1', [locationId])
+      : [];
+    if (!place?.seats) return capacity;
+    if (capacity && capacity > place.seats)
+      throw new AppError('VALIDATION_FAILED', {
+        fields: { capacity: `This location has ${place.seats} seats.` },
+      });
+    return capacity ?? place.seats;
+  }
+
+  private async setLocation(q: Query, eventId: string, locationId?: string | null) {
+    if (!locationId) return q('UPDATE events SET location_id = NULL WHERE id = $1', [eventId]);
+    const rows = await q(
+      `UPDATE events e SET location_id = l.id, location_text = concat_ws(', ', l.name, l.address)
+       FROM locations l WHERE e.id = $1 AND l.id = $2 AND (l.is_active OR e.location_id = l.id) RETURNING e.id`,
+      [eventId, locationId],
+    );
+    if (!rows.length) throw new AppError('NOT_FOUND');
+    return rows;
+  }
+
+  private async assertBranch(q: Query, branchId?: string) {
+    if (!branchId) return;
+    const branch = await q('SELECT 1 FROM branches WHERE id = $1', [branchId]);
+    if (!branch.length) throw new AppError('NOT_FOUND');
   }
 
   private fields(b: Parsed<'saveEvent'>) {
@@ -85,8 +282,8 @@ export class EventsService {
       b.name,
       b.description,
       b.locationText,
-      b.startsAt,
-      b.endsAt,
+      new Date(Math.min(...b.sessions.map((s) => Date.parse(s.startsAt)))),
+      new Date(Math.max(...b.sessions.map((s) => Date.parse(s.endsAt)))),
       b.regOpensAt,
       b.regClosesAt,
       b.capacity,
@@ -105,7 +302,7 @@ export class EventsService {
         capacity: number | null;
       }>(
         `SELECT status, version, checkin_opens_minutes_before AS opens, checkin_closes_minutes_after AS closes, name, starts_at, capacity
-         FROM events WHERE id = $1 FOR UPDATE`,
+         FROM events WHERE id = $1 AND NOT recurring FOR UPDATE`,
         [id],
       );
       if (!before) throw new AppError('NOT_FOUND');
@@ -113,17 +310,21 @@ export class EventsService {
         throw new AppError('INVALID_TRANSITION');
       if (body.version !== before.version) throw new AppError('CONFLICT');
       const window = this.checkinWindow(ctx, body, before);
+      body.capacity = await this.capacityFor(q, body);
       const [{ count } = { count: 0 }] = await q<{ count: number }>(
         `SELECT count(*)::int FROM event_registrations WHERE event_id = $1 AND status = 'registered'`,
         [id],
       );
       if (body.capacity !== null && body.capacity < count) throw new AppError('CAPACITY_TOO_LOW');
+      await this.assertBranch(q, body.branchId);
+      await this.saveSessions(q, id, body.sessions);
       await q(
         `UPDATE events SET name = $2, description = $3, location_text = $4, starts_at = $5, ends_at = $6, reg_opens_at = $7, reg_closes_at = $8,
            capacity = $9, checkin_opens_minutes_before = $10, checkin_closes_minutes_after = $11, branch_id = COALESCE($12, branch_id),
            version = version + 1, updated_at = now() WHERE id = $1`,
         [id, ...this.fields(body), ...window, body.branchId ?? null],
       );
+      await this.setLocation(q, id, body.locationId);
       await audit(q, ctx, 'event.updated', 'event', id, { before, after: body });
     });
   }
@@ -132,7 +333,7 @@ export class EventsService {
     const [from, to] = TRANSITIONS[action];
     return this.db.tx(async (q) => {
       const rows = await q(
-        'UPDATE events SET status = $2, version = version + 1, updated_at = now() WHERE id = $1 AND status = ANY($3) RETURNING id',
+        "UPDATE events SET status = $2, version = version + 1, updated_at = now() WHERE id = $1 AND status = ANY($3) AND (NOT recurring OR $2 = 'cancelled') RETURNING id",
         [id, to, from],
       );
       if (!rows.length) throw new AppError('INVALID_TRANSITION');
