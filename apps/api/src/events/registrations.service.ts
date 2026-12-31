@@ -127,8 +127,8 @@ export class RegistrationsService {
     return q<MyRegistrations['people'][number]>(
       `SELECT a.id AS attendee_id, a.first_name || ' ' || a.last_name AS display_name, a.id = me.id AS is_me
        FROM users u JOIN attendees me ON me.id = u.attendee_id AND me.status = 'active'
-       JOIN attendees a ON a.status = 'active' AND (a.id = me.id OR EXISTS (
-         SELECT 1 FROM dgroup_members m JOIN dgroups g ON g.id = m.dgroup_id WHERE m.attendee_id = a.id AND g.leader_attendee_id = me.id))
+       JOIN attendees a ON a.status = 'active' AND a.id = ANY(ARRAY(
+         SELECT m.attendee_id FROM dgroup_members m JOIN dgroups g ON g.id = m.dgroup_id WHERE g.leader_attendee_id = me.id) || me.id)
        WHERE u.id = $1 ORDER BY is_me DESC, lower(a.last_name), lower(a.first_name)`,
       [ctx.actor.id],
     );

@@ -365,9 +365,9 @@ export class DgroupsService {
     const [totals] = await this.db.query<Omit<DgroupOverview, 'dgroups'>>(
       // The opposite of dgroupLate, counted from the meetings: asking it of every person takes seconds for the whole church.
       `SELECT count(*)::int AS people, count(m.dgroup_id)::int AS members,
-         (SELECT count(DISTINCT p.attendee_id)::int FROM dgroup_meetings t JOIN dgroup_meeting_people p ON p.meeting_id = t.id
+         (SELECT count(*)::int FROM (SELECT DISTINCT p.attendee_id FROM dgroup_meetings t JOIN dgroup_meeting_people p ON p.meeting_id = t.id
           JOIN attendees x ON x.id = p.attendee_id JOIN branches b ON b.id = x.branch_id
-          WHERE x.branch_id = ANY($1) AND x.status = 'active' AND t.met_at >= now() - make_interval(months => b.dgroup_warning_months)) AS active
+          WHERE x.branch_id = ANY($1) AND x.status = 'active' AND t.met_at >= now() - make_interval(months => b.dgroup_warning_months)) came) AS active
        FROM attendees a LEFT JOIN dgroup_members m ON m.attendee_id = a.id WHERE a.branch_id = ANY($1) AND a.status = 'active'`,
       places,
     );
