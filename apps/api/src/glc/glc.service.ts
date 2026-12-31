@@ -287,16 +287,18 @@ export class GlcService {
     const ids = [...new Set(body.attendeeIds)];
     return this.db.tx(async (q) => {
       await this.lockOpen(q, id);
-      const session = await q('SELECT 1 FROM glc_sessions WHERE id = $1 AND class_id = $2', [
-        body.sessionId,
-        id,
-      ]);
+      const session = await q<{ held: boolean }>(
+        "SELECT starts_at < now() + interval '1 hour' AS held FROM glc_sessions WHERE id = $1 AND class_id = $2",
+        [body.sessionId, id],
+      );
       const students = await q(
         `SELECT 1 FROM glc_enrollments e WHERE class_id = $1 AND attendee_id = ANY($2) AND (status <> 'dropped'
            OR EXISTS (SELECT 1 FROM glc_attendance t WHERE t.session_id = $3 AND t.attendee_id = e.attendee_id))`,
         [id, ids, body.sessionId],
       );
       if (!session.length || students.length !== ids.length) throw new AppError('NOT_FOUND');
+      if (ids.length && !session[0]!.held)
+        throw new AppError('INVALID_TRANSITION', { title: 'This session has not started yet.' });
       await q(
         `DELETE FROM glc_attendance t USING glc_enrollments e WHERE t.session_id = $1 AND e.class_id = $2 AND e.attendee_id = t.attendee_id
            AND e.status <> 'dropped' AND t.attendee_id <> ALL($3)`,

@@ -930,14 +930,6 @@ export const routes = {
     body: 'publicReturning',
     errors: [...registerErrors, 'ID_NOT_FOUND', 'RATE_LIMITED'],
   },
-  publicClaim: {
-    method: 'POST',
-    path: '/public/events/:code/registrations/claim',
-    summary: 'Register the existing record offered as a possible match',
-    access: 'public',
-    body: 'publicClaim',
-    errors: [...registerErrors, 'LINK_EXPIRED', 'RATE_LIMITED'],
-  },
   digitalId: {
     method: 'POST',
     path: '/public/digital-id',

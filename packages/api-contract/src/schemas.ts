@@ -242,7 +242,12 @@ export const schemas = {
     branchId: z.uuid().optional(),
   }),
   /** `move` takes the person out of the D-group they are in now. */
-  addDgroupMember: z.object({ attendeeId: z.uuid(), move: z.boolean().optional() }),
+  /** `credential` is their scanned QR code. Leaders need it, so nobody is added by typing their Church ID. */
+  addDgroupMember: z.object({
+    attendeeId: z.uuid(),
+    credential: z.string().max(100).optional(),
+    move: z.boolean().optional(),
+  }),
   removeDgroupMember: z.object({ attendeeId: z.uuid() }),
   /** The signed-in person, or members of a D-group they lead. */
   registerMine: z.object({
@@ -371,7 +376,6 @@ export const schemas = {
   }),
   /** Only the QR code on the ID card, so nobody registers someone else by typing a number. */
   publicReturning: z.object({ credential, confirm: z.boolean() }),
-  publicClaim: z.object({ claim: z.string().min(20).max(500) }),
   digitalId: z.object({ token: credential }),
 };
 export type Schemas = typeof schemas;

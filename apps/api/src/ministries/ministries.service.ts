@@ -6,7 +6,13 @@ import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
 import { dgroupLate, lastDgroup } from '../lib/people.js';
 import type { Ctx } from '../lib/route.js';
-import { isAway, ITS_REQUESTS, VolunteersService, WAITING } from '../volunteers/volunteers.service.js';
+import {
+  isAway,
+  isBusy,
+  ITS_REQUESTS,
+  VolunteersService,
+  WAITING,
+} from '../volunteers/volunteers.service.js';
 
 /** $1: places where the user manages every ministry. $2: the signed-in user, who otherwise manages the ones they head. */
 const SELECT = `SELECT m.id, m.name, m.branch_id, b.name AS branch_name, ARRAY(SELECT name FROM ministry_roles WHERE ministry_id = m.id ORDER BY position) AS roles,
@@ -149,8 +155,9 @@ export class MinistriesService {
       await this.lock(q, id);
       const { name, roles, branchId } = await this.own(q, ctx, id);
       await this.assertUnused(q, branchId, roles);
-      await q('DELETE FROM ministries WHERE id = $1', [id]);
+      // Before it is gone, so the log still finds its satellite.
       await audit(q, ctx, 'ministry.deleted', 'ministry', id, { before: { name, roles } });
+      await q('DELETE FROM ministries WHERE id = $1', [id]);
     });
   }
 
@@ -227,18 +234,16 @@ export class MinistriesService {
     const sessions = await this.db.query<MinistrySchedule['sessions'][number]>(
       `SELECT e.id AS event_id, e.name AS event_name, e.location_text, s.id AS session_id, s.name AS session_name, s.starts_at, s.ends_at,
          COALESCE((SELECT json_agg(json_build_object('role', n.role, 'needed', n.needed, 'sessionIds', '[]'::json) ORDER BY lower(n.role))
-                   FROM (SELECT min(role) AS role, sum(needed)::int AS needed FROM volunteer_needs
-                         WHERE event_id = e.id AND (session_id IS NULL OR session_id = s.id) GROUP BY lower(role)) n
+                   FROM (SELECT DISTINCT ON (lower(role)) role, needed FROM volunteer_needs
+                         WHERE event_id = e.id AND (session_id IS NULL OR session_id = s.id)
+                         ORDER BY lower(role), session_id NULLS LAST) n
                    WHERE ${its('n.role')}), '[]') AS needs,
          COALESCE((SELECT json_agg(json_build_object('attendeeId', a.id, 'displayName', a.first_name || ' ' || a.last_name, 'role', v.role)
                                    ORDER BY lower(v.role), lower(a.last_name))
                    FROM session_volunteers v JOIN attendees a ON a.id = v.attendee_id
                    WHERE v.session_id = s.id AND ${its('v.role')}), '[]') AS volunteers,
          ARRAY(SELECT mm.attendee_id FROM ministry_members mm WHERE mm.ministry_id = $1 AND ${isAway('mm.attendee_id')}) AS away,
-         ARRAY(SELECT DISTINCT mm.attendee_id FROM ministry_members mm JOIN session_volunteers v USING (attendee_id)
-               JOIN event_sessions o ON o.id = v.session_id JOIN events oe ON oe.id = o.event_id
-               WHERE mm.ministry_id = $1 AND o.id <> s.id AND o.starts_at < s.ends_at AND o.ends_at > s.starts_at
-                 AND oe.status IN ('published', 'closed')) AS busy
+         ARRAY(SELECT mm.attendee_id FROM ministry_members mm WHERE mm.ministry_id = $1 AND ${isBusy('mm.attendee_id')}) AS busy
        FROM event_sessions s JOIN events e ON e.id = s.event_id
        WHERE e.branch_id = $3 AND e.status IN ('published', 'closed') AND s.ends_at > now()
          AND to_char(s.starts_at AT TIME ZONE e.timezone, 'YYYY-MM') = $2

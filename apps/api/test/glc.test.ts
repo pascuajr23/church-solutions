@@ -141,6 +141,7 @@ test('attendance, completing a course, and what the student sees', async () => {
     head.client.post(`/glc/classes/${id}/enrollment`, { attendeeId: student.attendeeId, ...body });
 
   expectError(await attend(0, [(await someone()).id]), 'NOT_FOUND');
+  expectError(await attend(3, [student.attendeeId]), 'INVALID_TRANSITION');
   const other = await start();
   const elsewhere = ok(await head.client.get(`/glc/classes/${other}`)).sessions[0].id;
   expectError(

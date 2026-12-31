@@ -41,11 +41,6 @@ export class PublicController {
     return this.pub.registerReturning(code, body);
   }
 
-  @Route('publicClaim')
-  registerClaim(@Param('code') code: string, @Body() body: Parsed<'publicClaim'>) {
-    return this.pub.registerClaim(code, body.claim);
-  }
-
   @Route('digitalId')
   digitalId(@Body() body: Parsed<'digitalId'>) {
     return this.pub.digitalId(body.token);

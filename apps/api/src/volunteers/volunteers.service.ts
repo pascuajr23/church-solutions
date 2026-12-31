@@ -33,6 +33,11 @@ export const ITS_REQUESTS = `volunteer_requests r JOIN event_sessions s ON s.id 
 export const WAITING = `(SELECT count(*)::int FROM ${ITS_REQUESTS})`;
 const SLOT = `e.id AS event_id, e.name AS event_name, e.location_text, s.id AS session_id, s.name AS session_name, s.starts_at, s.ends_at`;
 
+/** They already serve somewhere else while session s is on. */
+export const isBusy = (attendee: string) => `EXISTS (
+  SELECT 1 FROM session_volunteers ov JOIN event_sessions o ON o.id = ov.session_id JOIN events oe ON oe.id = o.event_id
+  WHERE ov.attendee_id = ${attendee} AND o.id <> s.id AND o.starts_at < s.ends_at AND o.ends_at > s.starts_at
+    AND oe.status IN ('published', 'closed'))`;
 /** The church day of session s, for someone's own days and dates away. */
 export const isAway = (attendee: string) => `EXISTS (
   SELECT 1 FROM availability x WHERE x.attendee_id = ${attendee} AND (
@@ -86,8 +91,10 @@ export class VolunteersService {
   }
 
   /** Nobody gives a volunteer more than they may do themselves. */
-  private assertDuty({ actor: { access } }: Ctx, branchId: string, role: string) {
-    if (!(DUTIES[role.toLowerCase()] ?? []).every((p) => access.can(p, branchId)))
+  private async assertDuty(q: Query, { actor: { access } }: Ctx, branchId: string, role: string) {
+    // Lowercased by the database, as event_duties does. JavaScript sees some letters differently.
+    const [{ duty } = { duty: '' }] = await q<{ duty: string }>('SELECT lower($1) AS duty', [role]);
+    if (!(DUTIES[duty] ?? []).every((p) => access.can(p, branchId)))
       throw new AppError('FORBIDDEN', {
         title: `Volunteers with the role ${role} can register people or check them in, so only someone who may do that can give it.`,
       });
@@ -147,8 +154,14 @@ export class VolunteersService {
     );
     if (!person) throw new AppError('ID_NOT_FOUND');
     await this.assertReachable(q, ctx, { id: eventId, branchId: event.branchId }, person);
-    const sessions = await q<{ id: string; role: string | null; startsAt: Date; away: boolean }>(
-      `SELECT s.id, v.role, s.starts_at, ${isAway('$3')} AS away FROM event_sessions s JOIN events e ON e.id = s.event_id
+    const sessions = await q<{
+      id: string;
+      role: string | null;
+      startsAt: Date;
+      away: boolean;
+      busy: boolean;
+    }>(
+      `SELECT s.id, v.role, s.starts_at, ${isAway('$3')} AS away, ${isBusy('$3')} AS busy FROM event_sessions s JOIN events e ON e.id = s.event_id
        LEFT JOIN session_volunteers v ON v.session_id = s.id AND v.attendee_id = $3
        WHERE s.event_id = $1 AND s.id = ANY($2) ORDER BY s.starts_at`,
       [eventId, sessionIds, attendeeId],
@@ -156,14 +169,18 @@ export class VolunteersService {
     if (sessions.length !== sessionIds.length) throw new AppError('NOT_FOUND');
     // Saving the same role again changes nothing, so a waiting request for that session stays open.
     const changed = sessions.filter((s) => s.role !== role);
-    if (changed.length) this.assertDuty(ctx, event.branchId, role);
-    const away = changed.filter((s) => s.away);
+    if (changed.length) await this.assertDuty(q, ctx, event.branchId, role);
+    const away = changed.filter((s) => s.away || s.busy);
     if (away.length && !body.anyway) {
       const day = (d: Date) =>
         d.toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' });
       const days = away.slice(0, 5).map((s) => day(s.startsAt));
       if (away.length > 5) days.push(`${away.length - 5} more`);
-      throw new AppError('UNAVAILABLE', { title: `They said they cannot serve on ${days.join(', ')}.` });
+      throw new AppError('UNAVAILABLE', {
+        title: away.some((s) => s.busy)
+          ? `They already serve somewhere else at that time, or said they cannot serve, on ${days.join(', ')}.`
+          : `They said they cannot serve on ${days.join(', ')}.`,
+      });
     }
     for (const { id: sessionId, role: before } of changed) {
       await q(
@@ -485,7 +502,7 @@ export class VolunteersService {
         });
       const target = toSessionId && toRole ? { sessionId: toSessionId, role: toRole } : null;
       if (target) {
-        this.assertDuty(ctx, branchId, target.role);
+        await this.assertDuty(q, ctx, branchId, target.role);
         target.role = await this.assertOpen(
           q,
           eventId,

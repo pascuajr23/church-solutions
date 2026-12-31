@@ -124,6 +124,11 @@ test('five wrong passwords lock the account', async () => {
   expectError(await w.anon().login(s.email), 'ACCOUNT_LOCKED');
 });
 
+test('nobody resets their own account from an open session', async () => {
+  const { id } = ok(await w.admin.get('/auth/me'));
+  expectError(await w.admin.post(`/users/${id}/reset`), 'FORBIDDEN');
+});
+
 test('two-step sign-in works, and a code cannot be reused', async () => {
   const s = await w.staff('Ministry Head');
   const { secret } = ok(await s.client.post('/auth/mfa/setup'));

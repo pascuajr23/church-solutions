@@ -246,9 +246,14 @@ ALTER TABLE attendees ADD COLUMN consent_version int;
 -- Erasing and merging also cover the new tables.
 CREATE OR REPLACE FUNCTION forget_volunteer() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  -- What a leader may have written about them. Taken literally.
+  name text := regexp_replace(OLD.first_name, '(\W)', '\\\1', 'g') || '\s+' || regexp_replace(OLD.last_name, '(\W)', '\\\1', 'g');
 BEGIN
   DELETE FROM ministry_members WHERE attendee_id = NEW.id;
   DELETE FROM availability WHERE attendee_id = NEW.id;
+  UPDATE dgroup_meetings SET topic = regexp_replace(topic, name, '-', 'gi'), notes = regexp_replace(notes, name, '-', 'gi')
+    WHERE id IN (SELECT meeting_id FROM dgroup_meeting_people WHERE attendee_id = NEW.id);
   DELETE FROM dgroup_meeting_people WHERE attendee_id = NEW.id;
   DELETE FROM glc_attendance WHERE attendee_id = NEW.id;
   DELETE FROM glc_enrollments WHERE attendee_id = NEW.id;

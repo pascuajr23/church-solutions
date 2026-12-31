@@ -270,7 +270,7 @@ test('a leader writes down meetings, and people who stay away show as late', asy
   const boss = await w.staff('D-group Coordinator', { home: c });
   const [came, stranger] = [await newPerson(c, { firstName: 'Came' }), await newPerson(c)];
   const { id } = ok(await leader.client.post('/dgroups', { name: 'Charlie group', meeting: null }));
-  ok(await leader.client.post(`/dgroups/${id}/members`, { attendeeId: came.id }));
+  ok(await leader.client.post(`/dgroups/${id}/members`, { attendeeId: came.id, credential: came.token }));
   const save = (body: object, meetingId = '', by = leader.client) =>
     by.send(meetingId ? 'PUT' : 'POST', `/dgroups/${id}/meetings${meetingId && '/' + meetingId}`, {
       metAt: inHours(-24),
@@ -290,7 +290,7 @@ test('a leader writes down meetings, and people who stay away show as late', asy
     [meeting.topic, meeting.attendeeIds.length, meeting.recordedBy !== null],
     ['Prayer and fasting', 2, true],
   );
-  ok(await leader.client.post(`/dgroups/${id}/members`, { attendeeId: came.id }));
+  ok(await leader.client.post(`/dgroups/${id}/members`, { attendeeId: came.id, credential: came.token }));
 
   const activity = async (query = '') =>
     ok(await boss.client.get(`/dgroup-activity?${query}`)).items as Row[];
@@ -384,7 +384,7 @@ test('ministries belong to one satellite, and only its managers hand out event a
     );
   await need(null, 2);
   await need(sa, 1);
-  assert.deepEqual((await schedule()).sessions[0].needs, [{ role: 'bongos', needed: 3, sessionIds: [] }]);
+  assert.deepEqual((await schedule()).sessions[0].needs, [{ role: 'bongos', needed: 1, sessionIds: [] }]);
   const assign = (role: string, sessionId: string) =>
     head.client.post(`/ministries/${ma}/volunteers`, {
       attendeeId: plain.attendeeId,

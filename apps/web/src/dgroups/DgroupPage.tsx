@@ -155,14 +155,21 @@ function AddMember({ group }: { group: Dgroup }) {
   const [person, setPerson] = useState<AttendeeSummary | null>(null);
   const add = useAction('addDgroupMember');
   const name = person && `${person.firstName} ${person.lastName}`;
-  const send = (p: AttendeeSummary, move?: boolean) => {
+  const [card, setCard] = useState<string>();
+  const manages = useCan()('dgroup.manage');
+  const send = (p: AttendeeSummary, credential?: string, move?: boolean) => {
     setPerson(p);
-    add.mutate({ params: { id: group.id }, body: { attendeeId: p.id, move } });
+    setCard(credential);
+    add.mutate({ params: { id: group.id }, body: { attendeeId: p.id, credential, move } });
   };
   return (
     <>
-      <PersonPicker label="Add a member" onPick={(p) => send(p)} />
-      <ScanPerson onPick={(p) => send(p)} />
+      {manages ? (
+        <PersonPicker label="Add a member" onPick={(p) => send(p)} />
+      ) : (
+        <p>To add a member, scan the QR code on their Church ID, or upload a picture they sent you.</p>
+      )}
+      <ScanPerson onPick={send} />
       {add.isSuccess && (
         <Banner tone="good">
           {name} is now in {group.name}.
@@ -171,7 +178,7 @@ function AddMember({ group }: { group: Dgroup }) {
       {add.error?.code === 'ALREADY_IN_DGROUP' ? (
         <Banner tone="warn">
           <p>{name} already belongs to another D-group. A person can only be in one.</p>
-          <button disabled={add.isPending} onClick={() => send(person!, true)}>
+          <button disabled={add.isPending} onClick={() => send(person!, card, true)}>
             Move them here
           </button>
         </Banner>

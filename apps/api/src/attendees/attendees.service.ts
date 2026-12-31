@@ -12,7 +12,6 @@ import type {
   Permission,
 } from '@church/api-contract';
 import { assertBelow } from '../admin/users.service.js';
-import { lockDgroups } from '../dgroups/dgroups.service.js';
 import { audit } from '../lib/audit.js';
 import { newIdBody, parseChurchId } from '../lib/church-id.js';
 import { CONFIG, type Config } from '../lib/config.js';
@@ -28,6 +27,7 @@ import {
   mask,
   normalizePhone,
   searchClause,
+  lockDgroups,
 } from '../lib/people.js';
 import type { Ctx } from '../lib/route.js';
 

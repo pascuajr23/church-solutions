@@ -129,6 +129,9 @@ export class UsersService {
   }
 
   reset(ctx: Ctx, id: string): Promise<OneTimeLink> {
+    // Otherwise whoever finds a signed-in device could take over the account without knowing the password.
+    if (id === ctx.actor.id)
+      throw new AppError('FORBIDDEN', { title: 'Change your own password under My account.' });
     return this.db.tx(async (q) => {
       await this.lockTarget(q, ctx, id);
       await q(

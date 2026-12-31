@@ -1,5 +1,4 @@
 import type {
-  Candidate,
   Me,
   MyRegistrations,
   PublicEvent,
@@ -67,7 +66,10 @@ export function RegisterPage() {
   else if (me.isPending) body = <Skeleton lines={2} />;
   else if (me.data && !forOther)
     body = <SignedIn me={me.data} code={code} onOther={() => setForOther(true)} />;
-  else if (step === 'new') body = <NewPerson code={code} event={e} back={back} onDone={setDone} />;
+  else if (step === 'new')
+    body = (
+      <NewPerson code={code} event={e} back={back} onDone={setDone} onHaveId={() => setStep('returning')} />
+    );
   else if (step === 'returning') body = <Returning code={code} back={back} onDone={setDone} />;
   else
     body = (
@@ -223,14 +225,19 @@ function RegisterMine({
   );
 }
 
-function NewPerson({ code, event, back, onDone }: FlowProps & { event: PublicEvent }) {
+function NewPerson({
+  code,
+  event,
+  back,
+  onDone,
+  onHaveId,
+}: FlowProps & { event: PublicEvent; onHaveId: () => void }) {
   const settings = useSettings();
   const satellites = useApi<PublicSatellite[]>('publicSatellites').data ?? [];
   const [branchId, setBranchId] = useState(event.branchKind === 'satellite' ? event.branchId : '');
   const [unchosen, setUnchosen] = useState(false);
   const satelliteId = branchId || (satellites.length === 1 ? satellites[0]!.id : '');
   const register = useAction<'publicNew', PublicRegistration>('publicNew', onDone);
-  const claim = useAction<'publicClaim', PublicRegistration>('publicClaim', onDone);
   const [asked, setAsked] = useState<Parameters<typeof register.mutate>[0] | null>(null);
   const match = register.error?.code === 'DUPLICATE_ATTENDEE_CANDIDATES' ? register.error : null;
 
@@ -252,15 +259,13 @@ function NewPerson({ code, event, back, onDone }: FlowProps & { event: PublicEve
     register.mutate(options);
   };
 
-  if (claim.error?.code === 'ALREADY_REGISTERED') return <Already />;
   return (
     <>
       {match && asked && (
         <Matches
           error={match}
-          failed={claim.error}
-          busy={claim.isPending || register.isPending}
-          onYes={(c) => claim.mutate({ params: { code }, body: { claim: c.claim! } })}
+          busy={register.isPending}
+          onHaveId={onHaveId}
           onNo={() => register.mutate({ params: { code }, body: { ...asked.body!, notMe: true } })}
           onBack={() => register.reset()}
         />
@@ -318,24 +323,19 @@ function NewPerson({ code, event, back, onDone }: FlowProps & { event: PublicEve
 
 function Matches(props: {
   error: ApiError;
-  failed: ApiError | null;
   busy: boolean;
-  onYes: (c: Candidate) => void;
+  onHaveId: () => void;
   onNo: () => void;
   onBack: () => void;
 }) {
-  const { candidates = [], canCreate } = props.error.problem;
+  const { canCreate } = props.error.problem;
   return (
     <section aria-live="polite">
       <h2>{t.matchTitle}</h2>
-      {candidates.map((c) => (
-        <div key={c.claim} className="match">
-          <p>{c.displayName ? t.matchNamed(c.displayName) : t.matchUnnamed}</p>
-          <button className="primary big" disabled={props.busy} onClick={() => props.onYes(c)}>
-            {t.matchYes}
-          </button>
-        </div>
-      ))}
+      <p>{t.matchText}</p>
+      <button className="primary big" onClick={props.onHaveId}>
+        {t.haveId}
+      </button>
       {canCreate ? (
         <button className="big" disabled={props.busy} onClick={props.onNo}>
           {t.matchNo}
@@ -343,7 +343,6 @@ function Matches(props: {
       ) : (
         <p>{t.matchHelp}</p>
       )}
-      <ErrorBanner error={props.failed} />
       <button className="link" onClick={props.onBack}>
         {t.back}
       </button>

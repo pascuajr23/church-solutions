@@ -91,8 +91,12 @@ say "Restoring..."
 sql -d church -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'church_app') THEN CREATE ROLE church_app; END IF; END \$\$"
 sql -d postgres -c 'SET client_min_messages = warning' -c 'DROP DATABASE IF EXISTS church_restore' -c 'CREATE DATABASE church_restore'
 db pg_restore -U church --single-transaction --exit-on-error -d church_restore < "$file"
-sql -d postgres -c 'DROP DATABASE church WITH (FORCE)' -c 'ALTER DATABASE church_restore RENAME TO church'
+# Both names change together or not at all, and the old database only goes once the new one is in its place.
+sql -d postgres -c 'SET client_min_messages = warning' -c 'DROP DATABASE IF EXISTS church_old WITH (FORCE)'
+sql -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('church', 'church_restore')" > /dev/null
+sql -d postgres -c 'BEGIN; ALTER DATABASE church RENAME TO church_old; ALTER DATABASE church_restore RENAME TO church; COMMIT'
 changing=after
+sql -d postgres -c 'DROP DATABASE church_old WITH (FORCE)'
 
 say "Starting the website, and bringing an older backup up to date..."
 docker compose up -d < /dev/null

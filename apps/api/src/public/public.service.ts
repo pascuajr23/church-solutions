@@ -1,6 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  Candidate,
   IssuedId,
   Parsed,
   PublicEvent,
@@ -11,8 +10,6 @@ import type {
 import { AttendeesService, type Match, QR_PREFIX } from '../attendees/attendees.service.js';
 import { availability, type OpenEvent, RegistrationsService } from '../events/registrations.service.js';
 import { audit } from '../lib/audit.js';
-import { CONFIG, type Config } from '../lib/config.js';
-import { seal, unseal } from '../lib/crypto.js';
 import { Db, type Query } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
 import { isMinor, mask } from '../lib/people.js';
@@ -30,7 +27,6 @@ const publicName = (p: { firstName: string; lastName: string; birthDate: string 
 export class PublicService {
   constructor(
     @Inject(Db) private readonly db: Db,
-    @Inject(CONFIG) private readonly config: Config,
     @Inject(AttendeesService) private readonly attendees: AttendeesService,
     @Inject(RegistrationsService) private readonly registrations: RegistrationsService,
   ) {}
@@ -60,7 +56,7 @@ export class PublicService {
   events(satellite?: string, cursor?: string): Promise<PublicEvents> {
     if (satellite && !UUID.test(satellite)) throw new AppError('NOT_FOUND');
     return this.shared(`${satellite ?? ''}|${cursor ?? ''}`, () =>
-      this.loadEvents(satellite ?? null, cursor ?? null),
+      this.loadEvents(satellite || null, cursor || null),
     );
   }
 
@@ -157,11 +153,6 @@ export class PublicService {
     };
   }
 
-  private claimFor(match: Match, event: OpenEvent): Candidate {
-    const claim = JSON.stringify({ t: 'claim', a: match.id, e: event.id, x: Date.now() + 15 * 60_000 });
-    return { displayName: publicName(match), claim: seal(this.config.appSecret, claim) };
-  }
-
   /** A new person belongs to the satellite that holds the event, unless they choose another. Hubs and the church have no people of their own. */
   private async satelliteFor(q: Query, event: OpenEvent, chosen?: string) {
     const [satellite] = await q<{ id: string }>(
@@ -184,8 +175,8 @@ export class PublicService {
       // Families often share one phone, so a contact match may be a different person. Same name and birth date may not.
       if (matches.length && (samePerson || !body.notMe)) {
         rateLimit('candidates', ip, 60, 600);
+        // Says nothing about who it is: only their own QR code registers someone who is already known.
         throw new AppError('DUPLICATE_ATTENDEE_CANDIDATES', {
-          candidates: matches.filter((m) => !samePerson || m.samePerson).map((m) => this.claimFor(m, event)),
           canCreate: !samePerson,
         });
       }
@@ -202,38 +193,6 @@ export class PublicService {
       if (!body.credential.startsWith(QR_PREFIX)) throw new AppError('SCAN_REQUIRED');
       const person = await this.attendees.resolve(q, body.credential);
       return this.finish(q, event, person, body.confirm);
-    });
-  }
-
-  registerClaim(code: string, claim: string): Promise<PublicRegistration> {
-    const opened = unseal(this.config.appSecret, claim);
-    let parsed: { t?: unknown; a?: unknown; e?: unknown; x?: unknown } | null = null;
-    if (opened) {
-      try {
-        parsed = JSON.parse(opened);
-      } catch {
-        parsed = null;
-      }
-    }
-    if (
-      !parsed ||
-      parsed.t !== 'claim' ||
-      typeof parsed.a !== 'string' ||
-      typeof parsed.e !== 'string' ||
-      typeof parsed.x !== 'number' ||
-      !(parsed.x > Date.now())
-    )
-      throw new AppError('LINK_EXPIRED');
-    const { a: attendeeId, e: eventId } = parsed;
-    return this.db.tx(async (q) => {
-      const event = await this.registrations.lockEvent(q, { code });
-      if (event.id !== eventId) throw new AppError('LINK_EXPIRED');
-      const [person] = await q<Match>(
-        `SELECT id, church_id, first_name, last_name, birth_date FROM attendees WHERE id = $1 AND status = 'active'`,
-        [attendeeId],
-      );
-      if (!person) throw new AppError('ID_NOT_FOUND');
-      return this.finish(q, event, person, true);
     });
   }
 

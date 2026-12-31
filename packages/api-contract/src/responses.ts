@@ -268,12 +268,11 @@ export interface MyMinistry {
   roles: string[];
   isHead: boolean;
 }
-/** A possible duplicate. Names are masked for public callers and hidden for minors. */
+/** A possible duplicate, shown to staff only. */
 export interface Candidate {
   id?: string;
   churchId?: string;
   displayName: string | null;
-  claim?: string;
 }
 export interface IssuedId {
   id: string;
@@ -347,10 +346,6 @@ export interface VolunteerRequest {
   requestedAt: string;
   status: 'pending' | 'approved' | 'rejected';
   decidedBy: string | null;
-  /** When they last came to a D-group. Null when never. */
-  lastDgroupAt?: string | null;
-  /** They have not been to a D-group for as many months as their satellite allows. */
-  dgroupLate?: boolean;
 }
 export interface ServingSlot {
   eventId: string;

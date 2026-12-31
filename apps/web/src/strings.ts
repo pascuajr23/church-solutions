@@ -100,9 +100,8 @@ export const t = {
   register: 'Register',
   registering: 'Registering',
   matchTitle: 'We may already know you',
-  matchNamed: (name: string) => `Is this you, ${name}?`,
-  matchUnnamed: 'We already have a record that matches these details.',
-  matchYes: "Yes, that's me",
+  matchText:
+    'Someone with these details already has a Church ID. If that is you, scan it or upload a picture of it. If you lost it, ask at the registration desk.',
   matchNo: "No, I'm someone else",
   matchHelp: 'If this is not you, please ask a staff member for help.',
   returningTitle: 'Your Church ID',

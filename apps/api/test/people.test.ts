@@ -25,8 +25,9 @@ const newPerson = async (changes = {}) => ok(await w.admin.post('/attendees', pe
 const profile = async (id: string) => ok(await w.admin.get(`/attendees/${id}`));
 const newGroup = async (leaderId: string, name = 'Group'): Promise<string> =>
   ok(await w.admin.post('/dgroups', { name, meeting: 'Fridays', leaderId })).id;
-const add = (by: Client, group: string, attendeeId: string, move?: boolean) =>
-  by.post(`/dgroups/${group}/members`, { attendeeId, move });
+const cardOf = async (id: string) => ok(await w.admin.post(`/attendees/${id}/card`)).token as string;
+const add = async (by: Client, group: string, attendeeId: string, move?: boolean) =>
+  by.post(`/dgroups/${group}/members`, { attendeeId, credential: await cardOf(attendeeId), move });
 const patchUser = (by: Client, id: string, body: object) => by.send('PATCH', `/users/${id}`, body);
 const account = async (id: string) =>
   ok(await w.admin.get('/users')).find((u: { id: string }) => u.id === id);
@@ -394,8 +395,8 @@ const servingEvent = async (needs: object[]) => {
     );
   const decide = (requestId: string, approve: boolean) =>
     minister.client.post(`/events/${id}/volunteer-requests/${requestId}/decision`, { approve });
-  const assign = (attendeeId: string, role: string, sessionIds: string[]) =>
-    minister.client.post(`/events/${id}/volunteers`, { attendeeId, role, sessionIds });
+  const assign = (attendeeId: string, role: string, sessionIds: string[], anyway?: boolean) =>
+    minister.client.post(`/events/${id}/volunteers`, { attendeeId, role, sessionIds, anyway });
   const remove = (attendeeId: string, sessionId: string) =>
     minister.client.post(`/events/${id}/volunteers/remove`, { attendeeId, sessionId });
   const [first, second] = [morning.id as string, evening.id as string];
@@ -474,7 +475,9 @@ test('volunteers take open slots themselves and see nothing else', async () => {
   assert.equal((await mine(v.client)).open.length, 0);
   await startNow(e.morning);
   assert.equal((await mine(v.client)).assignments.length, 1, 'still shown while it is going on');
-  ok(await e.assign(v.attendeeId, 'Sound', [e.evening]));
+  // The other session is still on, so nobody books them twice by accident.
+  expectError(await e.assign(v.attendeeId, 'Sound', [e.evening]), 'UNAVAILABLE');
+  ok(await e.assign(v.attendeeId, 'Sound', [e.evening], true));
   assert.equal((await notices(v.client)).length, 2);
   ok(await e.minister.client.post(`/events/${e.id}/actions`, { action: 'cancel' }));
   assert.equal((await mine(v.client)).assignments.length, 0);
@@ -805,6 +808,11 @@ test('anyone with an account can start a D-group, and others join it themselves'
   const guest = await newPerson({ firstName: 'Findme' });
   assert.deepEqual(ok(await ana.client.get('/attendee-lookup?q=Findme')), []);
   assert.equal(ok(await ana.client.get(`/attendee-lookup?q=${guest.churchId}`))[0].id, guest.id);
+  const byHand = (credential?: string) =>
+    ana.client.post(`/dgroups/${id}/members`, { attendeeId: guest.id, credential });
+  // Knowing the Church ID is not enough to add someone, and neither is another person's card.
+  for (const typed of [undefined, guest.churchId]) expectError(await byHand(typed), 'SCAN_REQUIRED');
+  expectError(await byHand(await cardOf(ana.attendeeId)), 'ID_NOT_FOUND');
   ok(await add(ana.client, id, guest.id));
 
   // Ben's own group comes along when Ben moves, and nobody can end up below themselves.
@@ -1108,7 +1116,14 @@ test('the home page lists published events only, without an account', async () =
       weeklyTimes: [{ name: null, weekday: 5, startTime: '19:00', endTime: '21:00' }],
     }),
   );
-  const list = ok(await w.anon().get(`/public/events?satellite=${w.main.id}`));
+  const page = async (cursor = '') =>
+    ok(await w.anon().get(`/public/events?satellite=${w.main.id}&cursor=${cursor}`));
+  const list = await page();
+  for (let next = list.nextCursor; next;) {
+    const more = await page(next);
+    list.events.push(...more.events);
+    next = more.nextCursor;
+  }
   const codes = list.events.map((e: { eventCode: string }) => e.eventCode);
   assert.ok(codes.includes(shown.code) && !codes.includes(draft.code));
   assert.equal(

@@ -79,15 +79,8 @@ test('duplicate people are offered a match instead of a second record', async ()
   expectError(same, 'DUPLICATE_ATTENDEE_CANDIDATES');
   assert.equal(same.body.canCreate, false);
   assert.doesNotMatch(same.text, /Person|CH-|"id"/);
-  const claim = same.body.candidates[0].claim;
-  expectError(await anon.post(`/public/events/${code}/registrations/claim`, { claim }), 'LINK_EXPIRED');
-  expectError(
-    await anon.post(`/public/events/${next.code}/registrations/claim`, { claim: claim.slice(0, -2) + 'AA' }),
-    'LINK_EXPIRED',
-  );
-  const claimed = ok(await anon.post(`/public/events/${next.code}/registrations/claim`, { claim }));
-  assert.equal(claimed.status, 'registered');
-  assert.equal(claimed.issued, undefined);
+  // Someone else's details never register them, and say nothing about them.
+  assert.equal(same.body.candidates, undefined);
 
   const sibling = person({ phone: p.phone });
   const shared = await anon.post(`/public/events/${next.code}/registrations/new`, sibling);

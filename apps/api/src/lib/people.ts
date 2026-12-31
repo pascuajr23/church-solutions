@@ -69,3 +69,6 @@ export function glcRecords(q: Query, attendeeId: string) {
     [attendeeId],
   );
 }
+
+/** One change to the tree at a time: two moves that are fine alone could close a loop together. */
+export const lockDgroups = (q: Query) => q(`SELECT pg_advisory_xact_lock(hashtextextended('dgroups', 0))`);

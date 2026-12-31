@@ -3697,6 +3697,10 @@
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
+                  "credential": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
                   "move": {
                     "type": "boolean"
                   }
@@ -6904,62 +6908,6 @@
           },
           "409": {
             "description": "EVENT_NOT_OPEN, EVENT_CLOSED, EVENT_CANCELLED, EVENT_FULL, ALREADY_REGISTERED"
-          },
-          "429": {
-            "description": "RATE_LIMITED"
-          }
-        }
-      }
-    },
-    "/api/v1/public/events/{code}/registrations/claim": {
-      "post": {
-        "operationId": "publicClaim",
-        "summary": "Register the existing record offered as a possible match",
-        "x-permission": "public",
-        "x-event-scoped": false,
-        "parameters": [
-          {
-            "name": "code",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "claim": {
-                    "type": "string",
-                    "minLength": 20,
-                    "maxLength": 500
-                  }
-                },
-                "required": [
-                  "claim"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "400": {
-            "description": "VALIDATION_FAILED"
-          },
-          "409": {
-            "description": "EVENT_NOT_OPEN, EVENT_CLOSED, EVENT_CANCELLED, EVENT_FULL, ALREADY_REGISTERED"
-          },
-          "410": {
-            "description": "LINK_EXPIRED"
           },
           "429": {
             "description": "RATE_LIMITED"

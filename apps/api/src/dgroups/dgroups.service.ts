@@ -8,10 +8,11 @@ import type {
   OpenDgroup,
   Parsed,
 } from '@church/api-contract';
+import { AttendeesService } from '../attendees/attendees.service.js';
 import { audit } from '../lib/audit.js';
 import { Db, PAGE_SIZE, type Query, toPage, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
-import { dgroupLate, isMinor, lastDgroup, searchClause } from '../lib/people.js';
+import { dgroupLate, isMinor, lastDgroup, lockDgroups, searchClause } from '../lib/people.js';
 import type { Ctx } from '../lib/route.js';
 
 /**
@@ -35,12 +36,12 @@ const SELECT = `${MINE}
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-/** One change to the tree at a time: two moves that are fine alone could close a loop together. */
-export const lockDgroups = (q: Query) => q(`SELECT pg_advisory_xact_lock(hashtextextended('dgroups', 0))`);
-
 @Injectable()
 export class DgroupsService {
-  constructor(@Inject(Db) private readonly db: Db) {}
+  constructor(
+    @Inject(Db) private readonly db: Db,
+    @Inject(AttendeesService) private readonly attendees: AttendeesService,
+  ) {}
 
   private scope({ actor: { access, id } }: Ctx) {
     return [[...access.places()].filter((place) => access.can('dgroup.manage', place)), id];
@@ -230,16 +231,17 @@ export class DgroupsService {
         'DELETE FROM dgroup_members WHERE dgroup_id = $1 RETURNING attendee_id',
         [id],
       );
-      await q('DELETE FROM dgroups WHERE id = $1', [id]);
+      // Before it is gone, so the log still finds its satellite.
       await audit(q, ctx, 'dgroup.deleted', 'dgroup', id, {
         before: { name, meeting, leaderId, branchId, memberIds: members.map((m) => m.attendeeId) },
       });
+      await q('DELETE FROM dgroups WHERE id = $1', [id]);
     });
   }
 
-  addMember(ctx: Ctx, id: string, { attendeeId, move }: Parsed<'addDgroupMember'>) {
+  addMember(ctx: Ctx, id: string, { attendeeId, credential, move }: Parsed<'addDgroupMember'>) {
     return this.change(async (q) => {
-      await this.own(q, ctx, id);
+      const { branchId } = await this.own(q, ctx, id);
       await this.assertActive(q, attendeeId);
       // Adding someone brings in every group below them, so a leader cannot pull in people from another tree.
       const foreign = await q(
@@ -260,6 +262,11 @@ export class DgroupsService {
         if (from === id || !move || !current?.canEdit) throw new AppError('ALREADY_IN_DGROUP');
       }
       if ((await this.above(q, id)).some((g) => g.leaderId === attendeeId)) throw new AppError('DGROUP_LOOP');
+      // A leader may register their members for events, so nobody becomes one without their own card.
+      if (!from && !ctx.actor.access.can('dgroup.manage', branchId)) {
+        const card = await this.attendees.resolveScanned(q, credential ?? '');
+        if (card.id !== attendeeId) throw new AppError('ID_NOT_FOUND');
+      }
       await this.place(q, attendeeId, id);
       await audit(q, ctx, 'dgroup.member_added', 'dgroup', id, { after: { attendeeId, movedFrom: from } });
     });

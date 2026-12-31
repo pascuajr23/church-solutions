@@ -279,7 +279,9 @@ test('nobody hands out duty they do not hold themselves', async () => {
       role,
       sessionIds: [session!.id],
     });
-  for (const role of ['Check-in', 'REGISTRATION']) expectError(await assign(role), 'FORBIDDEN');
+  // The dotted capital İ is an i for the database.
+  for (const role of ['Check-in', 'REGISTRATION', 'REG\u0130STRATION'])
+    expectError(await assign(role), 'FORBIDDEN');
   ok(await assign('Usher'));
   const north = await w.event(w.admin, { name: 'Hub duty', branchId: hub });
   const [hubSession] = (await event(w.admin, north.id)).sessions;
