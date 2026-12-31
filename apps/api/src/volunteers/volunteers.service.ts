@@ -3,12 +3,15 @@ import type {
   EventStatus,
   MyVolunteering,
   Parsed,
+  Permission,
   ServingSlot,
   Volunteer,
   VolunteerNeed,
   VolunteerNotice,
   VolunteerRequest,
 } from '@church/api-contract';
+import { servesAt } from '../events/events.service.js';
+import { placesFor } from '../events/registrations.service.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -20,10 +23,10 @@ type Slot = Parsed<'takeSlot'>;
 const UPCOMING = `s.starts_at > now() AND e.status IN ('published', 'closed')`;
 /** People still need to see where they serve while it is going on. */
 const NOT_OVER = UPCOMING.replace('starts_at', 'ends_at');
-/** Pending requests only about roles of ministry m, so its head can answer them. Others wait for the event's manager. */
+/** Pending requests at the satellite of ministry m that are only about its roles, so its head can answer them. Others wait for the event's manager. */
 export const ITS_REQUESTS = `volunteer_requests r JOIN event_sessions s ON s.id = r.session_id JOIN events e ON e.id = r.event_id
   LEFT JOIN session_volunteers v ON v.session_id = r.session_id AND v.attendee_id = r.attendee_id
-  WHERE r.status = 'pending' AND e.status IN ('published', 'closed') AND s.ends_at > now() AND NOT EXISTS (
+  WHERE r.status = 'pending' AND e.branch_id = m.branch_id AND e.status IN ('published', 'closed') AND s.ends_at > now() AND NOT EXISTS (
     SELECT 1 FROM unnest(ARRAY[v.role, r.to_role]) x(role) WHERE role IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM ministry_roles mr WHERE mr.ministry_id = m.id AND lower(mr.name) = lower(x.role)))`;
 export const WAITING = `(SELECT count(*)::int FROM ${ITS_REQUESTS})`;
@@ -34,11 +37,29 @@ export const isAway = (attendee: string) => `EXISTS (
   SELECT 1 FROM availability x WHERE x.attendee_id = ${attendee} AND (
     NOT extract(dow FROM s.starts_at AT TIME ZONE e.timezone)::int = ANY(x.weekdays)
     OR x.away && daterange((s.starts_at AT TIME ZONE e.timezone)::date, (s.ends_at AT TIME ZONE e.timezone)::date, '[]')))`;
-/** Roles of a ministry are for its members who do them. Any other role is for everyone. */
+/**
+ * A role of a ministry at the place of event e is for people who do that role, there or in the same ministry work at
+ * another satellite. That ministry's head still decides. Any other role is for everyone.
+ */
 const mayServe = (role: string, attendee: string) => `(
-  NOT EXISTS (SELECT 1 FROM ministry_roles mr WHERE lower(mr.name) = lower(${role}))
-  OR EXISTS (SELECT 1 FROM ministry_roles mr JOIN ministry_members mm USING (ministry_id)
-             WHERE lower(mr.name) = lower(${role}) AND mm.attendee_id = ${attendee} AND mr.name = ANY(mm.roles)))`;
+  NOT EXISTS (SELECT 1 FROM ministry_roles mr WHERE mr.branch_id = e.branch_id AND lower(mr.name) = lower(${role}))
+  OR EXISTS (SELECT 1 FROM ministry_members mm, unnest(mm.roles) r WHERE mm.attendee_id = ${attendee} AND lower(r) = lower(${role})))`;
+/** What each session s of event e needs. A need for one date replaces the one for every session. */
+export const NEEDS = `volunteer_needs n JOIN events e ON e.id = n.event_id JOIN event_sessions s ON s.event_id = e.id AND (
+  n.session_id = s.id OR (n.session_id IS NULL AND NOT EXISTS (
+    SELECT 1 FROM volunteer_needs d WHERE d.session_id = s.id AND lower(d.role) = lower(n.role))))`;
+export const lastDgroup = (attendee: string) => `(SELECT max(dm.met_at) FROM dgroup_meeting_people dp
+  JOIN dgroup_meetings dm ON dm.id = dp.meeting_id WHERE dp.attendee_id = ${attendee} AND dm.met_at <= now())`;
+/** Not at a D-group for as many months as their own satellite allows, or never. */
+export const dgroupLate = (
+  attendee: string,
+) => `COALESCE(${lastDgroup(attendee)} < now() - make_interval(months => (
+  SELECT b.dgroup_warning_months FROM attendees x JOIN branches b ON b.id = x.branch_id WHERE x.id = ${attendee})), true)`;
+/** What someone with these roles may do at the event, from the event_duties view. */
+const DUTIES: Record<string, Permission[]> = {
+  registration: ['registration.manage', 'checkin.perform'],
+  'check-in': ['checkin.perform'],
+};
 
 @Injectable()
 export class VolunteersService {
@@ -48,7 +69,8 @@ export class VolunteersService {
   list(eventId: string) {
     return this.db.query<Volunteer>(
       `SELECT v.session_id, v.attendee_id, a.church_id, a.first_name || ' ' || a.last_name AS display_name, v.role,
-         EXISTS (SELECT 1 FROM users u WHERE u.attendee_id = a.id AND u.status = 'active') AS has_account
+         EXISTS (SELECT 1 FROM users u WHERE u.attendee_id = a.id AND u.status = 'active') AS has_account,
+         ${lastDgroup('a.id')} AS last_dgroup_at, ${dgroupLate('a.id')} AS dgroup_late
        FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id
        JOIN events e ON e.id = s.event_id JOIN attendees a ON a.id = v.attendee_id
        WHERE e.id = $1 AND (NOT e.recurring OR s.ends_at > now() - interval '30 days')
@@ -59,11 +81,42 @@ export class VolunteersService {
 
   /** Every change to an event's volunteers waits here, so places are counted by one change at a time. */
   private async lockEvent(q: Query, id: string) {
-    const [event] = await q<{ status: EventStatus }>('SELECT status FROM events WHERE id = $1 FOR UPDATE', [
-      id,
-    ]);
+    const [event] = await q<{ status: EventStatus; branchId: string }>(
+      'SELECT status, branch_id FROM events WHERE id = $1 FOR UPDATE',
+      [id],
+    );
     if (!event) throw new AppError('NOT_FOUND');
     return event;
+  }
+
+  /** Nobody gives a volunteer more than they may do themselves. */
+  private assertDuty({ actor: { access } }: Ctx, branchId: string, role: string) {
+    if (!(DUTIES[role.toLowerCase()] ?? []).every((p) => access.can(p, branchId)))
+      throw new AppError('FORBIDDEN', {
+        title: `Volunteers with the role ${role} can register people or check them in, so only someone who may do that can give it.`,
+      });
+  }
+
+  /** People from elsewhere only join in when they belong to a ministry here, asked for it, or the actor may choose from other satellites. */
+  private async assertReachable(
+    q: Query,
+    { actor: { access } }: Ctx,
+    event: { id: string; branchId: string },
+    person: { id: string; branchId: string },
+  ) {
+    if (access.isUnder(person.branchId, event.branchId) || access.can('volunteer.cross', event.branchId))
+      return;
+    const known = await q(
+      `SELECT 1 FROM ministry_members mm JOIN ministries m ON m.id = mm.ministry_id WHERE mm.attendee_id = $1 AND m.branch_id = $2
+       UNION ALL SELECT 1 FROM volunteer_requests WHERE attendee_id = $1 AND event_id = $3 AND signup AND status = 'pending'
+       UNION ALL SELECT 1 FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id WHERE v.attendee_id = $1 AND s.event_id = $3
+       LIMIT 1`,
+      [person.id, event.branchId, event.id],
+    );
+    if (!known.length)
+      throw new AppError('FORBIDDEN', {
+        title: 'This person belongs to another satellite. They can ask to serve at this event themselves.',
+      });
   }
 
   private rejectPending(q: Query, ctx: Ctx, attendeeId: string, sessionIds: string[]) {
@@ -92,10 +145,12 @@ export class VolunteersService {
     const sessionIds = [...new Set(body.sessionIds)];
     const event = await this.lockEvent(q, eventId);
     if (event.status === 'cancelled' || event.status === 'archived') throw new AppError('INVALID_TRANSITION');
-    const person = await q(`SELECT 1 FROM attendees WHERE id = $1 AND status = 'active' FOR KEY SHARE`, [
-      attendeeId,
-    ]);
-    if (!person.length) throw new AppError('ID_NOT_FOUND');
+    const [person] = await q<{ id: string; branchId: string }>(
+      `SELECT id, branch_id FROM attendees WHERE id = $1 AND status = 'active' FOR KEY SHARE`,
+      [attendeeId],
+    );
+    if (!person) throw new AppError('ID_NOT_FOUND');
+    await this.assertReachable(q, ctx, { id: eventId, branchId: event.branchId }, person);
     const sessions = await q<{ id: string; role: string | null; startsAt: Date; away: boolean }>(
       `SELECT s.id, v.role, s.starts_at, ${isAway('$3')} AS away FROM event_sessions s JOIN events e ON e.id = s.event_id
        LEFT JOIN session_volunteers v ON v.session_id = s.id AND v.attendee_id = $3
@@ -105,6 +160,7 @@ export class VolunteersService {
     if (sessions.length !== sessionIds.length) throw new AppError('NOT_FOUND');
     // Saving the same role again changes nothing, so a waiting request for that session stays open.
     const changed = sessions.filter((s) => s.role !== role);
+    if (changed.length) this.assertDuty(ctx, event.branchId, role);
     const away = changed.filter((s) => s.away);
     if (away.length && !body.anyway) {
       const day = (d: Date) =>
@@ -150,9 +206,13 @@ export class VolunteersService {
     await audit(q, ctx, 'event.volunteer_removed', 'event', eventId, { before: { ...body, ...removed } });
   }
 
-  needs(eventId: string) {
-    return this.db.query<VolunteerNeed>(
-      'SELECT role, needed FROM volunteer_needs WHERE event_id = $1 ORDER BY lower(role)',
+  /** Like the event's sessions, dates of recurring events go back 30 days. */
+  needs(eventId: string, q = this.db.query) {
+    return q<VolunteerNeed>(
+      `SELECT min(role) AS role, needed, COALESCE(array_agg(session_id ORDER BY s.starts_at) FILTER (WHERE session_id IS NOT NULL), '{}') AS session_ids
+       FROM volunteer_needs n JOIN events e ON e.id = n.event_id LEFT JOIN event_sessions s ON s.id = n.session_id
+       WHERE n.event_id = $1 AND (s.id IS NULL OR NOT e.recurring OR s.ends_at > now() - interval '30 days')
+       GROUP BY lower(role), needed, session_id IS NULL ORDER BY lower(role), session_id IS NULL DESC, min(s.starts_at)`,
       [eventId],
     );
   }
@@ -160,13 +220,21 @@ export class VolunteersService {
   setNeeds(ctx: Ctx, eventId: string, needs: VolunteerNeed[]) {
     return this.db.tx(async (q) => {
       await this.lockEvent(q, eventId);
-      const before = await q<VolunteerNeed>(
-        'DELETE FROM volunteer_needs WHERE event_id = $1 RETURNING role, needed',
-        [eventId],
+      const before = await this.needs(eventId, q);
+      const rows = needs.flatMap((n) =>
+        (n.sessionIds.length ? n.sessionIds : [null]).map((sessionId) => ({ ...n, sessionId })),
       );
+      const dates = [...new Set(needs.flatMap((n) => n.sessionIds))];
+      const known = await q('SELECT 1 FROM event_sessions WHERE event_id = $1 AND id = ANY($2)', [
+        eventId,
+        dates,
+      ]);
+      if (known.length !== dates.length) throw new AppError('NOT_FOUND');
+      await q('DELETE FROM volunteer_needs WHERE event_id = $1', [eventId]);
       await q(
-        'INSERT INTO volunteer_needs (event_id, role, needed) SELECT $1, * FROM unnest($2::text[], $3::int[])',
-        [eventId, needs.map((n) => n.role), needs.map((n) => n.needed)],
+        `INSERT INTO volunteer_needs (event_id, role, needed, session_id)
+         SELECT $1, * FROM unnest($2::text[], $3::int[], $4::uuid[])`,
+        [eventId, rows.map((n) => n.role), rows.map((n) => n.needed), rows.map((n) => n.sessionId)],
       );
       await audit(q, ctx, 'event.volunteer_needs_changed', 'event', eventId, { before, after: needs });
     });
@@ -175,7 +243,8 @@ export class VolunteersService {
   requests(eventId: string) {
     return this.db.query<VolunteerRequest>(
       `SELECT r.id, r.attendee_id, a.first_name || ' ' || a.last_name AS display_name, r.session_id, v.role,
-         r.signup, r.to_session_id, r.to_role, r.reason, r.requested_at, r.status, d.full_name AS decided_by
+         r.signup, r.to_session_id, r.to_role, r.reason, r.requested_at, r.status, d.full_name AS decided_by,
+         ${lastDgroup('a.id')} AS last_dgroup_at, ${dgroupLate('a.id')} AS dgroup_late
        FROM volunteer_requests r JOIN attendees a ON a.id = r.attendee_id
        LEFT JOIN session_volunteers v ON v.session_id = r.session_id AND v.attendee_id = r.attendee_id
        LEFT JOIN users d ON d.id = r.decided_by
@@ -193,7 +262,9 @@ export class VolunteersService {
     return me?.id;
   }
 
-  async mine(ctx: Ctx): Promise<MyVolunteering> {
+  /** Events and open slots are those of their own satellite, everything above it, and where they are in a ministry. With `elsewhere`: of that place. */
+  async mine(ctx: Ctx, elsewhere?: string): Promise<MyVolunteering> {
+    const places = placesFor(ctx, elsewhere);
     const me = await this.me(this.db.query, ctx);
     if (!me)
       return {
@@ -210,13 +281,17 @@ export class VolunteersService {
       `SELECT n.id, n.kind, e.name AS event_name, COALESCE(s.name, n.session_name) AS session_name,
          COALESCE(s.starts_at, n.starts_at) AS starts_at, n.role, n.created_at
        FROM volunteer_notices n LEFT JOIN event_sessions s ON s.id = n.session_id JOIN events e ON e.id = COALESCE(s.event_id, n.event_id)
-       WHERE n.attendee_id = $1 AND n.read_at IS NULL AND e.status NOT IN ('draft', 'cancelled')
+       WHERE n.attendee_id = $1 AND n.read_at IS NULL AND e.status <> 'draft' AND (e.status <> 'cancelled' OR n.kind = 'cancelled')
        ORDER BY n.created_at DESC, 5 LIMIT 100`,
       [me],
     );
+    const near = `(e.branch_id = ANY($2) OR (NOT $3 AND e.branch_id IN (
+      SELECT m.branch_id FROM ministry_members mm JOIN ministries m ON m.id = mm.ministry_id WHERE mm.attendee_id = $1)))`;
     const events = await this.db.query<MyVolunteering['events'][number]>(
       `SELECT e.id, e.name, e.location_text, min(s.starts_at) AS starts_at
-       FROM events e JOIN event_sessions s ON s.event_id = e.id WHERE ${NOT_OVER} GROUP BY e.id ORDER BY 4, e.id`,
+       FROM events e JOIN event_sessions s ON s.event_id = e.id WHERE ${NOT_OVER} AND (${near} OR (NOT $3 AND ${servesAt('$1')}))
+       GROUP BY e.id ORDER BY 4, e.id`,
+      [me, places, !!elsewhere],
     );
     const assignments = await this.db.query<MyVolunteering['assignments'][number]>(
       `SELECT ${SLOT}, v.role,
@@ -233,10 +308,9 @@ export class VolunteersService {
       `SELECT * FROM (
          SELECT ${SLOT}, n.role, n.needed - (SELECT count(*)::int FROM session_volunteers v
                                              WHERE v.session_id = s.id AND lower(v.role) = lower(n.role)) AS "left"
-         FROM volunteer_needs n JOIN events e ON e.id = n.event_id JOIN event_sessions s ON s.event_id = e.id
-         WHERE ${UPCOMING} AND s.starts_at < now() + interval '26 weeks' AND ${mayServe('n.role', '$1')}) slots
-       WHERE "left" > 0 ORDER BY starts_at, event_name, lower(role)`,
-      [me],
+         FROM ${NEEDS} WHERE ${UPCOMING} AND s.starts_at < now() + interval '26 weeks' AND ${near} AND ${mayServe('n.role', '$1')}) slots
+       WHERE "left" > 0 ORDER BY starts_at, event_name, lower(role) LIMIT 500`,
+      [me, places, !!elsewhere],
     );
     const signups = await this.db.query<ServingSlot>(
       `SELECT ${SLOT}, r.to_role AS role
@@ -288,8 +362,7 @@ export class VolunteersService {
     const [open] = await q<{ role: string; full: boolean; allowed: boolean }>(
       `SELECT n.role, ${mayServe('n.role', '$4')} AS allowed, n.needed <= (SELECT count(*) FROM session_volunteers v
                                    WHERE v.session_id = s.id AND lower(v.role) = lower(n.role)) AS "full"
-       FROM volunteer_needs n JOIN events e ON e.id = n.event_id JOIN event_sessions s ON s.event_id = e.id
-       WHERE e.id = $1 AND s.id = $2 AND lower(n.role) = lower($3) AND ${UPCOMING}`,
+       FROM ${NEEDS} WHERE e.id = $1 AND s.id = $2 AND lower(n.role) = lower($3) AND ${UPCOMING}`,
       [eventId, slot.sessionId, slot.role, attendeeId],
     );
     if (!open) throw new AppError('NOT_FOUND');
@@ -382,7 +455,7 @@ export class VolunteersService {
   }
 
   async decideIn(q: Query, ctx: Ctx, eventId: string, id: string, approve: boolean) {
-    await this.lockEvent(q, eventId);
+    const { branchId } = await this.lockEvent(q, eventId);
     const [request] = await q<{
       attendeeId: string;
       sessionId: string;
@@ -416,6 +489,7 @@ export class VolunteersService {
         });
       const target = toSessionId && toRole ? { sessionId: toSessionId, role: toRole } : null;
       if (target) {
+        this.assertDuty(ctx, branchId, target.role);
         target.role = await this.assertOpen(
           q,
           eventId,

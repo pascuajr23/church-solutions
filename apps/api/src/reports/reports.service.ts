@@ -1,4 +1,4 @@
-import { access, mkdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { Archive, Dashboard } from '@church/api-contract';
@@ -27,6 +27,7 @@ interface ReportRow {
   churchId: string;
   lastName: string;
   firstName: string;
+  satellite: string;
   sessionName: string | null;
   startsAt: Date;
   registeredAt: Date | null;
@@ -71,7 +72,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async dashboard(eventId: string): Promise<Dashboard> {
-    const [row] = await this.db.query<Omit<Dashboard, 'notAttended' | 'attendancePercent'>>(
+    const [row] = await this.db.query<Omit<Dashboard, 'notAttended' | 'attendancePercent' | 'satellites'>>(
       `WITH reg AS (SELECT attendee_id FROM event_registrations WHERE event_id = $1 AND status = 'registered'),
             att AS (SELECT DISTINCT attendee_id FROM attendance_records WHERE event_id = $1 AND status = 'valid')
        SELECT (SELECT count(*)::int FROM reg) AS registered,
@@ -80,9 +81,19 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
               (SELECT count(*)::int FROM check_in_requests WHERE event_id = $1 AND status = 'pending') AS pending_requests`,
       [eventId],
     );
+    const satellites = await this.db.query<Dashboard['satellites'][number]>(
+      `SELECT b.name, count(*) FILTER (WHERE registered)::int AS registered, count(*) FILTER (WHERE attended)::int AS attended
+       FROM (SELECT attendee_id, bool_or(NOT came) AS registered, bool_or(came) AS attended FROM (
+               SELECT attendee_id, false AS came FROM event_registrations WHERE event_id = $1 AND status = 'registered'
+               UNION ALL SELECT attendee_id, true FROM attendance_records WHERE event_id = $1 AND status = 'valid') x GROUP BY 1) p
+       JOIN attendees a ON a.id = p.attendee_id JOIN branches b ON b.id = a.branch_id
+       GROUP BY b.id ORDER BY count(*) DESC, lower(b.name)`,
+      [eventId],
+    );
     const { registered, attendedRegistered } = row!;
     return {
       ...row!,
+      satellites: satellites.length > 1 ? satellites : [],
       notAttended: registered - attendedRegistered,
       attendancePercent: registered ? Math.round((attendedRegistered / registered) * 1000) / 10 : 0,
     };
@@ -97,10 +108,10 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     const rows = await this.db.query<ReportRow>(
       `WITH reg AS (SELECT * FROM event_registrations WHERE event_id = $1 AND status = 'registered'),
             att AS (SELECT * FROM attendance_records WHERE event_id = $1 AND status = 'valid')
-       SELECT a.church_id, a.last_name, a.first_name, s.name AS session_name, s.starts_at, r.registered_at, t.checked_in_at, t.method, t.override_reason
+       SELECT a.church_id, a.last_name, a.first_name, b.name AS satellite, s.name AS session_name, s.starts_at, r.registered_at, t.checked_in_at, t.method, t.override_reason
        FROM event_sessions s
        CROSS JOIN (SELECT attendee_id FROM reg UNION SELECT attendee_id FROM att) p
-       JOIN attendees a ON a.id = p.attendee_id
+       JOIN attendees a ON a.id = p.attendee_id JOIN branches b ON b.id = a.branch_id
        LEFT JOIN reg r ON r.attendee_id = a.id
        LEFT JOIN att t ON t.attendee_id = a.id AND t.session_id = s.id
        WHERE s.event_id = $1 AND (r.id IS NOT NULL OR t.id IS NOT NULL)
@@ -108,12 +119,15 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       [eventId],
     );
     const local = (d: Date | null) => localTime(d, event.timezone);
+    // The church ID and names stay first and the reason last, because erase_attendee cleans saved reports by position.
+    const mixed = new Set(rows.map((r) => r.satellite)).size > 1;
     const content = toCsv([
-      HEADER,
+      mixed ? HEADER.toSpliced(3, 0, 'Satellite') : HEADER,
       ...rows.map((r) => [
         r.churchId,
         r.lastName,
         r.firstName,
+        ...(mixed ? [r.satellite] : []),
         [local(r.startsAt), r.sessionName].filter(Boolean).join(' '), // two days can both have a Morning
         r.registeredAt ? 'Yes' : 'No',
         local(r.registeredAt),
@@ -217,17 +231,12 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     for (const { id } of due) await this.archive(id);
     if (!this.config.exportDir) return;
     await mkdir(this.config.exportDir, { recursive: true });
+    const written = new Set(await readdir(this.config.exportDir));
     for (const { id, filename } of await this.db.query<{ id: string; filename: string }>(
       'SELECT id, filename FROM event_archives',
     )) {
+      if (written.has(filename)) continue;
       const path = join(this.config.exportDir, filename);
-      if (
-        await access(path).then(
-          () => true,
-          () => false,
-        )
-      )
-        continue;
       const [row] = await this.db.query<{ content: string }>(
         'SELECT content FROM event_archives WHERE id = $1',
         [id],

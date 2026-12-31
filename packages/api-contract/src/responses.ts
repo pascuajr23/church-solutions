@@ -309,10 +309,14 @@ export interface Volunteer {
   role: string;
   /** They can sign in and read their notices. Otherwise someone has to tell them. */
   hasAccount: boolean;
+  /** When they last came to a D-group. Null when never. */
+  lastDgroupAt?: string | null;
+  /** They have not been to a D-group for as many months as their satellite allows. */
+  dgroupLate?: boolean;
 }
 export interface VolunteerNeed {
   role: string;
-  /** People needed in this role at each session. */
+  /** People needed in this role at each session. For its sessions, a dated need replaces the one for every session. */
   needed: number;
   /** Empty: every session. Otherwise only these. */
   sessionIds: string[];
@@ -333,6 +337,10 @@ export interface VolunteerRequest {
   requestedAt: string;
   status: 'pending' | 'approved' | 'rejected';
   decidedBy: string | null;
+  /** When they last came to a D-group. Null when never. */
+  lastDgroupAt?: string | null;
+  /** They have not been to a D-group for as many months as their satellite allows. */
+  dgroupLate?: boolean;
 }
 export interface ServingSlot {
   eventId: string;

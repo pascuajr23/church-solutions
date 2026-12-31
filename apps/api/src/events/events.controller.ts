@@ -13,8 +13,8 @@ export class EventsController {
   ) {}
 
   @Route('listEvents')
-  list(@Context() ctx: Ctx, @Query('when') when?: string) {
-    return this.events.list(ctx, when);
+  list(@Context() ctx: Ctx, @Query() filter: Record<string, string>) {
+    return this.events.list(ctx, filter);
   }
 
   @Route('createEvent')
@@ -55,8 +55,8 @@ export class EventsController {
   }
 
   @Route('myRegistrations')
-  myRegistrations(@Context() ctx: Ctx) {
-    return this.registrations.mine(ctx);
+  myRegistrations(@Context() ctx: Ctx, @Query('elsewhere') elsewhere?: string) {
+    return this.registrations.mine(ctx, elsewhere);
   }
 
   @Route('registerMine')
@@ -93,17 +93,6 @@ export class EventsController {
   @Route('eventAction')
   async act(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'eventAction'>) {
     await this.events.act(ctx, id, body.action);
-    return {};
-  }
-
-  @Route('getEventStaff')
-  staff(@Param('id') id: string) {
-    return this.events.staff(id);
-  }
-
-  @Route('setEventStaff')
-  async setStaff(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'eventStaff'>) {
-    await this.events.setStaff(ctx, id, body.userIds);
     return {};
   }
 

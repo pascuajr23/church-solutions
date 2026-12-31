@@ -1,4 +1,4 @@
-import { Body, Controller, Inject, Param } from '@nestjs/common';
+import { Body, Controller, Inject, Param, Query } from '@nestjs/common';
 import type { Parsed } from '@church/api-contract';
 import { SettingsService } from '../admin/settings.service.js';
 import { Context, type Ctx, Route } from '../lib/route.js';
@@ -17,8 +17,13 @@ export class PublicController {
   }
 
   @Route('publicEvents')
-  events() {
-    return this.pub.events();
+  events(@Query('satellite') satellite?: string, @Query('cursor') cursor?: string) {
+    return this.pub.events(satellite, cursor);
+  }
+
+  @Route('publicSatellites')
+  satellites() {
+    return this.pub.satellites();
   }
 
   @Route('publicEvent')

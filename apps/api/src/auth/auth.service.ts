@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Me, Parsed, Place } from '@church/api-contract';
+import type { Me, Parsed, Permission, Place } from '@church/api-contract';
 import { hash, verify } from '@node-rs/argon2';
 import { Access, type BranchNode, type Grant, type Tree, treeOf } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
@@ -113,21 +113,25 @@ export class AuthService {
       ?.slice(COOKIE.length + 1);
     if (!token) return null;
     const sessionHash = hashToken(token);
-    const [row] = await this.db.query<Omit<Actor, 'permissions' | 'access'> & { grants: Grant[] }>(
+    const [row] = await this.db.query<
+      Omit<Actor, 'permissions' | 'access'> & { grants: Grant[]; duties: Permission[] }
+    >(
       `WITH seen AS (UPDATE sessions SET last_seen_at = now()
          WHERE token_hash = $1 AND last_seen_at BETWEEN now() - interval '30 minutes' AND now() - interval '1 minute')
        SELECT u.id, u.email, u.full_name, u.attendee_id, a.branch_id AS home_branch_id, s.csrf_token, $1 AS session_hash,
          COALESCE((SELECT json_agg(json_build_object('permission', p.permission, 'branchId', p.branch_id))
-                   FROM user_permissions p WHERE p.user_id = u.id), '[]') AS grants
+                   FROM user_permissions p WHERE p.user_id = u.id), '[]') AS grants,
+         ARRAY(SELECT DISTINCT permission FROM event_duties d WHERE d.user_id = u.id) AS duties
        FROM sessions s JOIN users u ON u.id = s.user_id JOIN attendees a ON a.id = u.attendee_id
        WHERE s.token_hash = $1 AND s.last_seen_at > now() - interval '30 minutes' AND s.created_at > now() - interval '12 hours'
          AND u.status = 'active'`,
       [sessionHash],
     );
     if (!row) return null;
-    const { grants, ...actor } = row;
+    const { grants, duties, ...actor } = row;
     const access = new Access(grants, await this.branchTree(), actor.homeBranchId, place);
-    return { ...actor, access, permissions: access.permissions };
+    // On registration or check-in duty they need the pages for it. What they may open is decided per event.
+    return { ...actor, access, permissions: new Set([...access.permissions, ...duties]) };
   }
 
   async me(actor: Actor): Promise<Me> {

@@ -86,13 +86,14 @@ test('every protected endpoint refuses strangers and staff without the permissio
     const allowed = [route.access].flat().some((p) => permissions.includes(p));
     if (allowed && !route.eventScoped) continue;
     const res = await nobody.client.send(route.method, path, route.method === 'GET' ? undefined : {});
-    assert.equal(res.body?.code, 'FORBIDDEN', `${name}: ${res.text}`);
+    // Someone who holds the permission somewhere learns nothing about records elsewhere.
+    assert.equal(res.body?.code, allowed ? 'NOT_FOUND' : 'FORBIDDEN', `${name}: ${res.text}`);
   }
 });
 
 test('a minister cannot open an event that belongs to someone else', async () => {
-  const a = await w.staff('Minister Head');
-  const b = await w.staff('Minister Head');
+  const a = await w.staff('Ministry Head');
+  const b = await w.staff('Ministry Head');
   const { id } = await w.event(a.client);
   for (const path of [
     'dashboard',
@@ -101,7 +102,6 @@ test('a minister cannot open an event that belongs to someone else', async () =>
     'reports/attendance.csv',
     'reports/volunteers.csv',
     'archives',
-    'staff',
   ])
     expectError(await b.client.get(`/events/${id}/${path}`), 'FORBIDDEN');
   const draft = await w.event(a.client, {}, false);
@@ -125,7 +125,7 @@ test('five wrong passwords lock the account', async () => {
 });
 
 test('two-step sign-in works, and a code cannot be reused', async () => {
-  const s = await w.staff('Minister Head');
+  const s = await w.staff('Ministry Head');
   const { secret } = ok(await s.client.post('/auth/mfa/setup'));
   const step = Math.floor(Date.now() / 30_000);
   ok(await s.client.post('/auth/mfa/enable', { code: totpCode(secret, step - 1) }));
@@ -148,7 +148,7 @@ test('nobody can grant or take over more access than they have', async () => {
     await w.admin.post('/users', {
       email: 'helper@example.test',
       attendeeId: helperRecord.id,
-      roleIds: [roleId],
+      roles: [{ roleId, branchId: w.church.id }],
     }),
   );
   const helper = w.anon();
@@ -161,7 +161,7 @@ test('nobody can grant or take over more access than they have', async () => {
     await helper.post('/users', {
       email: 'x@example.test',
       attendeeId: ok(await w.admin.post('/attendees', person())).id,
-      roleIds: [system.id],
+      roles: [{ roleId: system.id, branchId: w.church.id }],
     }),
     'FORBIDDEN',
   );
@@ -194,12 +194,12 @@ test('the running app cannot rewrite history in the database', async () => {
     await assert.rejects(w.appDb.query(sql), /permission denied|must be owner/);
 });
 
-test('guessing Church IDs is slowed down', async () => {
+test('guessing QR codes is slowed down', async () => {
   const { code } = await w.event(w.admin);
   const guesser = w.anon();
   const guess = () =>
     guesser.post(`/public/events/${code}/registrations/returning`, {
-      credential: 'CH-00000-00000-0',
+      credential: 'CHV1:guessed-token',
       confirm: false,
     });
   const replies = await Promise.all(Array.from({ length: 130 }, guess));

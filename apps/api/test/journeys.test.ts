@@ -8,7 +8,7 @@ before(async () => void (w = await createWorld()));
 after(() => w.close());
 
 test('register once, reuse the ID, check in, and get an accurate report', async () => {
-  const minister = await w.staff('Minister Head');
+  const minister = await w.staff('Ministry Head');
   const first = await w.event(minister.client);
   const anon = w.anon();
   assert.equal(ok(await anon.get(`/public/events/${first.code}`)).availability, 'open');
@@ -22,11 +22,12 @@ test('register once, reuse the ID, check in, and get an accurate report', async 
 
   const second = await w.event(minister.client, { name: 'Sunday Service' });
   const path = `/public/events/${second.code}/registrations/returning`;
-  const look = ok(await anon.post(path, { credential: issued.churchId, confirm: false }));
+  expectError(await anon.post(path, { credential: issued.churchId, confirm: false }), 'SCAN_REQUIRED');
+  const look = ok(await anon.post(path, { credential: issued.token, confirm: false }));
   assert.equal(look.status, 'confirm');
   assert.doesNotMatch(look.displayName, /Dela|Test/);
   assert.equal(ok(await anon.post(path, { credential: issued.token, confirm: true })).status, 'registered');
-  expectError(await anon.post(path, { credential: issued.churchId, confirm: true }), 'ALREADY_REGISTERED');
+  expectError(await anon.post(path, { credential: issued.token, confirm: true }), 'ALREADY_REGISTERED');
 
   const absent = ok(await anon.post(`/public/events/${second.code}/registrations/new`, person())).issued;
   const done = ok(
@@ -49,6 +50,7 @@ test('register once, reuse the ID, check in, and get an accurate report', async 
     attendedUnregistered: 0,
     attendancePercent: 50,
     pendingRequests: 0,
+    satellites: [],
   });
   const missing = ok(await minister.client.get(`/events/${second.id}/registrations?show=missing`)).items;
   assert.deepEqual(
@@ -117,7 +119,7 @@ test('minors need a consenting guardian, and stay unnamed in public', async () =
   const other = await w.event(w.admin);
   const look = ok(
     await anon.post(`/public/events/${other.code}/registrations/returning`, {
-      credential: issued.churchId,
+      credential: issued.token,
       confirm: false,
     }),
   );
@@ -136,10 +138,12 @@ test('minors need a consenting guardian, and stay unnamed in public', async () =
 });
 
 test('someone not registered is admitted only after the ministry head approves', async () => {
-  const minister = await w.staff('Minister Head');
-  const scanner = await w.staff('Check-in Personnel');
+  const minister = await w.staff('Ministry Head');
+  const scanner = await w.staff('Volunteer');
   const { id } = await w.event(minister.client);
-  ok(await minister.client.send('PUT', `/events/${id}/staff`, { userIds: [minister.id, scanner.id] }));
+  const [session] = ok(await minister.client.get(`/events/${id}`)).sessions;
+  const duty = { attendeeId: scanner.attendeeId, role: 'Check-in', sessionIds: [session.id] };
+  ok(await minister.client.post(`/events/${id}/volunteers`, duty));
   const visitor = ok(await w.admin.post('/attendees', person()));
 
   const scan = await scanner.client.post(`/events/${id}/check-ins`, {
@@ -186,7 +190,7 @@ test('someone not registered is admitted only after the ministry head approves',
 });
 
 test('check-in window follows the default and only some roles can move it', async () => {
-  const minister = await w.staff('Minister Head');
+  const minister = await w.staff('Ministry Head');
   const later = { sessions: [{ startsAt: inHours(48), endsAt: inHours(50) }], regClosesAt: inHours(47) };
   const { id } = await w.event(minister.client, later);
   const p = ok(await w.admin.post('/attendees', person()));
@@ -277,8 +281,9 @@ test('a finished event is archived once, stays in the database, and can be downl
 });
 
 test('satellites get their own Church ID prefix', async () => {
-  const { id: branchId } = ok(await w.admin.post('/branches', { name: 'North satellite', code: 'chn' }));
-  expectError(await w.admin.post('/branches', { name: 'Another', code: 'CHN' }), 'CODE_TAKEN');
+  const branchId = await w.place('North satellite', 'chn');
+  const again = { name: 'Another', code: 'CHN', kind: 'satellite', parentId: w.church.id };
+  expectError(await w.admin.post('/branches', again), 'CODE_TAKEN');
   const p = ok(await w.admin.post('/attendees', person({ branchId })));
   assert.match(p.churchId, /^CHN-/);
   const { code } = await w.event(w.admin, { branchId });

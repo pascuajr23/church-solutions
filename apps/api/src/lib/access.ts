@@ -32,6 +32,8 @@ export class Access {
   readonly permissions = new Set<Permission>();
   /** The person's own satellite and what it falls under. Events held there are for them too. */
   readonly audience: string[];
+  /** The chosen place and what it falls under. Without one: their own satellite, where they have a role, and what those fall under. */
+  readonly around: string[];
   private readonly chosen: Set<string> | null;
 
   constructor(
@@ -49,6 +51,8 @@ export class Access {
     const under = place && tree.under.get(place);
     this.chosen = under ? new Set(under) : null;
     this.audience = tree.above.get(home) ?? [home];
+    const near = place && this.places().has(place) ? [place] : [home, ...grants.map((g) => g.branchId)];
+    this.around = [...new Set(near.flatMap((id) => tree.above.get(id) ?? []))];
     // Permissions for the whole church do not depend on the place that is chosen.
     for (const p of this.everywhere.keys())
       if (this.units(p).length || CHURCH_WIDE.includes(p)) this.permissions.add(p);
@@ -63,6 +67,15 @@ export class Access {
   /** Not limited to the chosen place, so a link to a record always works. */
   can(permission: Permission, branchId: string | null | undefined) {
     return !!branchId && !!this.everywhere.get(permission)?.has(branchId);
+  }
+
+  isUnder(branchId: string, ancestorId: string) {
+    return !!this.tree.above.get(branchId)?.includes(ancestorId);
+  }
+
+  /** At that place, or at any place under it. */
+  canUnder(permission: Permission, ancestorId: string) {
+    return [...(this.everywhere.get(permission) ?? [])].some((id) => this.isUnder(id, ancestorId));
   }
 
   holdsAny(permissions: Permission[]) {

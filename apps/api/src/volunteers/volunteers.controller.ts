@@ -1,4 +1,4 @@
-import { Body, Controller, Inject, Param } from '@nestjs/common';
+import { Body, Controller, Inject, Param, Query } from '@nestjs/common';
 import type { Parsed } from '@church/api-contract';
 import { Context, type Ctx, Route } from '../lib/route.js';
 import { VolunteersService } from './volunteers.service.js';
@@ -52,8 +52,8 @@ export class VolunteersController {
   }
 
   @Route('myVolunteering')
-  mine(@Context() ctx: Ctx) {
-    return this.volunteers.mine(ctx);
+  mine(@Context() ctx: Ctx, @Query('elsewhere') elsewhere?: string) {
+    return this.volunteers.mine(ctx, elsewhere);
   }
 
   @Route('takeSlot')

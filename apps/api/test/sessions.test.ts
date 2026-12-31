@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { ChurchEvent, EventSession } from '@church/api-contract';
 import { EventsService } from '../src/events/events.service.js';
-import { Db } from '../src/lib/db.js';
 import { ReportsService } from '../src/reports/reports.service.js';
 import { createWorld, expectError, inHours, ok, person, type World } from './harness.js';
 
@@ -14,6 +13,12 @@ const twoSessions = [
   { name: 'Morning', startsAt: inHours(3), endsAt: inHours(5) },
   { name: 'Evening', startsAt: inHours(7), endsAt: inHours(9) },
 ];
+/** What the daily job does. */
+const replan = () => {
+  const events = w.app.get(EventsService);
+  Object.assign(events, { plannedOn: '' });
+  return events.keepPlanned();
+};
 const get = async (id: string): Promise<ChurchEvent> => ok(await w.admin.get(`/events/${id}`));
 
 test('one person checks in once per session of the same event', async () => {
@@ -162,9 +167,9 @@ test('recurring events plan their weeks ahead and keep volunteers when a time mo
     assert.ok([26, 27].includes(named(event, name).length), `${name}: ${named(event, name).length}`);
   assert.match(local(named(event, 'First')[0]!), /Sun.*08:00/);
   assert.match(local(named(event, 'Youth')[0]!), /Fri.*19:00/);
-  await w.app.get(Db).tx((q) => w.app.get(EventsService).planAhead(q));
+  await replan();
   assert.equal((await get(id)).sessions.length, event.sessions.length);
-  assert.ok(ok(await w.admin.get('/events')).some((e: ChurchEvent) => e.id === id));
+  assert.ok(ok(await w.admin.get('/events?q=weekly')).items.some((e: ChurchEvent) => e.id === id));
 
   const p = ok(await w.admin.post('/attendees', person()));
   const serve = (s: EventSession) =>
@@ -226,15 +231,15 @@ test('recurring events plan their weeks ahead and keep volunteers when a time mo
   );
   await w.app.get(ReportsService).archiveFinishedEvents();
   assert.equal(ok(await w.admin.get(`/events/${id}/archives`)).length, 0);
-  assert.ok(!ok(await w.admin.get('/events')).some((e: ChurchEvent) => e.id === id));
-  assert.ok(ok(await w.admin.get('/events?when=past')).some((e: ChurchEvent) => e.id === id));
+  assert.ok(!ok(await w.admin.get('/events?q=weekly')).items.some((e: ChurchEvent) => e.id === id));
+  assert.ok(ok(await w.admin.get('/events?when=past')).items.some((e: ChurchEvent) => e.id === id));
 });
 
 test('an event takes its place from the list of locations and follows its changes', async () => {
-  const hall = { name: 'Grace Hall', address: '1 Main St', isActive: true };
+  const hall = { name: 'Grace Hall', address: '1 Main St', isActive: true, branchId: w.main.id };
   const { id: locationId } = ok(await w.admin.post('/locations', hall));
   expectError(await w.admin.post('/locations', hall), 'LOCATION_EXISTS');
-  const head = await w.staff('Minister Head');
+  const head = await w.staff('Ministry Head');
   expectError(await head.client.post('/locations', { ...hall, name: 'Other' }), 'FORBIDDEN');
   assert.equal(ok(await head.client.get('/locations')).length, 1);
   const { id, code } = await w.event(head.client, { locationId, locationText: 'ignored' });
@@ -259,9 +264,11 @@ test('an event takes its place from the list of locations and follows its change
 });
 
 test('bookings show when a location is taken, for weekly services on any date', async () => {
-  const { id: locationId } = ok(await w.admin.post('/locations', { name: 'Room 1', isActive: true }));
-  const head = await w.staff('Minister Head');
-  const other = await w.staff('Minister Head');
+  const { id: locationId } = ok(
+    await w.admin.post('/locations', { branchId: w.main.id, name: 'Room 1', isActive: true }),
+  );
+  const head = await w.staff('Ministry Head');
+  const other = await w.staff('Ministry Head');
   const far = 24 * 120;
   const later = {
     sessions: [{ name: 'Talk', startsAt: inHours(far), endsAt: inHours(far + 1) }],
@@ -298,7 +305,7 @@ test('bookings show when a location is taken, for weekly services on any date', 
 
 test('the seats of a location limit how many can register', async () => {
   const { id: locationId } = ok(
-    await w.admin.post('/locations', { name: 'Room 2', seats: 2, isActive: true }),
+    await w.admin.post('/locations', { branchId: w.main.id, name: 'Room 2', seats: 2, isActive: true }),
   );
   const { id, code } = await w.event(w.admin, { locationId });
   const event = ok(await w.admin.get(`/events/${id}`));
@@ -329,7 +336,9 @@ test('services repeat every two weeks or monthly, and one date can be left out o
     endTime: '10:00',
     repeats,
   });
-  const { id: locationId } = ok(await w.admin.post('/locations', { name: 'Room 9', isActive: true }));
+  const { id: locationId } = ok(
+    await w.admin.post('/locations', { branchId: w.main.id, name: 'Room 9', isActive: true }),
+  );
   const body = {
     name: 'Family service',
     locationId,
@@ -387,7 +396,7 @@ test('services repeat every two weeks or monthly, and one date can be left out o
     'VALIDATION_FAILED',
   );
   ok(await change(two[1]!, { change: 'move', startsAt: later(2), endsAt: later(3) }));
-  await w.app.get(Db).tx((q) => w.app.get(EventsService).planAhead(q));
+  await replan();
   let now = await get(id);
   assert.ok(!(await dates('Two')).includes(two[0]!));
   assert.deepEqual(
@@ -445,8 +454,64 @@ test('services repeat every two weeks or monthly, and one date can be left out o
   now = await get(id);
   assert.ok(now.sessions.some((s) => s.id === second!.id));
   assert.ok((await dates('Two')).length > 24);
-  const listed = ok(await w.anon().get('/public/events')).weekly.find(
+  const listed = ok(await w.anon().get(`/public/events?satellite=${w.main.id}`)).weekly.find(
     (x: { name: string }) => x.name === 'Family service',
   );
   assert.ok(listed.times.every((t: { nextAt: string }) => Date.parse(t.nextAt) > Date.now()));
+});
+
+test('services are planned further ahead before they run out, and the next date moves on', async () => {
+  const { id } = ok(
+    await w.admin.post('/recurring-events', {
+      name: 'Daybreak',
+      branchId: w.main.id,
+      weeklyTimes: [{ weekday: 2, startTime: '05:00', endTime: '06:00' }],
+    }),
+  );
+  const planned = (await get(id)).sessions;
+  await w.owner.query(
+    `WITH gone AS (DELETE FROM event_sessions WHERE event_id = $1 AND starts_at > now() + interval '10 weeks'),
+       over AS (UPDATE event_sessions SET starts_at = starts_at - interval '7 days', ends_at = ends_at - interval '7 days' WHERE id = $2)
+     UPDATE events SET starts_at = now() - interval '7 days', ends_at = now() + interval '10 weeks' WHERE id = $1`,
+    [id, planned[0]!.id],
+  );
+  await replan();
+  const after = await get(id);
+  assert.equal(after.sessions.length, planned.length);
+  assert.equal(after.endsAt, planned.at(-1)!.endsAt);
+  assert.equal(after.startsAt, planned[1]!.startsAt);
+});
+
+test('registration can stay open until the event ends, and volunteers hear about changes to it', async () => {
+  const sessions = [
+    { name: 'Day 1', startsAt: inHours(-2), endsAt: inHours(1) },
+    { name: 'Day 2', startsAt: inHours(20), endsAt: inHours(22) },
+    { name: 'Day 3', startsAt: inHours(44), endsAt: inHours(46) },
+  ];
+  const { id, code } = await w.event(w.admin, { sessions, regClosesAt: sessions[2]!.endsAt });
+  assert.equal(ok(await w.anon().get(`/public/events/${code}`)).availability, 'open');
+  const { issued } = ok(await w.anon().post(`/public/events/${code}/registrations/new`, person()));
+  const event = await get(id);
+  const [one, two, three] = event.sessions as [EventSession, EventSession, EventSession];
+  const enter = { method: 'qr', credential: issued.token, sessionId: one.id };
+  ok(await w.admin.post(`/events/${id}/check-ins`, enter));
+
+  const v = await w.staff('Volunteer');
+  const sessionIds = [two.id, three.id];
+  ok(await w.admin.post(`/events/${id}/volunteers`, { attendeeId: v.attendeeId, role: 'Usher', sessionIds }));
+  const moved = { ...two, startsAt: inHours(21) };
+  ok(
+    await w.admin.send('PATCH', `/events/${id}`, {
+      ...event,
+      sessions: [one, moved],
+      regClosesAt: moved.endsAt,
+    }),
+  );
+  const kinds = async () =>
+    ok(await v.client.get('/my/volunteering'))
+      .notices.map((n: { kind: string }) => n.kind)
+      .sort();
+  assert.deepEqual(await kinds(), ['assigned', 'cancelled', 'moved']);
+  ok(await w.admin.post(`/events/${id}/actions`, { action: 'cancel' }));
+  assert.deepEqual(await kinds(), ['cancelled', 'cancelled']);
 });

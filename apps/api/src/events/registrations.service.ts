@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Availability, EventStatus, MyRegistrations, Parsed, Registration } from '@church/api-contract';
 import { AttendeesService } from '../attendees/attendees.service.js';
+import { eventAccess } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { Db, PAGE_SIZE, type Query, toPage, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -29,6 +30,13 @@ const REFUSALS = {
   not_open: 'EVENT_NOT_OPEN',
   full: 'EVENT_FULL',
 } as const;
+
+/** Their own satellite and what it falls under, or only the place they look at. */
+export function placesFor(ctx: Ctx, elsewhere?: string) {
+  if (!elsewhere) return ctx.actor.access.audience;
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(elsewhere)) throw new AppError('NOT_FOUND');
+  return [elsewhere];
+}
 
 @Injectable()
 export class RegistrationsService {
@@ -82,21 +90,29 @@ export class RegistrationsService {
     return id;
   }
 
+  /** Anyone, for those who register people at the event's place. Others can bring their own people to an event of the hub or the church. */
   register(ctx: Ctx, eventId: string, body: Parsed<'register'>) {
-    if (body.overrideReason && !ctx.actor.permissions.has('registration.override'))
-      throw new AppError('FORBIDDEN');
+    const { access } = ctx.actor;
     return this.db.tx(async (q) => {
-      if (body.overrideReason && !ctx.actor.permissions.has('event.all')) {
-        const assigned = await q('SELECT 1 FROM event_staff WHERE event_id = $1 AND user_id = $2', [
-          eventId,
-          ctx.actor.id,
-        ]);
-        if (!assigned.length) throw new AppError('FORBIDDEN');
-      }
+      const at = await eventAccess(q, ctx.actor, eventId);
+      const here =
+        at && (at.may.has('registration.manage') || access.can('registration.manage', at.branchId));
+      if (!at || !(here || access.canUnder('registration.manage', at.branchId)))
+        throw new AppError(access.holdsAny(['registration.manage']) ? 'NOT_FOUND' : 'FORBIDDEN');
+      if (body.overrideReason && !at.may.has('registration.override')) throw new AppError('FORBIDDEN');
       const event = await this.lockEvent(q, { id: eventId });
       const attendeeId = body.attendeeId ?? (await this.attendees.resolve(q, body.credential ?? '')).id;
-      const active = await q(`SELECT 1 FROM attendees WHERE id = $1 AND status = 'active'`, [attendeeId]);
-      if (!active.length) throw new AppError('ID_NOT_FOUND');
+      const [person] = await q<{ branchId: string }>(
+        `SELECT branch_id FROM attendees WHERE id = $1 AND status = 'active'`,
+        [attendeeId],
+      );
+      if (!person) throw new AppError('ID_NOT_FOUND');
+      const theirs =
+        access.can('registration.manage', person.branchId) && access.isUnder(person.branchId, at.branchId);
+      if (!here && !theirs)
+        throw new AppError('FORBIDDEN', {
+          title: 'This person belongs to another satellite. They can register themselves with their own ID.',
+        });
       await this.assertNotRegistered(q, eventId, attendeeId);
       this.assertOpen(event, !!body.overrideReason);
       const id = await this.insert(q, eventId, attendeeId, 'assisted', ctx.actor.id);
@@ -118,7 +134,9 @@ export class RegistrationsService {
     );
   }
 
-  async mine(ctx: Ctx): Promise<MyRegistrations> {
+  /** Events for them, or with `elsewhere` those of another satellite they look at. */
+  async mine(ctx: Ctx, elsewhere?: string): Promise<MyRegistrations> {
+    const places = placesFor(ctx, elsewhere);
     const people = await this.people(this.db.query, ctx);
     const rows = await this.db.query<
       OpenEvent & Omit<MyRegistrations['events'][number], 'availability' | 'left'>
@@ -126,8 +144,11 @@ export class RegistrationsService {
       `SELECT e.id, name, description, location_text, starts_at, ends_at, reg_opens_at, reg_closes_at, capacity, status,
          (SELECT count(*)::int FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered') AS registered_count,
          ARRAY(SELECT attendee_id FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered' AND r.attendee_id = ANY($1)) AS registered
-       FROM events e WHERE status IN ('published', 'closed') AND NOT recurring AND ends_at > now() ORDER BY starts_at, e.id`,
-      [people.map((p) => p.attendeeId)],
+       FROM events e WHERE status IN ('published', 'closed') AND NOT recurring AND ends_at > now()
+         AND (branch_id = ANY($2) OR (NOT $3 AND e.id IN (
+           SELECT event_id FROM event_registrations WHERE attendee_id = ANY($1) AND status = 'registered')))
+       ORDER BY starts_at, e.id LIMIT 200`,
+      [people.map((p) => p.attendeeId), places, !!elsewhere],
     );
     const events = rows.map((e) => ({
       id: e.id,

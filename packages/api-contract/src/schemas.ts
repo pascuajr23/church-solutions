@@ -218,10 +218,12 @@ export const schemas = {
         }),
       )
       .max(50)
-      .refine(
-        (n) => new Set(n.map((x) => x.role.toLowerCase())).size === n.length,
-        'Each role can be listed once',
-      ),
+      .refine((n) => {
+        const all = n.flatMap((x) =>
+          (x.sessionIds.length ? x.sessionIds : ['']).map((id) => `${x.role.toLowerCase()}|${id}`),
+        );
+        return new Set(all).size === all.length;
+      }, 'Each role can be listed once, and once more for each date that differs'),
   }),
   takeSlot: z.object({ sessionId: z.uuid(), role: text(80) }),
   readNotices: z.object({ ids: z.array(z.uuid()).min(1).max(200) }),

@@ -8,6 +8,7 @@ import type {
   Parsed,
 } from '@church/api-contract';
 import { AttendeesService } from '../attendees/attendees.service.js';
+import { eventAccess } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -98,9 +99,9 @@ export class AttendanceService {
   }
 
   checkIn(ctx: Ctx, eventId: string, body: Parsed<'checkIn'>, key?: string): Promise<CheckInResult> {
-    if (body.overrideReason && !ctx.actor.permissions.has('attendance.override'))
-      throw new AppError('FORBIDDEN');
     return this.db.tx(async (q) => {
+      if (body.overrideReason && !(await eventAccess(q, ctx.actor, eventId))?.may.has('attendance.override'))
+        throw new AppError('FORBIDDEN');
       const sessionId = await this.openSession(q, eventId, body.sessionId, !!body.overrideReason);
       const attendeeId = body.attendeeId ?? (await this.attendees.resolve(q, body.credential ?? '')).id;
       const displayName = await this.person(q, attendeeId);
