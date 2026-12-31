@@ -106,7 +106,7 @@ ALTER TABLE events ADD CONSTRAINT registration_ends CHECK (reg_closes_at <= ends
 -- What a D-group leader writes down about each meeting.
 CREATE TABLE dgroup_meetings (
   id uuid PRIMARY KEY,
-  dgroup_id uuid NOT NULL REFERENCES dgroups ON DELETE CASCADE,
+  dgroup_id uuid REFERENCES dgroups ON DELETE SET NULL, -- kept without its D-group, because it still says who came
   met_at timestamptz NOT NULL,
   topic text NOT NULL,
   notes text,
