@@ -44,7 +44,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 1rem 1.5rem;
-  align-items: end;
+  align-items: start; /* the tabs stay put on views without a search box */
   justify-content: space-between;
 }
 .list-bar .search {
@@ -533,8 +533,14 @@
   display: grid;
   gap: 1rem;
 }
+.ministry-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
 .ministry-list .hint {
-  display: block;
+  flex-basis: 100%;
 }
 .events-page details {
   width: 100%;
@@ -742,4 +748,8 @@ form:has(> .event-form) {
   width: 100%;
   margin-bottom: 8px;
   font-weight: 600;
+}
+.event-options label .hint {
+  display: block;
+  font-weight: 400;
 }

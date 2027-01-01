@@ -212,8 +212,8 @@ function Serving({
               {own.map((v) => (
                 <div key={v.attendeeId} className="role-person">
                   <span>
-                    <strong>{v.displayName}</strong>{' '}
-                    {v.otherSatellite && <span className="status plain info">{v.otherSatellite}</span>}
+                    <strong>{v.displayName}</strong>
+                    {v.otherSatellite && <span className="status plain info tag">{v.otherSatellite}</span>}
                     {v.dgroupLate && <span className="late">{dgroupNote(v)}</span>}
                     {!v.hasAccount && <span className="hint">No account, tell them yourself</span>}
                   </span>
@@ -390,8 +390,8 @@ function Requests({ event }: { event: ChurchEvent }) {
       {requests.map((r) => (
         <li key={r.id}>
           <div>
-            <strong>{r.displayName}</strong>{' '}
-            <span className="status plain">
+            <strong>{r.displayName}</strong>
+            <span className="status plain tag">
               {r.signup ? 'Wants to serve' : r.toSessionId ? 'Wants to change' : 'Wants to step down'}
             </span>
             {!r.signup && (

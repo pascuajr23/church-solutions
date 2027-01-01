@@ -19,7 +19,7 @@ export function PersonPicker({ label, onPick }: { label: string; onPick: (p: Att
   );
   const found = useApi<AttendeeSummary[]>('lookupAttendees', undefined, { q });
   return (
-    <div>
+    <div className="person-picker">
       <label className="search">
         {label}
         <input

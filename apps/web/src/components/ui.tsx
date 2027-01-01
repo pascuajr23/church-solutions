@@ -114,7 +114,7 @@ export const Reason = ({ error }: { error?: ApiError | null }) => (
   <Field label="Reason" name="reason" required maxLength={500} autoFocus error={error} />
 );
 
-export function Status({ value }: { value: string }) {
+export function Status({ value, tag }: { value: string; tag?: boolean }) {
   const tone =
     {
       published: 'good',
@@ -126,7 +126,9 @@ export function Status({ value }: { value: string }) {
       voided: 'bad',
       rejected: 'bad',
     }[value] ?? 'plain';
-  return <span className={`status ${tone}`}>{value[0]!.toUpperCase() + value.slice(1)}</span>;
+  return (
+    <span className={`status ${tone}${tag ? ' tag' : ''}`}>{value[0]!.toUpperCase() + value.slice(1)}</span>
+  );
 }
 
 /** The house headline style: the last word set in gold italic serif. */

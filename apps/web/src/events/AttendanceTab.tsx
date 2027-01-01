@@ -104,11 +104,11 @@ export function AttendanceTab({ event }: { event: ChurchEvent }) {
             {marked.map((r) => (
               <tr key={r.id} className="waiting">
                 <td data-label="Name">
-                  {r.displayName}{' '}
+                  {r.displayName}
                   {r.status === 'pending' ? (
-                    <span className="status warn">Waiting for approval</span>
+                    <span className="status warn tag">Waiting for approval</span>
                   ) : (
-                    <Status value="rejected" />
+                    <Status value="rejected" tag />
                   )}
                 </td>
                 {several && <td data-label="Session">{at(r.sessionId)}</td>}

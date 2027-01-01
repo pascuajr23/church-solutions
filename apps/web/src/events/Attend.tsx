@@ -50,7 +50,7 @@ export function Join({ event, people }: { event: Event; people: People }) {
     <>
       {!open && (
         <p>
-          <span className="status">{t.availability[event.availability]}</span>{' '}
+          <span className="status tag">{t.availability[event.availability]}</span>
           {event.availability === 'not_open' && t.opensOn(dateTime(event.regOpensAt))}
         </p>
       )}

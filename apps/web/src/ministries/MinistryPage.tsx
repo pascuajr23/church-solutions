@@ -79,8 +79,8 @@ function Details({ ministry }: { ministry: Ministry }) {
                       <Link to={`/attendees/${m.attendeeId}`}>{m.displayName}</Link>
                     ) : (
                       m.displayName
-                    )}{' '}
-                    {m.isHead && <span className="status good">Head</span>}
+                    )}
+                    {m.isHead && <span className="status good tag">Head</span>}
                     {!m.hasAccount && <p className="hint">No account, tell them yourself</p>}
                   </td>
                   <td data-label="Church ID">{m.churchId}</td>
@@ -213,8 +213,8 @@ function Schedule({ ministry, sessions }: { ministry: Ministry; sessions: Sessio
                       {s.volunteers.map((v) => (
                         <li key={v.attendeeId}>
                           <span>
-                            <strong>{v.role}</strong>, {v.displayName}{' '}
-                            {s.away.includes(v.attendeeId) && <span className="status warn">Away</span>}
+                            <strong>{v.role}</strong>, {v.displayName}
+                            {s.away.includes(v.attendeeId) && <span className="status warn tag">Away</span>}
                           </span>
                           <button
                             className="link"

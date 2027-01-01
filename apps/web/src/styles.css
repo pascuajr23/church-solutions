@@ -315,6 +315,15 @@ summary {
   max-width: 34rem;
   width: 100%;
 }
+.search + .hint {
+  margin-top: 0.5rem;
+}
+/* Full width in left-aligned grids, and the results 8px below the box */
+.person-picker {
+  display: grid;
+  gap: 0.5rem;
+  width: min(100%, 34rem);
+}
 
 .banner {
   display: flex;
@@ -383,6 +392,11 @@ summary {
 }
 .status.plain::before {
   content: none;
+}
+/* A chip right after a name in running text */
+.tag {
+  margin-left: 0.5rem;
+  vertical-align: middle;
 }
 .status.good {
   background: var(--sage);

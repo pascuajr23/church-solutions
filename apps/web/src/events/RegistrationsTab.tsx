@@ -121,12 +121,7 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
               <tr key={r.id}>
                 <td data-label="Name">
                   {r.lastName}, {r.firstName}
-                  {r.isMinor && (
-                    <>
-                      {' '}
-                      <span className="status plain">Under 18</span>
-                    </>
-                  )}
+                  {r.isMinor && <span className="status plain tag">Under 18</span>}
                   <small className="hint">{r.churchId}</small>
                 </td>
                 <td data-label="Registered">
