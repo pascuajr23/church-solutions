@@ -7,26 +7,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.people-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1.25rem;
-}
-.people-tools a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  color: var(--muted);
-  font-size: 0.95rem;
-  font-weight: 600;
-}
-.people-tools a:hover {
-  color: var(--ink);
-}
-.people-tools a.active {
-  color: var(--ink);
-  text-decoration: none;
-}
 .panel {
   min-width: 0;
 }
@@ -206,25 +186,55 @@
   gap: 1rem;
   align-content: start;
 }
-.person-id .qr {
-  max-width: 12rem;
-}
 .person-id .actions {
   justify-content: center;
-}
-.overview > .quiet-actions {
-  grid-column: 1 / -1;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--line);
 }
 @media (max-width: 767px) {
   .person .tabs {
     flex-wrap: wrap;
   }
 }
+/* What can be done with a record: above the details on a phone, otherwise in a column at their side. */
+.overview > .record-actions {
+  order: -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  align-content: start;
+}
+.record-actions button {
+  padding-inline: 0.75rem;
+}
+@media (min-width: 768px) {
+  .overview {
+    grid-template-columns: minmax(0, 1fr) 11.5rem;
+  }
+  .overview > .id-strip,
+  .overview.has-card > dl {
+    grid-column: 1 / -1;
+  }
+  .overview > .record-actions {
+    order: 0;
+    grid-template-columns: auto;
+    width: auto;
+  }
+  .overview.has-card > .record-actions {
+    grid-area: 1 / 2;
+  }
+  .record-actions button {
+    padding-inline: 1rem;
+    white-space: nowrap;
+  }
+}
 @media (min-width: 1200px) {
   .overview.has-card {
-    grid-template-columns: 17rem minmax(0, 1fr);
+    grid-template-columns: 17rem minmax(0, 1fr) 11.5rem;
+  }
+  .overview.has-card > dl {
+    grid-column: auto;
+  }
+  .overview.has-card > .record-actions {
+    grid-area: 1 / 3;
   }
 }
 @media (min-width: 1024px) {
@@ -233,20 +243,12 @@
   }
 }
 
-.activity {
-  display: grid;
-  gap: 1.25rem;
-  align-items: start;
-}
 .class-panels {
   display: grid;
   gap: 1.25rem;
   align-items: start;
 }
 @media (min-width: 1024px) {
-  .activity {
-    grid-template-columns: 1.4fr 1fr;
-  }
   .class-panels {
     grid-template-columns: 1fr 1.25fr;
   }
@@ -429,4 +431,15 @@ progress::-moz-progress-bar {
     max-height: none;
     overflow: visible;
   }
+}
+
+/* The D-groups someone leads, inside their page */
+.leads {
+  display: grid;
+  gap: 1.25rem;
+  width: 100%;
+}
+.leads > * {
+  width: 100%;
+  max-width: none;
 }

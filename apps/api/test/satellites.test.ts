@@ -292,32 +292,34 @@ test('a leader writes down meetings, and people who stay away show as late', asy
   );
   ok(await leader.client.post(`/dgroups/${id}/members`, { attendeeId: came.id, credential: came.token }));
 
-  const activity = async (query = '') =>
-    ok(await boss.client.get(`/dgroup-activity?${query}`)).items as Row[];
-  const row = async () => (await activity('q=came'))[0]!;
-  assert.deepEqual([(await row()).late, (await row()).dgroup], [false, { id, name: 'Charlie group' }]);
-  const late = ids(await activity('show=late'));
+  const people = async (query: string, by = boss.client) =>
+    ok(await by.get(`/attendees?${query}`)).items as Row[];
+  const row = async () => (await people('q=came'))[0]!;
+  const shown = async (show: string) => ids(await people(`show=${show}`));
+  assert.deepEqual([(await row()).dgroupLate, (await row()).dgroup], [false, { id, name: 'Charlie group' }]);
+  const late = await shown('dgroup-late');
   assert.ok(late.includes(stranger.id) && !late.includes(came.id) && !late.includes(leader.attendeeId));
-  const none = ids(await activity('show=none'));
-  assert.ok(none.includes(stranger.id) && !none.includes(leader.attendeeId));
-  const totals = ok(await boss.client.get('/dgroup-overview'));
-  assert.deepEqual([totals.members, totals.active, totals.dgroups.length], [1, 2, 1]);
-  assert.equal(totals.people, (await activity()).length);
+  const lately = await shown('at-dgroup');
+  assert.ok(lately.includes(came.id) && !lately.includes(stranger.id));
+  const none = await shown('no-dgroup');
+  assert.ok(none.includes(stranger.id) && !none.includes(leader.attendeeId) && !none.includes(came.id));
+  assert.deepEqual(await shown('leaders'), [leader.attendeeId]);
+  assert.deepEqual(await shown('leaders-late'), []);
 
   // Each satellite decides how long is too long.
   await w.owner.query(`UPDATE dgroup_meetings SET met_at = now() - interval '4 months' WHERE id = $1`, [
     first,
   ]);
-  assert.equal((await row()).late, true);
+  assert.equal((await row()).dgroupLate, true);
   await w.owner.query('UPDATE branches SET dgroup_warning_months = 6 WHERE id = $1', [c]);
-  assert.equal((await row()).late, false);
+  assert.equal((await row()).dgroupLate, false);
   assert.equal(ok(await w.admin.get(`/attendees/${came.id}`)).dgroupLate, false);
   ok(await leader.client.post(`/dgroups/${id}/meetings/${first}/delete`));
-  assert.deepEqual([(await row()).lastDgroupAt, (await row()).late], [null, true]);
+  assert.deepEqual([(await row()).lastDgroupAt, (await row()).dgroupLate], [null, true]);
 
-  expectError(await leader.client.get('/dgroup-activity'), 'FORBIDDEN');
-  assert.ok(!ids(ok(await adminA.client.get('/dgroup-activity')).items).includes(came.id));
-  assert.ok(!ok(await adminA.client.get('/dgroup-overview')).dgroups.some((g: Row) => g.id === id));
+  assert.deepEqual(await shown('leaders-late'), [leader.attendeeId]);
+  expectError(await leader.client.get('/attendees'), 'FORBIDDEN');
+  assert.ok(!ids(await people('show=dgroup-late', adminA.client)).includes(came.id));
 });
 
 test('ministries belong to one satellite, and only its managers hand out event access', async () => {

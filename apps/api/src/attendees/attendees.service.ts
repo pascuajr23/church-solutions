@@ -75,7 +75,14 @@ const SEARCH: Permission[] = [
 const SHOW: Record<string, string> = {
   staff: `EXISTS (SELECT 1 FROM users u WHERE u.attendee_id = a.id AND u.status = 'active')`,
   volunteers: `(EXISTS (SELECT 1 FROM ministry_members m WHERE m.attendee_id = a.id) OR EXISTS (SELECT 1 FROM session_volunteers v WHERE v.attendee_id = a.id))`,
-  'no-dgroup': 'NOT EXISTS (SELECT 1 FROM dgroup_members m WHERE m.attendee_id = a.id)',
+  // Leaders are in one too, also at the top of the tree.
+  'no-dgroup': `a.status = 'active' AND NOT EXISTS (SELECT 1 FROM dgroup_members m WHERE m.attendee_id = a.id) AND NOT EXISTS (SELECT 1 FROM dgroups g WHERE g.leader_attendee_id = a.id)`,
+  'at-dgroup': `a.status = 'active' AND NOT ${dgroupLate('a')}`,
+  'dgroup-late': `a.status = 'active' AND ${dgroupLate('a')}`,
+  leaders: 'EXISTS (SELECT 1 FROM dgroups g WHERE g.leader_attendee_id = a.id)',
+  'leaders-late': `EXISTS (SELECT 1 FROM dgroups g JOIN branches gb ON gb.id = g.branch_id WHERE g.leader_attendee_id = a.id AND NOT EXISTS (
+    SELECT 1 FROM dgroup_meetings t WHERE t.dgroup_id = g.id AND t.met_at >= now() - make_interval(months => gb.dgroup_warning_months)))`,
+  'glc-done': `EXISTS (SELECT 1 FROM glc_enrollments n WHERE n.attendee_id = a.id AND n.status = 'completed')`,
 };
 
 function present(row: Row): Attendee {

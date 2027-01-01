@@ -1,4 +1,4 @@
-import type { Attendee, DgroupActivity, IssuedId, MyMinistry, Page } from '@church/api-contract';
+import type { Attendee, IssuedId, MyMinistry, Page } from '@church/api-contract';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useDeferredValue, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
@@ -7,7 +7,7 @@ import { CardWithActions } from '../components/IdCard';
 import { NewAttendeeForm } from '../components/NewAttendeeForm';
 import { Split } from '../components/Split';
 import { ErrorBanner, Headline, Skeleton } from '../components/ui';
-import { PeopleTools } from '../dgroups/PeopleTools';
+import { shortDate } from '../lib';
 import { useCan, useSettings } from '../session';
 import { AttendeePage } from './AttendeePage';
 import '../people.css';
@@ -21,7 +21,9 @@ interface Row {
   hint: string;
   badges: [tone: string, text: string][];
 }
-function rowOf(a: Attendee): Row {
+/** The choices about D-groups, which open that part of a person and show when they last came. */
+const DGROUP = ['leaders', 'leaders-late', 'at-dgroup', 'dgroup-late', 'no-dgroup'];
+function rowOf(a: Attendee, dgroups: boolean): Row {
   const badges: Row['badges'] = [];
   if (a.status !== 'active') badges.push(['bad', a.status === 'erased' ? 'Erased' : 'Inactive']);
   if (a.ministries.length) badges.push(['plain', 'Volunteer']);
@@ -29,25 +31,21 @@ function rowOf(a: Attendee): Row {
   return {
     id: a.id,
     name: `${a.firstName} ${a.lastName}`,
-    hint: [a.churchId, a.otherSatellite].filter(Boolean).join(', '),
+    hint: [
+      a.churchId,
+      a.otherSatellite,
+      dgroups && (a.dgroup?.name ?? 'in no D-group'),
+      dgroups && (a.lastDgroupAt ? `last came ${shortDate(a.lastDgroupAt)}` : 'never came'),
+    ]
+      .filter(Boolean)
+      .join(', '),
     badges,
   };
 }
-const lateRow = (a: DgroupActivity): Row => ({
-  id: a.attendeeId,
-  name: a.displayName,
-  hint: `${a.churchId}, ${a.dgroup?.name ?? 'no D-group'}`,
-  badges: a.volunteer ? [['plain', 'Volunteer']] : [],
-});
-const mapPage = <T,>({ items, nextCursor }: Page<T>, row: (item: T) => Row): Page<Row> => ({
-  items: items.map(row),
-  nextCursor,
-});
-
 /** Everyone on the left, and the person who is open on the right. /attendees/new adds someone. */
 export function AttendeesPage() {
   const { id } = useParams();
-  if (!useCan()('attendee.read')) return <Navigate to="/dgroups" replace />;
+  if (!useCan()('attendee.read')) return <Navigate to="/events" replace />;
   return (
     <div className="people">
       <Split label="People" list={<PeopleList openId={id} />}>
@@ -62,12 +60,10 @@ function PeopleList({ openId }: { openId?: string }) {
   const [term, setTerm] = useState('');
   const q = useDeferredValue(term);
   const [show, setShow] = useState('');
-  const list = useInfiniteQuery<Page<Row>, ApiError, Row[], string[], string | undefined>({
+  const dgroups = DGROUP.includes(show);
+  const list = useInfiniteQuery<Page<Attendee>, ApiError, Attendee[], string[], string | undefined>({
     queryKey: ['listAttendees', q, show],
-    queryFn: async ({ pageParam: cursor }) =>
-      show === 'late'
-        ? mapPage(await call<Page<DgroupActivity>>('dgroupActivity', { query: { q, show, cursor } }), lateRow)
-        : mapPage(await call<Page<Attendee>>('listAttendees', { query: { q, show, cursor } }), rowOf),
+    queryFn: ({ pageParam: cursor }) => call('listAttendees', { query: { q, show, cursor } }),
     initialPageParam: undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     select: (data) => data.pages.flatMap((p) => p.items),
@@ -75,7 +71,6 @@ function PeopleList({ openId }: { openId?: string }) {
   });
   return (
     <>
-      <PeopleTools />
       <div className="title-row">
         <Headline>Our people</Headline>
         {can('attendee.create') && (
@@ -95,8 +90,14 @@ function PeopleList({ openId }: { openId?: string }) {
             <option value="">Everyone</option>
             <option value="volunteers">Volunteers</option>
             <option value="staff">With a sign-in</option>
-            <option value="no-dgroup">Without a D-group</option>
-            {can('dgroup.manage') && <option value="late">Not at a D-group lately</option>}
+            <option value="glc-done">Finished a GLC course</option>
+            <optgroup label="D-groups">
+              <option value="leaders">D-group leaders</option>
+              <option value="leaders-late">Leaders without a recent meeting</option>
+              <option value="at-dgroup">At a D-group lately</option>
+              <option value="dgroup-late">Not at a D-group lately</option>
+              <option value="no-dgroup">Without a D-group</option>
+            </optgroup>
           </select>
         </label>
       </div>
@@ -110,21 +111,27 @@ function PeopleList({ openId }: { openId?: string }) {
         </p>
       )}
       <ul className="people-list">
-        {list.data?.map((p) => (
-          <li key={p.id}>
-            <Link to={`/attendees/${p.id}`} aria-current={p.id === openId ? 'page' : undefined}>
-              <span className="who">
-                <strong>{p.name}</strong>
-                <span className="hint">{p.hint}</span>
-              </span>
-              {p.badges.map(([tone, text]) => (
-                <span key={text} className={`status ${tone}`}>
-                  {text}
+        {list.data
+          ?.map((a) => rowOf(a, dgroups))
+          .map((p) => (
+            <li key={p.id}>
+              <Link
+                to={`/attendees/${p.id}`}
+                state={dgroups ? { tab: 'D-group' } : undefined}
+                aria-current={p.id === openId ? 'page' : undefined}
+              >
+                <span className="who">
+                  <strong>{p.name}</strong>
+                  <span className="hint">{p.hint}</span>
                 </span>
-              ))}
-            </Link>
-          </li>
-        ))}
+                {p.badges.map(([tone, text]) => (
+                  <span key={text} className={`status ${tone}`}>
+                    {text}
+                  </span>
+                ))}
+              </Link>
+            </li>
+          ))}
       </ul>
       {list.hasNextPage && (
         <button disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>

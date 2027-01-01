@@ -28,7 +28,7 @@ export function MinistriesPanel({ person }: { person: AttendeeDetail }) {
               <li key={m.id}>
                 <div>
                   {editable ? (
-                    <Link to={`/ministries/${m.id}`}>{editable.name}</Link>
+                    <Link to={`/satellite/ministries/${m.id}`}>{editable.name}</Link>
                   ) : (
                     <strong>{m.name}</strong>
                   )}

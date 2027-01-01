@@ -1,12 +1,13 @@
-import type { AttendeeDetail, Dgroup, DgroupSummary } from '@church/api-contract';
+import type { AttendeeDetail, Dgroup, DgroupMeeting, DgroupSummary } from '@church/api-contract';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useAction, useApi } from '../../api';
-import { Banner, Dialog, ErrorBanner } from '../../components/ui';
+import { Banner, Dialog, ErrorBanner, Loaded } from '../../components/ui';
 import { DgroupDialog } from '../../dgroups/DgroupDialog';
+import { LedGroups } from '../../dgroups/DgroupPage';
 import { memberCount } from '../../dgroups/DgroupsPage';
 import { lastDgroup } from '../../dgroups/lastDgroup';
-import { shortDate } from '../../lib';
+import { longDate, shortDate } from '../../lib';
 import { useCan, useMe } from '../../session';
 
 /** The group someone is in, with its leader. Only for people who may open that group. */
@@ -61,21 +62,21 @@ export function DgroupPanel({ person }: { person: AttendeeDetail }) {
           </div>
         )}
       </section>
-      <section className="panel">
-        <h2>Leads</h2>
-        {person.leads.length ? (
-          <ul className="rows">
-            {person.leads.map((g) => (
-              <li key={g.id}>
-                <div>{nameOf(g)}</div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="hint">Leads no D-group.{mayLead && ' Making one makes this person its leader.'}</p>
-        )}
-        {mayLead && <button onClick={() => setMode('new')}>Make a D-group</button>}
-      </section>
+      {group?.canEdit && <Came person={person} group={group} />}
+      {mine.length > 0 && person.leads.length > 0 ? (
+        <div className="leads">
+          <LedGroups groups={person.leads} />
+        </div>
+      ) : (
+        person.leads.length > 0 && <p>Leads {person.leads.map((g) => g.name).join(', ')}.</p>
+      )}
+      {mayLead && (
+        <p>
+          <button onClick={() => setMode('new')}>
+            {person.leads.length ? 'Make another D-group' : `Make ${person.firstName} a D-group leader`}
+          </button>
+        </p>
+      )}
       {mode === 'new' && (
         <DgroupDialog
           leads={{ id: person.id, name: full, branchId: person.branchId }}
@@ -101,6 +102,49 @@ export function DgroupPanel({ person }: { person: AttendeeDetail }) {
         </Dialog>
       )}
     </>
+  );
+}
+
+/** Which meetings of their group they came to, since they joined it. */
+function Came({ person, group }: { person: AttendeeDetail; group: Dgroup }) {
+  const [all, setAll] = useState(false);
+  const joined = group.members.find((m) => m.attendeeId === person.id)?.joinedAt ?? '';
+  const meetings = useApi<DgroupMeeting[]>('dgroupMeetings', { id: group.id });
+  return (
+    <section className="panel">
+      <h2>D-group activity</h2>
+      <Loaded of={meetings}>
+        {(list) => {
+          const own = list.filter((m) => m.metAt >= joined || m.attendeeIds.includes(person.id));
+          const came = own.filter((m) => m.attendeeIds.includes(person.id)).length;
+          return own.length ? (
+            <>
+              <p>
+                Came to {came} of {own.length} {own.length === 1 ? 'meeting' : 'meetings'} of {group.name}.
+              </p>
+              <ul className="rows">
+                {own.slice(0, all ? undefined : 5).map((m) => (
+                  <li key={m.id}>
+                    <div>
+                      <strong>{m.topic}</strong>
+                      <span className="hint">{longDate(m.metAt)}</span>
+                    </div>
+                    {m.attendeeIds.includes(person.id) ? (
+                      <span className="status good">Came</span>
+                    ) : (
+                      <span className="status plain">Did not come</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {!all && own.length > 5 && <button onClick={() => setAll(true)}>Show all {own.length}</button>}
+            </>
+          ) : (
+            <p className="hint">No meeting was logged since {person.firstName} joined.</p>
+          );
+        }}
+      </Loaded>
+    </section>
   );
 }
 

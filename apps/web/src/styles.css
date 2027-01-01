@@ -973,15 +973,27 @@ section > :is(dl, table, form) {
   box-shadow: var(--lift);
 }
 
-.id-card {
-  width: 100%;
-  max-width: 23rem;
+/* A credit card standing up, 54 by 85.6 mm. Everything inside is measured against its width (cqw),
+   so it looks the same at every size. savePicture draws the same measures.
+   Named twice, because pages set the width of what is directly in them. */
+.id-card.id-card {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  box-sizing: border-box;
+  width: min(17rem, 100%);
+  aspect-ratio: 54 / 85.6;
   margin-inline: auto;
   border: 1px solid var(--line);
-  border-radius: 28px;
+  border-radius: 5.9% / 3.7%;
   overflow: hidden;
   background: #fff;
   box-shadow: var(--lift);
+}
+.id-card .window {
+  flex: none;
+  height: 22cqw;
 }
 .window {
   display: block;
@@ -998,29 +1010,43 @@ section > :is(dl, table, form) {
   height: 24px;
 }
 .id-body {
-  display: grid;
-  justify-items: center;
-  gap: 0.35rem;
-  padding: 1.1rem 1.25rem 1.4rem;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6cqw;
   text-align: center;
 }
 .id-church {
-  font-size: 0.95rem;
+  font-size: 5cqw;
+  line-height: 1.3;
   color: var(--muted);
 }
 .id-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   font-family: var(--display);
-  font-size: 1.75rem;
+  font-size: 9cqw;
   font-weight: 600;
   letter-spacing: -0.03em;
-  line-height: 1.1;
+  line-height: 1.15;
   overflow-wrap: anywhere;
 }
+.id-name.long {
+  font-size: 7cqw;
+}
 .id-number {
-  font-size: 1.25rem;
+  font-size: 7cqw;
   font-weight: 700;
+  line-height: 1.3;
   letter-spacing: 0.03em;
   white-space: nowrap;
+}
+.id-card .qr {
+  width: 62cqw;
 }
 .qr {
   width: 100%;
@@ -1033,8 +1059,8 @@ section > :is(dl, table, form) {
   width: 220px;
 }
 .barcode {
-  max-width: 100%;
-  height: 40px;
+  width: 86cqw;
+  height: 11cqw;
 }
 .scanner {
   width: 100%;
@@ -1259,8 +1285,8 @@ section > :is(dl, table, form) {
     padding: 0;
     box-shadow: none;
   }
-  .id-card {
-    width: 86mm;
+  .id-card.id-card {
+    width: 54mm;
     margin: 0;
     box-shadow: none;
     break-inside: avoid;

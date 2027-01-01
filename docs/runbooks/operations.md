@@ -82,7 +82,6 @@ Measured on 1 January 2027 on one Mac, with 141 satellites, 300,000 people and 9
 
 - 100 users without a pause between requests: 257 requests a second, no errors.
 - 400 users who pause 3 seconds: most pages answered in 7 to 20 ms, one dropped connection.
-- The slowest page is the D-group overview of the whole church, about 1.3 seconds.
 - The app used about 200 MB of memory.
 
 The live server is slower and shared with other services, so measure again before many satellites join.

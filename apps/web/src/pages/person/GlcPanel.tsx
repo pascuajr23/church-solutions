@@ -8,7 +8,8 @@ export const GlcPanel = ({ person }: { person: AttendeeDetail }) => (
       <GlcRecords records={person.glc} home={person.branchName} />
     ) : (
       <p className="hint">
-        {person.firstName} has not taken a GLC class yet. Add students from the class itself.
+        {person.firstName} has not taken a GLC class yet. Students are added on the class itself, under
+        Events.
       </p>
     )}
   </section>

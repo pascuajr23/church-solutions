@@ -1,7 +1,7 @@
-import type { Branch } from '@church/api-contract';
-import { useAction } from '../api';
+import type { Branch, MinistrySummary } from '@church/api-contract';
+import { useAction, useApi } from '../api';
 import { Sections } from '../components/Sections';
-import { Banner, ErrorBanner, Field, Loaded } from '../components/ui';
+import { Banner, ErrorBanner, Field, Loaded, Skeleton } from '../components/ui';
 import { fieldText } from '../lib';
 import { Ministries } from '../ministries/MinistriesPage';
 import { useBranches, useCan, useHere } from '../session';
@@ -13,6 +13,9 @@ import { Accounts } from './UsersPage';
 export function SatellitePage() {
   const can = useCan();
   const here = useHere();
+  const ministries = useApi<MinistrySummary[]>('listMinistries');
+  const mayMinistries =
+    can('ministry.manage') || ministries.data?.some((m) => m.canEdit && m.branchId === here?.id);
   if (!here)
     return (
       <Banner tone="info">
@@ -31,7 +34,7 @@ export function SatellitePage() {
       label: 'Locations',
       content: <Locations key={here.id} placeId={here.id} />,
     },
-    can('ministry.manage') && {
+    mayMinistries && {
       key: 'ministries',
       label: 'Ministries',
       content: <Ministries key={here.id} placeId={here.id} />,
@@ -51,6 +54,8 @@ export function SatellitePage() {
     },
     can('audit.read') && { key: 'audit', label: 'Audit log', content: <AuditLog /> },
   ].filter((s) => !!s);
+  // Ministry heads have nothing else here, and that is only known once the ministries are.
+  if (!sections.length && ministries.isPending) return <Skeleton />;
   return <Sections title={`${here.name} settings`} base="/satellite" sections={sections} />;
 }
 

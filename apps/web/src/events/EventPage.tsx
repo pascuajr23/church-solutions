@@ -37,7 +37,7 @@ export function EventPage() {
   );
 }
 
-function SideList({ open }: { open: string }) {
+export function SideList({ open }: { open: string }) {
   const [q, setQ] = useState('');
   const [when, setWhen] = useState<When>('upcoming');
   return (

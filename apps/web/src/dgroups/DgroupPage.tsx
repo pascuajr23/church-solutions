@@ -9,16 +9,39 @@ import { useCan, useMe } from '../session';
 import { DgroupDialog } from './DgroupDialog';
 import { Branches, buildTree, memberCount, type Node } from './DgroupsPage';
 import { Meetings } from './Meetings';
-import { PeopleTools } from './PeopleTools';
 import { ScanPerson } from './ScanPerson';
 import '../people.css';
 
+/** One group by itself, for the way up and down the tree. Otherwise it is part of its leader's page. */
 export function DgroupPage() {
   const { id = '' } = useParams();
+  const navigate = useNavigate();
+  return <GroupView id={id} onDeleted={() => void navigate('/dgroups')} />;
+}
+
+const GroupView = ({ id, onDeleted }: { id: string; onDeleted?: () => void }) => (
+  <Loaded of={useApi<Dgroup>('getDgroup', { id })}>
+    {(group) => <Details key={group.id} group={group} onDeleted={onDeleted} />}
+  </Loaded>
+);
+
+/** The groups someone leads, one at a time. */
+export function LedGroups({ groups }: { groups: { id: string; name: string }[] }) {
+  const [id, setId] = useState('');
+  const open = groups.find((g) => g.id === id) ?? groups[0];
   return (
-    <Loaded of={useApi<Dgroup>('getDgroup', { id })}>
-      {(group) => <Details key={group.id} group={group} />}
-    </Loaded>
+    <>
+      {groups.length > 1 && (
+        <div className="tabs" role="group" aria-label="D-groups">
+          {groups.map((g) => (
+            <button key={g.id} aria-pressed={g === open} onClick={() => setId(g.id)}>
+              {g.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {open && <GroupView key={open.id} id={open.id} />}
+    </>
   );
 }
 
@@ -29,10 +52,9 @@ const findNode = (nodes: Node[], id: string): Node | undefined => {
   }
 };
 
-function Details({ group }: { group: Dgroup }) {
+function Details({ group, onDeleted }: { group: Dgroup; onDeleted?: () => void }) {
   const params = { id: group.id };
   const can = useCan();
-  const navigate = useNavigate();
   const [mode, setMode] = useState<'view' | 'edit' | 'delete'>('view');
   const [removing, setRemoving] = useState<Dgroup['members'][number] | null>(null);
   const all = useApi<DgroupSummary[]>('listDgroups').data ?? [];
@@ -41,22 +63,22 @@ function Details({ group }: { group: Dgroup }) {
   const several = useMe().places.length > 1;
   const person = (id: string, name: string) =>
     can('attendee.read') ? <Link to={`/attendees/${id}`}>{name}</Link> : <strong>{name}</strong>;
-  const destroy = useAction('deleteDgroup', () => void navigate('/dgroups'));
+  const destroy = useAction('deleteDgroup', onDeleted);
   const remove = useAction('removeDgroupMember', () => setRemoving(null));
   return (
     <>
-      <PeopleTools />
       <div className="title-row">
         <div>
-          <h1>{group.name}</h1>
+          <h2>{group.name}</h2>
           <p className="hint">
-            {[
-              group.leaderName ? `Led by ${group.leaderName}` : 'No leader',
-              group.meeting,
-              several && group.branchName,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
+            {/* On the leader's own page their name is already at the top. */}
+            {onDeleted &&
+              (group.leaderId ? (
+                <>Led by {person(group.leaderId, group.leaderName ?? '')}. </>
+              ) : (
+                'No leader. '
+              ))}
+            {[group.meeting, several && group.branchName].filter(Boolean).join(' · ')}
           </p>
           {parent && (
             <p className="hint">
@@ -104,10 +126,12 @@ function Details({ group }: { group: Dgroup }) {
           {group.canEdit && <AddMember group={group} />}
         </section>
       </div>
-      <section>
-        <h2>Groups under this one</h2>
-        {below.length ? <Branches nodes={below} /> : <p>None of its members lead a D-group yet.</p>}
-      </section>
+      {below.length > 0 && (
+        <section>
+          <h2>Groups under this one</h2>
+          <Branches nodes={below} />
+        </section>
+      )}
       {mode === 'edit' && <DgroupDialog group={group} onClose={() => setMode('view')} />}
       {mode === 'delete' && (
         <Dialog

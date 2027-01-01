@@ -161,7 +161,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     if (!(start < end) || end - start > 100 * 86_400_000) throw new AppError('VALIDATION_FAILED');
     const { access, id, attendeeId } = ctx.actor;
     return this.db.query<CalendarEntry>(
-      `SELECT e.id AS event_id, e.name AS event_name, s.id AS session_id, s.name AS session_name, e.location_text, s.starts_at, s.ends_at,
+      `SELECT NULL::uuid AS glc_class_id, e.id AS event_id, e.name AS event_name, s.id AS session_id, s.name AS session_name, e.location_text, s.starts_at, s.ends_at,
          e.status, e.recurring, EXISTS (SELECT 1 FROM session_volunteers v WHERE v.session_id = s.id AND v.attendee_id = $5) AS serving
        FROM event_sessions s JOIN events e ON e.id = s.event_id
        WHERE s.starts_at < $2 AND s.ends_at > $1 AND (
@@ -169,7 +169,12 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
              OR e.id IN (SELECT event_id FROM event_registrations WHERE attendee_id = $5 AND status = 'registered')))
            OR (e.status = 'draft' AND e.branch_id = ANY($6) AND e.branch_id = ANY($7)
              AND (e.branch_id = ANY($3) OR e.id IN (SELECT event_id FROM event_staff WHERE user_id = $4))))
-       ORDER BY s.starts_at, lower(e.name), s.id`,
+       UNION ALL
+       SELECT c.id, NULL, c.name, s.id, s.topic, COALESCE(c.location_text, l.name), s.starts_at, s.ends_at, 'published', false, false
+       FROM glc_sessions s JOIN glc_classes c ON c.id = s.class_id LEFT JOIN locations l ON l.id = c.location_id
+       WHERE s.starts_at < $2 AND s.ends_at > $1 AND c.status <> 'cancelled' AND (c.branch_id = ANY($8) OR c.teacher_id = $5
+         OR EXISTS (SELECT 1 FROM glc_enrollments n WHERE n.class_id = c.id AND n.attendee_id = $5 AND n.status <> 'dropped'))
+       ORDER BY starts_at, event_name, session_id`,
       [
         new Date(start),
         new Date(end),
@@ -178,6 +183,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         attendeeId,
         access.around,
         access.units('event.read'),
+        access.units('glc.manage'),
       ],
     );
   }

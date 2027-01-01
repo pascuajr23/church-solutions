@@ -1,26 +1,16 @@
 import type { MinistrySummary } from '@church/api-contract';
 import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useAction, useApi } from '../api';
-import { Dialog, Field, Headline, Loaded } from '../components/ui';
+import { Dialog, Field, Loaded } from '../components/ui';
 import { fieldText } from '../lib';
 import { useCan } from '../session';
 
 const members = (n: number) => `${n} ${n === 1 ? 'member' : 'members'}`;
 
-/** For ministry heads. Whoever manages the satellite finds the same list in its settings. */
-export function MinistriesPage() {
-  if (useCan()('ministry.manage')) return <Navigate to="/satellite/ministries" replace />;
-  return (
-    <>
-      <Headline>Our ministries</Headline>
-      <List />
-    </>
-  );
-}
-
 /** The ministries of one satellite. */
 export function Ministries({ placeId }: { placeId: string }) {
+  const can = useCan();
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
   return (
@@ -29,35 +19,37 @@ export function Ministries({ placeId }: { placeId: string }) {
         <div>
           <h2>Ministries</h2>
           <p>
-            Each has its own roles, and heads who approve who serves. Choose members and heads on a person's
-            page under People.
+            Each has its own roles, and heads who approve who serves. Open one to choose its members and
+            heads.
           </p>
         </div>
-        <button className="primary" onClick={() => setAdding(true)}>
-          New ministry
-        </button>
+        {can('ministry.manage') && (
+          <button className="primary" onClick={() => setAdding(true)}>
+            New ministry
+          </button>
+        )}
       </div>
       <List placeId={placeId} />
       {adding && (
         <MinistryDialog
           placeId={placeId}
           onClose={() => setAdding(false)}
-          onCreated={(id) => void navigate(`/ministries/${id}`)}
+          onCreated={(id) => void navigate(`/satellite/ministries/${id}`)}
         />
       )}
     </>
   );
 }
 
-const List = ({ placeId }: { placeId?: string }) => (
+const List = ({ placeId }: { placeId: string }) => (
   <Loaded of={useApi<MinistrySummary[]>('listMinistries')}>
     {(all) => {
-      const list = all.filter((m) => !placeId || m.branchId === placeId);
+      const list = all.filter((m) => m.branchId === placeId);
       return list.length ? (
         <ul className="cards">
           {list.map((m) => (
             <li key={m.id} className="panel">
-              <h3>{m.canEdit ? <Link to={`/ministries/${m.id}`}>{m.name}</Link> : m.name}</h3>
+              <h3>{m.canEdit ? <Link to={`/satellite/ministries/${m.id}`}>{m.name}</Link> : m.name}</h3>
               <p>{m.roles.join(', ')}</p>
               <p className="hint">
                 {m.heads.length ? `Led by ${m.heads.join(', ')}` : 'No head yet'}

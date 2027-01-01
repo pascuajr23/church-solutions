@@ -1,11 +1,11 @@
 import type { DgroupSummary, OpenDgroup } from '@church/api-contract';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { useAction, useApi } from '../api';
 import { ErrorBanner, Headline, Loaded } from '../components/ui';
-import { useCan } from '../session';
+import { useMe } from '../session';
 import { DgroupDialog } from './DgroupDialog';
-import { PeopleTools } from './PeopleTools';
+import { LedGroups } from './DgroupPage';
 import '../people.css';
 
 export interface Node {
@@ -49,40 +49,36 @@ export const Branches = ({ nodes }: { nodes: Node[] }) => (
   </ul>
 );
 
+/** What the signed-in person leads and belongs to. Everyone may lead one. */
 export function DgroupsPage() {
-  const can = useCan();
-  const navigate = useNavigate();
+  const me = useMe();
   const [adding, setAdding] = useState(false);
-  const [term, setTerm] = useState('');
   return (
-    <>
-      <PeopleTools />
+    <div className="person">
       <div className="title-row">
-        <Headline>Our D-groups</Headline>
+        <Headline>My D-group</Headline>
         <button className="primary" onClick={() => setAdding(true)}>
-          {can('dgroup.manage') ? 'New D-group' : 'Start a D-group'}
+          Start a D-group
         </button>
       </div>
       <Loaded of={useApi<DgroupSummary[]>('listDgroups')}>
-        {(groups) =>
-          groups.length ? (
-            <>
-              <p>A group sits under the D-group its leader is a member of.</p>
-              {groups.length > MANY && <Search term={term} onChange={setTerm} />}
-              <Branches nodes={buildTree(term ? groups.filter((g) => has(g, term)) : groups)} />
-            </>
-          ) : can('dgroup.manage') ? (
-            <p>No D-groups yet. Create the first one, then add its members.</p>
+        {(all) => {
+          const mine = all.filter((g) => g.leaderId === me.attendeeId);
+          return mine.length ? (
+            <LedGroups groups={mine} />
           ) : (
             <p>You do not lead a D-group yet. Start one and add people to it, or join one below.</p>
-          )
-        }
+          );
+        }}
       </Loaded>
       <Join />
       {adding && (
-        <DgroupDialog onClose={() => setAdding(false)} onCreated={(id) => void navigate(`/dgroups/${id}`)} />
+        <DgroupDialog
+          leads={{ id: me.attendeeId, name: me.fullName, branchId: me.home.id }}
+          onClose={() => setAdding(false)}
+        />
       )}
-    </>
+    </div>
   );
 }
 

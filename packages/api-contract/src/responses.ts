@@ -232,31 +232,6 @@ export interface DgroupMeeting {
   attendeeIds: string[];
   recordedBy: string | null;
 }
-export interface DgroupActivity {
-  id: string;
-  attendeeId: string;
-  churchId: string;
-  displayName: string;
-  dgroup: { id: string; name: string } | null;
-  lastDgroupAt: string | null;
-  late: boolean;
-  /** Serves in at least one ministry. */
-  volunteer: boolean;
-}
-export interface DgroupOverview {
-  people: number;
-  members: number;
-  /** Came within the time their satellite allows. */
-  active: number;
-  dgroups: {
-    id: string;
-    name: string;
-    leaderName: string | null;
-    memberCount: number;
-    lastMetAt: string | null;
-    branchName: string;
-  }[];
-}
 export interface BackupFile {
   name: string;
   bytes: number;
@@ -554,7 +529,9 @@ export interface MyRegistrations {
 }
 /** One session of an event, for a calendar. */
 export interface CalendarEntry {
-  eventId: string;
+  /** A session of a GLC class, which is no event. Only its students, its teacher and the GLC heads there get it. */
+  glcClassId: string | null;
+  eventId: string | null;
   eventName: string;
   sessionId: string;
   sessionName: string | null;

@@ -1,7 +1,7 @@
 import type { AttendeeDetail, AttendeeSummary, Branch, IssuedId } from '@church/api-contract';
 import { useQuery } from '@tanstack/react-query';
-import { type FormEvent, type ReactNode, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { type ApiError, call, queryClient, useAction, useApi } from '../api';
 import { CardWithActions, Window } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
@@ -23,6 +23,10 @@ export function AttendeePage() {
   const { id = '' } = useParams();
   // Kept when another person is opened, to go through a list in one tab.
   const [tab, setTab] = useState('Overview');
+  const asked = (useLocation().state as { tab?: string } | null)?.tab;
+  useEffect(() => {
+    if (asked) setTab(asked);
+  }, [asked, id]);
   return (
     <div className="person">
       <p className="back no-print">
@@ -50,12 +54,14 @@ function Profile({
   const erased = person.status === 'erased';
   if (editing) return <Edit person={person} onClose={() => setEditing(false)} />;
 
-  const panels: [string, ReactNode][] = [['Overview', <Overview person={person} />]];
+  const panels: [string, ReactNode][] = [
+    ['Overview', <Overview person={person} onEdit={() => setEditing(true)} />],
+  ];
   if (!erased) {
     panels.push(['D-group', <DgroupPanel person={person} />]);
     panels.push(['Ministries', <MinistriesPanel person={person} />]);
     if (can('user.manage')) panels.push(['Account', <AccountPanel person={person} />]);
-    if (person.glc.length || can('glc.manage')) panels.push(['GLC', <GlcPanel person={person} />]);
+    panels.push(['GLC', <GlcPanel person={person} />]);
   }
   panels.push(['Events', <EventsPanel person={person} />]);
   const open = panels.find(([name]) => name === tab) ?? panels[0]!;
@@ -74,11 +80,6 @@ function Profile({
             {(several || person.otherSatellite) && `, ${person.branchName}`}
           </p>
         </div>
-        {!erased && !person.otherSatellite && can('attendee.write') && (
-          <div className="actions no-print">
-            <button onClick={() => setEditing(true)}>Edit details</button>
-          </div>
-        )}
       </div>
       <p className="badges no-print">
         {person.status !== 'active' && <Status value={person.status} />}
@@ -112,7 +113,7 @@ function Profile({
   );
 }
 
-function Overview({ person }: { person: AttendeeDetail }) {
+function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => void }) {
   const can = useCan();
   const erased = person.status === 'erased';
   const { data: group } = useDgroupOf(person);
@@ -177,7 +178,7 @@ function Overview({ person }: { person: AttendeeDetail }) {
             <dd>{person.consentRecordedAt ? shortDate(person.consentRecordedAt) : 'Not recorded'}</dd>
           </div>
         </dl>
-        {!erased && !person.otherSatellite && <RecordActions person={person} />}
+        {!erased && !person.otherSatellite && <RecordActions person={person} onEdit={onEdit} />}
       </section>
     </>
   );
@@ -206,8 +207,8 @@ function GuardianConsent({ person }: { person: AttendeeDetail }) {
   );
 }
 
-/** What is rarely needed, kept away from the everyday buttons. */
-function RecordActions({ person }: { person: AttendeeDetail }) {
+/** What can be done with the record itself, beside the details. */
+function RecordActions({ person, onEdit }: { person: AttendeeDetail; onEdit: () => void }) {
   const params = { id: person.id };
   const can = useCan();
   const navigate = useNavigate();
@@ -223,6 +224,22 @@ function RecordActions({ person }: { person: AttendeeDetail }) {
   if (!can('attendee.write', 'attendee.erase')) return null;
   return (
     <>
+      <div className="actions record-actions no-print">
+        {can('attendee.write') && (
+          <>
+            <button onClick={onEdit}>Edit details</button>
+            <button onClick={() => setMode('rotate')}>Issue new QR code</button>
+          </>
+        )}
+        {can('attendee.erase') && (
+          <>
+            {person.status === 'active' && (
+              <button onClick={() => setMode('merge')}>Merge a duplicate</button>
+            )}
+            <button onClick={() => setMode('erase')}>Delete person</button>
+          </>
+        )}
+      </div>
       {card && (
         <div className="person-id">
           <CardWithActions card={card} churchName={churchName}>
@@ -230,25 +247,6 @@ function RecordActions({ person }: { person: AttendeeDetail }) {
           </CardWithActions>
         </div>
       )}
-      <div className="quiet-actions no-print">
-        {can('attendee.write') && (
-          <button className="link" onClick={() => setMode('rotate')}>
-            Issue new QR code
-          </button>
-        )}
-        {can('attendee.erase') && (
-          <>
-            {person.status === 'active' && (
-              <button className="link" onClick={() => setMode('merge')}>
-                Merge a duplicate
-              </button>
-            )}
-            <button className="link" onClick={() => setMode('erase')}>
-              Delete person
-            </button>
-          </>
-        )}
-      </div>
       {mode === 'merge' && <Merge person={person} onClose={() => setMode('view')} />}
       {mode === 'rotate' && (
         <Dialog

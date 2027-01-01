@@ -3,10 +3,11 @@ import { type FormEvent, useState } from 'react';
 import { LocationCalendar } from '../admin/LocationCalendar';
 import { chosenPlace, useAction, useApi } from '../api';
 import { PersonPicker } from '../components/PersonPicker';
-import { Banner, ErrorBanner, Field } from '../components/ui';
+import { Banner, ErrorBanner, Field, Headline } from '../components/ui';
 import { timeRange } from '../components/When';
 import { addDays, fieldText, fromInput, longDate, toInput } from '../lib';
 import { useMe } from '../session';
+import '../people.css';
 
 interface Row {
   key: string;
@@ -110,7 +111,7 @@ export function ClassForm({ glc, onClose }: { glc?: GlcClass; onClose: (id?: str
   return (
     <>
       <form className="form class-form" onSubmit={submit}>
-        <h1>{glc ? `Edit ${glc.name}` : 'New GLC class'}</h1>
+        {glc ? <h1>Edit {glc.name}</h1> : <Headline>New GLC class</Headline>}
         <div className="pair">
           <div className="field">
             <label htmlFor="glc-course">Course</label>

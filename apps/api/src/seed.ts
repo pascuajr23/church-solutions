@@ -62,7 +62,7 @@ const ROLES: Record<string, Permission[]> = {
     'volunteer.manage',
     'ministry.manage',
   ],
-  'D-group Coordinator': ['attendee.search_limited', 'dgroup.manage'],
+  'D-group Coordinator': ['attendee.read', 'attendee.search_limited', 'dgroup.manage'],
   'Reports Viewer': ['event.read', 'event.all', 'report.view', 'report.export'],
   'GLC Head': ['attendee.search_limited', 'glc.manage'],
   'Facilities Manager': ['location.manage'],

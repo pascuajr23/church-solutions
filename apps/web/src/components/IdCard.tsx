@@ -61,57 +61,109 @@ export function QrImage({ text, label, size = 480 }: { text: string; label: stri
   );
 }
 
+const BARCODE = { format: 'CODE128', displayValue: false, height: 44, width: 2, margin: 0 };
+/** Longer names are set smaller, to fit on two lines. */
+const LONG = 26;
+
 export type Card = Pick<IssuedId, 'churchId' | 'displayName' | 'token'>;
 
 export function IdCard({ card, churchName }: { card: Card; churchName: string }) {
   const barcode = useRef<SVGSVGElement>(null);
   // In braces: JsBarcode returns an object, which React would call as a cleanup and crash the page.
   useEffect(() => {
-    JsBarcode(barcode.current, card.churchId, {
-      format: 'CODE128',
-      displayValue: false,
-      height: 44,
-      width: 1.6,
-      margin: 0,
-    });
+    JsBarcode(barcode.current, card.churchId, BARCODE);
   }, [card.churchId]);
   return (
     <article className="id-card" aria-label={`Church ID of ${card.displayName}`}>
       <Window churchId={card.churchId} />
       <div className="id-body">
         <p className="id-church">{churchName}</p>
-        <p className="id-name">{card.displayName}</p>
+        <p className={card.displayName.length > LONG ? 'id-name long' : 'id-name'}>{card.displayName}</p>
         <QrImage text={card.token} label="Personal QR code" />
         <p className="id-number">{card.churchId}</p>
-        <svg ref={barcode} className="barcode" aria-hidden="true" />
+        <svg ref={barcode} className="barcode" preserveAspectRatio="none" aria-hidden="true" />
       </div>
     </article>
   );
 }
 
-/** A picture in the photo gallery is the easiest thing to find again at the entrance. */
+function twoLines(g: CanvasRenderingContext2D, text: string, width: number) {
+  const words = text.split(' ');
+  let first = words.shift()!;
+  while (words.length && g.measureText(`${first} ${words[0]}`).width <= width) first += ` ${words.shift()}`;
+  return words.length ? [first, words.join(' ')] : [first];
+}
+
+/** A picture in the photo gallery is the easiest thing to find again at the entrance. It has the measures of .id-card. */
 export async function savePicture(card: Card, churchName: string) {
-  const canvas = Object.assign(document.createElement('canvas'), { width: 800, height: 1120 });
+  const WIDTH = 1080;
+  const HEIGHT = Math.round((WIDTH * 85.6) / 54);
+  /** One percent of the width, which is what cqw is on the page. */
+  const u = WIDTH / 100;
+  const canvas = Object.assign(document.createElement('canvas'), { width: WIDTH, height: HEIGHT });
   const g = canvas.getContext('2d')!;
   g.fillStyle = '#fff';
-  g.fillRect(0, 0, 800, 1120);
+  g.fillRect(0, 0, WIDTH, HEIGHT);
   const { parts, total } = panes(card.churchId);
-  for (const p of parts) {
+  g.strokeStyle = '#fff';
+  g.lineWidth = 8;
+  for (const [i, p] of parts.entries()) {
+    const lean = i ? p.lean * 0.4 : 0;
+    const next = (parts[i + 1]?.lean ?? 0) * 0.4;
+    const at = (x: number) => (x / total) * WIDTH;
     g.fillStyle = p.color;
-    g.fillRect((p.x / total) * 800, 0, (p.width / total) * 800 - 5, 110);
+    g.beginPath();
+    g.moveTo(at(p.x + lean), 0);
+    g.lineTo(at(p.x + p.width + next), 0);
+    g.lineTo(at(p.x + p.width - next), 22 * u);
+    g.lineTo(at(p.x - lean), 22 * u);
+    g.closePath();
+    g.fill();
+    g.stroke();
   }
   const qr = document.createElement('canvas');
-  await QRCode.toCanvas(qr, card.token, { width: 620, margin: 2 });
-  g.drawImage(qr, 90, 300);
-  g.fillStyle = '#0d0d0e';
+  await QRCode.toCanvas(qr, card.token, { width: Math.round(62 * u), margin: 2, errorCorrectionLevel: 'M' });
+  const barcode = document.createElement('canvas');
+  JsBarcode(barcode, card.churchId, BARCODE);
+
+  const body = "'Manrope Variable', sans-serif";
+  const font = (weight: number, size: number, family = body) => `${weight} ${size * u}px ${family}`;
+  const nameSize = card.displayName.length > LONG ? 7 : 9;
+  const nameFont = font(600, nameSize, `'Inter Tight Variable', ${body}`);
   g.textAlign = 'center';
-  const line = (text: string, y: number, weight: number, size: number) => {
-    g.font = `${weight} ${size}px "Manrope Variable", sans-serif`;
-    g.fillText(text, 400, y, 720);
+  g.textBaseline = 'middle';
+  g.font = nameFont;
+  const text = (value: string, fontOf: string, color: string) => (y: number, height: number) => {
+    g.font = fontOf;
+    g.fillStyle = color;
+    g.fillText(value, WIDTH / 2, y + height / 2, 88 * u);
   };
-  line(churchName, 175, 400, 32);
-  line(card.displayName, 250, 700, 56);
-  line(card.churchId, 1010, 700, 52);
+  const picture = (image: HTMLCanvasElement, width: number) => (y: number, height: number) => {
+    g.imageSmoothingEnabled = false;
+    g.drawImage(image, (WIDTH - width) / 2, y, width, height);
+  };
+  const names = twoLines(g, card.displayName, 88 * u);
+  const ink = '#0d0d0e';
+  const rows: [height: number, draw: (y: number, height: number) => void][] = [
+    [6.5 * u, text(churchName, font(400, 5), '#5c5853')],
+    [
+      names.length * nameSize * 1.15 * u,
+      (y, height) =>
+        names.forEach((n, i) =>
+          text(n, nameFont, ink)(y + (i * height) / names.length, height / names.length),
+        ),
+    ],
+    [62 * u, picture(qr, 62 * u)],
+    [9.1 * u, text(card.churchId, font(700, 7), ink)],
+    [11 * u, picture(barcode, 86 * u)],
+  ];
+  // The same room between all of them, as on the page.
+  const gap = (HEIGHT - (22 + 2 * 6) * u - rows.reduce((sum, [h]) => sum + h, 0)) / (rows.length - 1);
+  let y = (22 + 6) * u;
+  for (const [height, draw] of rows) {
+    draw(y, height);
+    y += height + gap;
+  }
   const link = Object.assign(document.createElement('a'), {
     href: canvas.toDataURL('image/png'),
     download: `church-id-${card.churchId}.png`,

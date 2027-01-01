@@ -5665,52 +5665,6 @@
         }
       }
     },
-    "/api/v1/dgroup-activity": {
-      "get": {
-        "operationId": "dgroupActivity",
-        "summary": "When each person last came to a D-group. Query: q, show (all, late, none), cursor",
-        "x-permission": "dgroup.manage",
-        "x-event-scoped": false,
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "400": {
-            "description": "VALIDATION_FAILED"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED"
-          },
-          "403": {
-            "description": "FORBIDDEN"
-          }
-        }
-      }
-    },
-    "/api/v1/dgroup-overview": {
-      "get": {
-        "operationId": "dgroupOverview",
-        "summary": "Totals and last meeting of every D-group",
-        "x-permission": "dgroup.manage",
-        "x-event-scoped": false,
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "400": {
-            "description": "VALIDATION_FAILED"
-          },
-          "401": {
-            "description": "UNAUTHENTICATED"
-          },
-          "403": {
-            "description": "FORBIDDEN"
-          }
-        }
-      }
-    },
     "/api/v1/glc/courses": {
       "get": {
         "operationId": "listGlcCourses",

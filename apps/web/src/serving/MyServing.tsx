@@ -105,7 +105,7 @@ const Pending = ({ mine }: { mine: MyVolunteering }) =>
     .filter((m) => m.pending)
     .map((m) => (
       <Banner key={m.id} tone="warn">
-        <Link to={`/ministries/${m.id}`}>
+        <Link to={`/satellite/ministries/${m.id}`}>
           {m.name}: {m.pending} {m.pending === 1 ? 'request is' : 'requests are'} waiting for you
         </Link>
       </Banner>
@@ -182,7 +182,11 @@ function Serving({ mine }: { mine: MyVolunteering }) {
               <ul className="ministry-list">
                 {mine.ministries.map((m) => (
                   <li key={m.id}>
-                    {m.isHead ? <Link to={`/ministries/${m.id}`}>{m.name}</Link> : <strong>{m.name}</strong>}{' '}
+                    {m.isHead ? (
+                      <Link to={`/satellite/ministries/${m.id}`}>{m.name}</Link>
+                    ) : (
+                      <strong>{m.name}</strong>
+                    )}{' '}
                     {m.isHead && <span className="status good">You lead it</span>}
                     {m.roles.length > 0 && <span className="hint">{m.roles.join(', ')}</span>}
                   </li>

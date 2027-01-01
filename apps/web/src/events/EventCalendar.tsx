@@ -58,9 +58,12 @@ export function EventCalendar() {
                           {e.serving && <small className="you"> You serve</small>}
                         </>
                       );
-                      const kind = e.serving ? 'serving' : e.recurring ? 'weekly' : '';
-                      return can('event.read') || e.serving ? (
-                        <Link key={e.sessionId} to={`/events/${e.eventId}`} className={kind}>
+                      const to = e.glcClassId
+                        ? can('glc.manage') && `/events/glc/${e.glcClassId}`
+                        : (can('event.read') || e.serving) && `/events/${e.eventId}`;
+                      const kind = e.serving ? 'serving' : e.recurring || e.glcClassId ? 'weekly' : '';
+                      return to ? (
+                        <Link key={e.sessionId} to={to} className={kind}>
                           {text}
                         </Link>
                       ) : (

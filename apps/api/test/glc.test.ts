@@ -228,3 +228,31 @@ test('dates with attendance stay, and a finished or cancelled class is closed fo
     ok(await status('open'));
   }
 });
+
+test('classes show in the calendar of their heads and students only, and finishing one shows on the person', async () => {
+  const id = await start(head.client, { name: 'Calendar class' });
+  const student = await w.staff('Volunteer', { home: naic });
+  ok(await w.admin.post(`/glc/classes/${id}/students`, { attendeeId: student.attendeeId }));
+  const seen = async (by: Client) =>
+    ok(await by.get(`/event-calendar?from=${inHours(-72)}&to=${inHours(72)}`)).filter(
+      (e: { glcClassId: string | null }) => e.glcClassId === id,
+    ).length;
+  assert.deepEqual([await seen(head.client), await seen(student.client)], [4, 4]);
+  assert.equal(await seen(outsider.client), 0);
+
+  const finished = async () =>
+    ok(await w.admin.get('/attendees?show=glc-done')).items.some(
+      (p: { id: string }) => p.id === student.attendeeId,
+    );
+  assert.equal(await finished(), false);
+  ok(
+    await head.client.post(`/glc/classes/${id}/enrollment`, {
+      attendeeId: student.attendeeId,
+      status: 'completed',
+      anyway: true,
+    }),
+  );
+  assert.equal(await finished(), true);
+  ok(await head.client.post(`/glc/classes/${id}/status`, { status: 'cancelled' }));
+  assert.equal(await seen(head.client), 0);
+});

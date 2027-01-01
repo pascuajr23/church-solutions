@@ -4,15 +4,15 @@ import { Link, useParams } from 'react-router';
 import { useAction, useApi } from '../api';
 import { PersonPicker } from '../components/PersonPicker';
 import { Scanner } from '../components/Scanner';
+import { Split } from '../components/Split';
 import { Banner, Dialog, ErrorBanner, Loaded } from '../components/ui';
 import { DateTile, timeRange } from '../components/When';
-import { PeopleTools } from '../dgroups/PeopleTools';
 import { WhoCame } from '../dgroups/WhoCame';
+import { SideList } from '../events/EventPage';
 import { dayAndTime, longDate, shortDate } from '../lib';
 import { useCan, useMe } from '../session';
 import { ClassForm } from './ClassForm';
-import { ClassStatus, count } from './GlcPage';
-import { GlcStatus } from './GlcRecords';
+import { ClassStatus, count, GlcStatus } from './GlcRecords';
 import { progressOf } from './progress';
 import '../people.css';
 
@@ -21,7 +21,20 @@ type Student = GlcClass['students'][number];
 export function GlcClassPage() {
   const { id = '' } = useParams();
   return (
-    <Loaded of={useApi<GlcClass>('getGlcClass', { id })}>{(c) => <Details key={c.id} glc={c} />}</Loaded>
+    <div className="events-page">
+      <Split label="Events" list={<SideList open={id} />}>
+        <Loaded of={useApi<GlcClass>('getGlcClass', { id })}>
+          {(c) => (
+            <div className="event-open">
+              <Link className="back no-print" to="/events">
+                All events
+              </Link>
+              <Details key={c.id} glc={c} />
+            </div>
+          )}
+        </Loaded>
+      </Split>
+    </div>
   );
 }
 
@@ -35,12 +48,11 @@ function Details({ glc }: { glc: GlcClass }) {
   if (mode === 'edit') return <ClassForm glc={glc} onClose={() => setMode('view')} />;
   return (
     <>
-      <PeopleTools />
       <div className="title-row">
         <div>
           <h1>{glc.name}</h1>
           <p>
-            {glc.courseName}
+            GLC class, {glc.courseName}
             {glc.teacherName && `, taught by ${glc.teacherName}`}
           </p>
           <p className="hint">

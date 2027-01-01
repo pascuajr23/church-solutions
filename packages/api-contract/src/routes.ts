@@ -760,18 +760,6 @@ export const routes = {
     access: 'session',
     errors: ['FORBIDDEN', 'NOT_FOUND'],
   },
-  dgroupActivity: {
-    method: 'GET',
-    path: '/dgroup-activity',
-    summary: 'When each person last came to a D-group. Query: q, show (all, late, none), cursor',
-    access: 'dgroup.manage',
-  },
-  dgroupOverview: {
-    method: 'GET',
-    path: '/dgroup-overview',
-    summary: 'Totals and last meeting of every D-group',
-    access: 'dgroup.manage',
-  },
 
   listGlcCourses: {
     method: 'GET',

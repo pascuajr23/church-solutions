@@ -30,11 +30,11 @@ function Details({ ministry }: { ministry: Ministry }) {
   const [member, setMember] = useState<{ id: string; name: string; dgroupLate?: boolean } | null>(null);
   const [month, setMonth] = useState(thisMonth);
   const schedule = useApi<MinistrySchedule>('ministrySchedule', params, { month });
-  const destroy = useAction('deleteMinistry', () => void navigate('/ministries'));
+  const destroy = useAction('deleteMinistry', () => void navigate('/satellite/ministries'));
   return (
     <>
       <p className="crumbs">
-        <Link to="/ministries">All ministries</Link>
+        <Link to="/satellite/ministries">Satellite settings, Ministries</Link>
       </p>
       <div className="title-row">
         <h1>{ministry.name}</h1>

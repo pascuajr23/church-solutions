@@ -1,11 +1,13 @@
-import type { EventSummary, Page } from '@church/api-contract';
+import type { EventSummary, GlcClassSummary, Page } from '@church/api-contract';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useDeferredValue } from 'react';
+import { Fragment, type ReactNode, useDeferredValue } from 'react';
 import { Link } from 'react-router';
-import { type ApiError, call } from '../api';
+import { type ApiError, call, useApi } from '../api';
 import { ErrorBanner, Skeleton, Status } from '../components/ui';
 import { DateTile, timeRange } from '../components/When';
 import { dateOf, longDate, time } from '../lib';
+import { ClassStatus, count } from '../glc/GlcRecords';
+import { useCan, useMe } from '../session';
 import { weeklyParts } from './dates';
 import { PlaceTag } from './shared';
 
@@ -26,7 +28,7 @@ export function EventSearch({ q, onChange }: { q: string; onChange: (q: string) 
   );
 }
 
-/** One-time events under their date, and the regular services in a group of their own. */
+/** One-time events and GLC classes under their date, and the regular services in a group of their own. */
 export function EventList({
   when,
   q: term,
@@ -39,6 +41,8 @@ export function EventList({
   open?: string;
   empty?: string;
 }) {
+  const can = useCan();
+  const past = when === 'past';
   const q = useDeferredValue(term.trim());
   const list = useInfiniteQuery<Page<EventSummary>, ApiError, EventSummary[], string[], string | undefined>({
     queryKey: ['listEvents', when, q],
@@ -46,27 +50,52 @@ export function EventList({
     initialPageParam: undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     select: (data) => data.pages.flatMap((p) => p.items),
+    enabled: can('event.read'),
   });
-  if (list.error && !list.data) return <ErrorBanner error={list.error} />;
-  if (!list.data) return <Skeleton />;
-  const weekly = list.data.filter((e) => e.recurring);
-  const single = list.data.filter((e) => !e.recurring);
-  const dates = [...new Set(single.map((e) => dateOf(e.startsAt)))];
+  const classes = useApi<GlcClassSummary[]>(
+    'listGlcClasses',
+    undefined,
+    { when: past ? 'past' : 'now' },
+    undefined,
+    can('glc.manage'),
+  );
+  const error = list.error ?? classes.error;
+  if (error && !list.data && !classes.data) return <ErrorBanner error={error} />;
+  if (list.isLoading || classes.isLoading) return <Skeleton />;
+  const events = list.data ?? [];
+  const weekly = events.filter((e) => e.recurring);
+  const words = q.toLowerCase();
+  const single: { id: string; at: string; row: ReactNode }[] = [
+    ...events
+      .filter((e) => !e.recurring)
+      .map((e) => ({ id: e.id, at: e.startsAt, row: <Row event={e} open={open === e.id} /> })),
+    ...(classes.data ?? [])
+      .filter((c) => `${c.name} ${c.courseName} ${c.locationText ?? ''}`.toLowerCase().includes(words))
+      .map((c) => ({
+        id: c.id,
+        at: c.nextAt ?? (past ? c.startsAt : c.endsAt),
+        row: <ClassRow glc={c} open={open === c.id} />,
+      })),
+  ].sort((a, b) => (past ? b.at.localeCompare(a.at) : a.at.localeCompare(b.at)));
+  // Classes come all at once. Those beyond the events loaded so far wait for "Show more".
+  const last = list.hasNextPage ? events.filter((e) => !e.recurring).at(-1)?.startsAt : undefined;
+  const shown = single.filter((x) => !last || (past ? x.at >= last : x.at <= last));
+  const dates = [...new Set(shown.map((x) => dateOf(x.at)))];
   return (
     <div className={open ? 'events-lists' : 'events-lists wide'}>
       <section>
         <h2>{when === 'past' ? 'Past events' : 'Coming events'}</h2>
-        {!single.length && <p>{q ? 'No event matches your search.' : empty}</p>}
+        {!shown.length && <p>{q ? 'No event matches your search.' : empty}</p>}
         <ul className="day-list">
           {dates.map((date) => {
-            const own = single.filter((e) => dateOf(e.startsAt) === date);
+            const own = shown.filter((x) => dateOf(x.at) === date);
             return (
               <li key={date}>
-                <DateTile iso={own[0]!.startsAt} />
+                <DateTile iso={own[0]!.at} />
                 <div>
-                  <h3>{longDate(own[0]!.startsAt)}</h3>
-                  {own.map((e) => (
-                    <Row key={e.id} event={e} open={open === e.id} />
+                  <h3>{longDate(own[0]!.at)}</h3>
+                  {own.map((x) => (
+                    <Fragment key={x.id}>{x.row}</Fragment>
                   ))}
                 </div>
               </li>
@@ -90,6 +119,27 @@ export function EventList({
         </section>
       )}
     </div>
+  );
+}
+
+function ClassRow({ glc: c, open }: { glc: GlcClassSummary; open: boolean }) {
+  const several = useMe().places.length > 1;
+  return (
+    <Link className="event-row" to={`/events/glc/${c.id}`} aria-current={open || undefined}>
+      <strong>{c.name}</strong>
+      <span className="hint">
+        {c.courseName}, {count(c.sessionCount, 'session')}
+        {c.nextAt && `, next at ${time(c.nextAt)}`}
+      </span>
+      {c.locationText && <span className="hint">{c.locationText}</span>}
+      <span className="tags">
+        <span className="status plain">GLC class</span>
+        {several && <span className="hint">{c.branchName}</span>}
+        {c.status !== 'open' && <ClassStatus value={c.status} />}
+        {c.status === 'open' && !c.nextAt && <span className="status warn">Ready to finish</span>}
+        <span className="hint">{count(c.studentCount, 'student')}</span>
+      </span>
+    </Link>
   );
 }
 

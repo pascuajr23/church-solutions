@@ -1,9 +1,7 @@
-import type { DgroupSummary } from '@church/api-contract';
 import QRCode from 'qrcode';
 import { type FormEvent, useState } from 'react';
-import { Link } from 'react-router';
-import { useAction, useApi } from '../api';
-import { Banner, Dialog, ErrorBanner, Field, Headline, Loaded } from '../components/ui';
+import { useAction } from '../api';
+import { Banner, Dialog, ErrorBanner, Field, Headline } from '../components/ui';
 import { fieldText } from '../lib';
 import { useMe } from '../session';
 
@@ -52,31 +50,6 @@ export function AccountPage() {
               <dd>{me.roles.join(', ') || 'None. You can sign up to serve.'}</dd>
             </div>
           </dl>
-        </section>
-        <section className="panel">
-          <h2>D-groups I lead</h2>
-          <Loaded of={useApi<DgroupSummary[]>('listDgroups')}>
-            {(all) => {
-              const mine = all.filter((g) => g.leaderId === me.attendeeId);
-              return mine.length ? (
-                <ul className="plain">
-                  {mine.map((g) => (
-                    <li key={g.id}>
-                      <Link to={`/dgroups/${g.id}`}>{g.name}</Link>
-                      <span className="hint">
-                        , {g.memberCount} {g.memberCount === 1 ? 'member' : 'members'}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p>You do not lead a D-group yet.</p>
-              );
-            }}
-          </Loaded>
-          <Link className="button" to="/dgroups">
-            See or start D-groups
-          </Link>
         </section>
         <section className="panel">
           <h2>Two-step sign-in</h2>

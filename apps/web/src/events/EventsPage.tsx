@@ -21,7 +21,8 @@ type View = keyof typeof VIEWS | 'elsewhere';
 /** Where everyone lands after signing in. The view is in the address, so going back returns to it. */
 export function EventsPage() {
   const can = useCan();
-  const all = can('event.read');
+  // GLC heads find their classes in the same list.
+  const all = can('event.read', 'glc.manage');
   const [params, setParams] = useSearchParams();
   const views = (Object.keys(VIEWS) as (keyof typeof VIEWS)[]).filter(
     (v) => all || (v !== 'upcoming' && v !== 'past'),
@@ -35,15 +36,10 @@ export function EventsPage() {
     <div className="events-page">
       <div className="title-row">
         <Headline>Church events</Headline>
-        {can('event.manage') && (
-          <div className="actions">
-            <Link className="button" to="/events/new?recurring">
-              New regular service
-            </Link>
-            <Link className="button primary" to="/events/new">
-              New event
-            </Link>
-          </div>
+        {can('event.manage', 'glc.manage') && (
+          <Link className="button primary" to="/events/new">
+            New event
+          </Link>
         )}
       </div>
       {view === 'upcoming' && <Glance onAll={() => show('mine')} />}

@@ -1,4 +1,4 @@
-import type { GlcRecord } from '@church/api-contract';
+import type { GlcClassSummary, GlcRecord } from '@church/api-contract';
 import { Link } from 'react-router';
 import { dayAndTime, shortDate } from '../lib';
 import { useCan } from '../session';
@@ -8,6 +8,13 @@ const LABEL = { enrolled: 'In progress', completed: 'Completed', dropped: 'Dropp
 export const GlcStatus = ({ value }: { value: GlcRecord['status'] }) => (
   <span className={`status ${TONE[value]}`}>{LABEL[value]}</span>
 );
+
+export const ClassStatus = ({ value }: { value: GlcClassSummary['status'] }) => (
+  <span className={`status ${{ open: 'info', finished: 'good', cancelled: 'bad' }[value]}`}>
+    {{ open: 'Open', finished: 'Finished', cancelled: 'Cancelled' }[value]}
+  </span>
+);
+export const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** The courses of one person. The satellite shows only for a class held somewhere else. */
 export function GlcRecords({ records, home }: { records: GlcRecord[]; home: string }) {
@@ -19,7 +26,7 @@ export function GlcRecords({ records, home }: { records: GlcRecord[]; home: stri
           <div>
             <strong>{r.courseName}</strong>
             <span className="hint">
-              {can('glc.manage') ? <Link to={`/glc/${r.classId}`}>{r.className}</Link> : r.className}
+              {can('glc.manage') ? <Link to={`/events/glc/${r.classId}`}>{r.className}</Link> : r.className}
               {r.satelliteName !== home && `, ${r.satelliteName}`}
             </span>
             {r.status === 'enrolled' && r.nextAt && (

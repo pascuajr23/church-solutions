@@ -5,15 +5,51 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { type ApiError, chosenPlace, useAction, useApi } from '../api';
 import { ErrorBanner, Field, Headline, Loaded } from '../components/ui';
 import { addDays, fieldText, fromInput, longDate, toInput, WEEKDAYS } from '../lib';
+import { ClassForm } from '../glc/ClassForm';
 import { useCan, useMe } from '../session';
 import { comingDates, heldOn, PlaceField, type Slot, weeklySlots } from './PlaceField';
 
 export function EventFormPage() {
   const { id } = useParams();
   const [query] = useSearchParams();
+  const can = useCan();
+  const navigate = useNavigate();
   if (id) return <EditEvent id={id} />;
-  return query.has('recurring') ? <WeeklyForm /> : <EventForm />;
+  const kinds = KINDS.filter((k) => can(k.needs));
+  const kind = kinds.find((k) => query.has(k.key)) ?? kinds[0];
+  if (!kind) return <p>You may not make events.</p>;
+  return (
+    <>
+      {kinds.length > 1 && (
+        <nav className="tabs" aria-label="What to make">
+          {kinds.map((k) => (
+            <Link
+              key={k.key}
+              className={k === kind ? 'active' : undefined}
+              to={`/events/new?${k.key}`}
+              replace
+              aria-current={k === kind ? 'page' : undefined}
+            >
+              {k.label}
+            </Link>
+          ))}
+        </nav>
+      )}
+      {kind.key === 'recurring' ? (
+        <WeeklyForm />
+      ) : kind.key === 'glc' ? (
+        <ClassForm onClose={(made) => void navigate(made ? `/events/glc/${made}` : '/events')} />
+      ) : (
+        <EventForm />
+      )}
+    </>
+  );
 }
+const KINDS = [
+  { key: 'once', label: 'One-time event', needs: 'event.manage' },
+  { key: 'recurring', label: 'Regular service', needs: 'event.manage' },
+  { key: 'glc', label: 'GLC class', needs: 'glc.manage' },
+] as const;
 const EditEvent = ({ id }: { id: string }) => (
   <Loaded of={useApi<ChurchEvent>('getEvent', { id })}>
     {(event) =>

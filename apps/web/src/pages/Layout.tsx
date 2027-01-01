@@ -17,13 +17,6 @@ export function Layout() {
   const mine = useApi<MyVolunteering>('myVolunteering').data;
   const unread = mine?.notices.length;
   const heads = mine?.ministries.some((m) => m.isHead);
-  const people = can('attendee.read')
-    ? '/attendees'
-    : can('dgroup.manage')
-      ? '/dgroups/activity'
-      : can('glc.manage')
-        ? '/glc'
-        : heads && '/ministries';
   return (
     <div className="shell">
       <header className="top no-print">
@@ -42,9 +35,9 @@ export function Layout() {
             Events
             {!!unread && <span className="count">{unread}</span>}
           </NavLink>
-          {people && <NavLink to={people}>People</NavLink>}
+          {can('attendee.read') && <NavLink to="/attendees">People</NavLink>}
         </nav>
-        <AccountMenu />
+        <AccountMenu heads={!!heads} />
       </header>
       <main>
         <Outlet />
@@ -82,7 +75,8 @@ function PlaceSwitcher() {
   );
 }
 
-function AccountMenu() {
+/** `heads`: they lead a ministry, which they manage in the settings of its satellite. */
+function AccountMenu({ heads }: { heads: boolean }) {
   const me = useMe();
   const can = useCan();
   const navigate = useNavigate();
@@ -93,8 +87,9 @@ function AccountMenu() {
   });
   const links: [string, string, boolean][] = [
     [`/attendees/${me.attendeeId}`, 'My church profile', can('attendee.read') && atHome(me)],
+    ['/dgroups', 'My D-group', true],
     ['/account', 'My account', true],
-    ['/satellite', 'Satellite settings', maySatellite(can)],
+    ['/satellite', 'Satellite settings', maySatellite(can) || heads],
     ['/system', can('role.manage') ? 'System settings' : 'Satellites', maySystem(can)],
   ];
   return (
