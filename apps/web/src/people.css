@@ -206,7 +206,7 @@
   padding-inline: 0.75rem;
 }
 @media (min-width: 768px) {
-  .overview {
+  .panel.overview {
     grid-template-columns: minmax(0, 1fr) 11.5rem;
   }
   .overview > .id-strip,
@@ -227,7 +227,7 @@
   }
 }
 @media (min-width: 1200px) {
-  .overview.has-card {
+  .panel.overview.has-card {
     grid-template-columns: 17rem minmax(0, 1fr) 11.5rem;
   }
   .overview.has-card > dl {
