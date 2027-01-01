@@ -1,6 +1,6 @@
 import type { Attendee, IssuedId, MyMinistry, Page } from '@church/api-contract';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
-import { useDeferredValue, useState } from 'react';
+import { useDeferredValue, useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { type ApiError, call } from '../api';
 import { CardWithActions } from '../components/IdCard';
@@ -101,6 +101,13 @@ function PeopleList({ openId }: { openId?: string }) {
     select: (data) => data.pages.flatMap((p) => p.items),
     placeholderData: keepPreviousData,
   });
+  const navigate = useNavigate();
+  const first = list.data?.[0]?.id;
+  // With room for both panes, there is no list-only view: the first person opens beside it.
+  useEffect(() => {
+    if (!openId && first && matchMedia('(min-width: 1024px)').matches)
+      void navigate(`/attendees/${first}`, { replace: true });
+  }, [openId, first, navigate]);
   return (
     <>
       <div className="title-row">

@@ -487,9 +487,3 @@ progress::-moz-progress-bar {
 .import td code {
   word-break: break-all;
 }
-
-/* People always has a way back to the whole list, even with the list beside it. */
-.people .back {
-  display: inline-flex;
-  margin: 0;
-}
