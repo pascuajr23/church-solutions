@@ -154,6 +154,13 @@
   list-style: none;
   font-size: 0.9rem;
 }
+/* Beside an open person: one short line each, so the key stays in reach without crowding the names. */
+.split.has-open .stages {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
 .stages li {
   display: flex;
   align-items: center;

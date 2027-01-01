@@ -142,16 +142,14 @@ function PeopleList({ openId }: { openId?: string }) {
           </select>
         </label>
       </div>
-      {!openId && (
-        <ul className="stages" aria-label="What the dots mean">
-          {Object.entries(STAGES).map(([key, text]) => (
-            <li key={key}>
-              <span className={`dot ${key}`} aria-hidden="true" />
-              {text}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="stages" aria-label="What the dots mean">
+        {Object.entries(STAGES).map(([key, text]) => (
+          <li key={key}>
+            <span className={`dot ${key}`} aria-hidden="true" />
+            {text}
+          </li>
+        ))}
+      </ul>
       <ErrorBanner error={list.error} />
       {list.isPending && <Skeleton lines={7} />}
       {list.data?.length === 0 && (
