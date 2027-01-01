@@ -1,4 +1,6 @@
 import type {
+  Body,
+  SelfCheckInNew,
   Me,
   MyRegistrations,
   PublicEvent,
@@ -225,20 +227,39 @@ function RegisterMine({
   );
 }
 
-function NewPerson({
+/** Also at a self check-in station, where signing up checks them in too. */
+export function NewPerson({
   code,
   event,
   back,
   onDone,
   onHaveId,
-}: FlowProps & { event: PublicEvent; onHaveId: () => void }) {
+  station,
+}: FlowProps & {
+  event: Pick<PublicEvent, 'branchId'>;
+  onHaveId: () => void;
+  station?: { eventId: string; sessionId: string };
+}) {
   const settings = useSettings();
   const satellites = useApi<PublicSatellite[]>('publicSatellites').data ?? [];
-  const [branchId, setBranchId] = useState(event.branchKind === 'satellite' ? event.branchId : '');
+  const [branchId, setBranchId] = useState('');
   const [unchosen, setUnchosen] = useState(false);
-  const satelliteId = branchId || (satellites.length === 1 ? satellites[0]!.id : '');
-  const register = useAction<'publicNew', PublicRegistration>('publicNew', onDone);
-  const [asked, setAsked] = useState<Parameters<typeof register.mutate>[0] | null>(null);
+  // The event's own satellite unless they choose another; hubs and the whole church have no people of their own.
+  const satelliteId =
+    branchId ||
+    (satellites.some((x) => x.id === event.branchId) ? event.branchId : '') ||
+    (satellites.length === 1 ? satellites[0]!.id : '');
+  const online = useAction<'publicNew', PublicRegistration>('publicNew', onDone);
+  const atStation = useAction<'selfCheckInNew', SelfCheckInNew>('selfCheckInNew', (r) =>
+    onDone({ status: 'registered', displayName: r.displayName, issued: r.issued }),
+  );
+  const register = station ? atStation : online;
+  type Sent = Body<'publicNew'>;
+  const send = (body: Sent) =>
+    station
+      ? atStation.mutate({ params: { id: station.eventId }, body: { ...body, sessionId: station.sessionId } })
+      : online.mutate({ params: { code }, body });
+  const [asked, setAsked] = useState<Sent | null>(null);
   const match = register.error?.code === 'DUPLICATE_ATTENDEE_CANDIDATES' ? register.error : null;
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -247,16 +268,13 @@ function NewPerson({
     setUnchosen(missing);
     if (missing) return;
     const form = new FormData(e.currentTarget);
-    const options = {
-      params: { code },
-      body: {
-        ...readPerson(form),
-        branchId: satelliteId || undefined,
-        consent: (form.get('consent') === 'on') as true,
-      },
+    const body = {
+      ...readPerson(form),
+      branchId: satelliteId || undefined,
+      consent: (form.get('consent') === 'on') as true,
     };
-    setAsked(options);
-    register.mutate(options);
+    setAsked(body);
+    send(body);
   };
 
   return (
@@ -266,7 +284,7 @@ function NewPerson({
           error={match}
           busy={register.isPending}
           onHaveId={onHaveId}
-          onNo={() => register.mutate({ params: { code }, body: { ...asked.body!, notMe: true } })}
+          onNo={() => send({ ...asked, notMe: true })}
           onBack={() => register.reset()}
         />
       )}

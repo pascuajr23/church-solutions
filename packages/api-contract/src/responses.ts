@@ -802,6 +802,15 @@ export interface AttendanceRecord {
   voidedBy: string | null;
   voidedAt: string | null;
 }
+export interface SelfCheckInNew extends CheckInResult {
+  /** Their new Church ID and QR code, to save on their phone or print. */
+  issued: IssuedId;
+}
+export interface CheckOutResult {
+  displayName: string;
+  /** Null: checked back in. */
+  checkedOutAt: string | null;
+}
 export interface CheckInResult {
   status: 'CHECKED_IN';
   displayName: string;
@@ -974,6 +983,8 @@ export interface Problem {
   displayName?: string;
   attendeeId?: string;
   checkedInAt?: string;
+  /** DUPLICATE_CHECKIN: when they were checked out, if they were. */
+  checkedOutAt?: string;
   /** DUPLICATE_CHECKIN at an event with check-out: still in, so scanning an authorized adult checks them out. */
   inRoom?: boolean;
   /** DUPLICATE_ATTENDEE_CANDIDATES. When canCreate is false, staff must help. */

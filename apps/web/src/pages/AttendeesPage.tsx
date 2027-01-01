@@ -6,7 +6,7 @@ import { type ApiError, call, useAction, useApi } from '../api';
 import { CardWithActions } from '../components/IdCard';
 import { NewAttendeeForm } from '../components/NewAttendeeForm';
 import { Split } from '../components/Split';
-import { Bone, ErrorBanner, Headline, Placeholder } from '../components/ui';
+import { Bone, ErrorBanner, Headline, Placeholder, useShown } from '../components/ui';
 import { shortDate } from '../lib';
 import { useCan, useSettings } from '../session';
 import { AttendeePage } from './AttendeePage';
@@ -98,6 +98,7 @@ function PeopleList({ openId }: { openId?: string }) {
     select: (data) => data.pages.flatMap((p) => p.items),
     placeholderData: keepPreviousData,
   });
+  const shown = useShown(list);
   const navigate = useNavigate();
   const first = list.data?.[0]?.id;
   // With room for both panes, there is no list-only view: the first person opens beside it.
@@ -164,7 +165,7 @@ function PeopleList({ openId }: { openId?: string }) {
           ))}
       </ul>
       <ErrorBanner error={list.error} />
-      {list.isPending && (
+      {!shown && !list.error && (
         <Placeholder>
           <ul className="people-list">
             {Array.from({ length: 8 }, (_, i) => (
@@ -187,7 +188,7 @@ function PeopleList({ openId }: { openId?: string }) {
           </ul>
         </Placeholder>
       )}
-      {list.data?.length === 0 && (
+      {shown && list.data?.length === 0 && (
         <p>
           {q || show
             ? 'Nobody matches that search.'
@@ -195,7 +196,7 @@ function PeopleList({ openId }: { openId?: string }) {
         </p>
       )}
       <ul className="people-list">
-        {list.data
+        {(shown ? list.data : undefined)
           ?.map((a) => rowOf(a, dgroups))
           .map((p) => (
             <li key={p.id}>

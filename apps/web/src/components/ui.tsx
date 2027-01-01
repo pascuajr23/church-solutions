@@ -1,4 +1,17 @@
-import { type FormEvent, type InputHTMLAttributes, type ReactNode, useEffect, useId, useRef } from 'react';
+import {
+  createContext,
+  type FormEvent,
+  type InputHTMLAttributes,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ApiError } from '../api';
 import { t } from '../strings';
@@ -62,9 +75,54 @@ export function Loaded<T>({
   /** The shape of what is coming, in the same boxes, so nothing moves when it arrives. */
   skeleton?: ReactNode;
 }) {
-  if (of.data !== undefined) return children(of.data);
+  const ready = of.data !== undefined;
+  const show = useShown(of);
+  if (show) return children(of.data as T);
   if (of.error) return <ErrorBanner error={of.error} />;
-  return skeleton ? <Placeholder>{skeleton}</Placeholder> : <Skeleton />;
+  const shape = skeleton ? <Placeholder>{skeleton}</Placeholder> : <Skeleton />;
+  // Ready but others are not: drawn out of sight, so what is inside starts loading and its photos download too.
+  return ready ? (
+    <>
+      {shape}
+      <div hidden>{children(of.data as T)}</div>
+    </>
+  ) : (
+    shape
+  );
+}
+
+/** Whether a query's data may be drawn yet: once every loader on the page has its data (see Settle). */
+export function useShown(of: { data: unknown; isLoading: boolean }) {
+  const page = useContext(PageLoad);
+  const [shown, setShown] = useState(false);
+  const [late, setLate] = useState(false);
+  // Waiting for data holds the whole page on its placeholders. A disabled query never loads, so it holds nothing.
+  useLayoutEffect(() => (page && of.isLoading ? page.hold() : undefined), [page, of.isLoading]);
+  useEffect(() => {
+    if (shown) return;
+    const most = setTimeout(() => setLate(true), MOST_WAIT);
+    return () => clearTimeout(most);
+  }, [shown]);
+  const show = of.data !== undefined && (shown || !page || page.held === 0 || late);
+  useEffect(() => {
+    if (show) setShown(true);
+  }, [show]);
+  return show;
+}
+
+/** Nobody waits longer than this for the slowest part of a page. */
+const MOST_WAIT = 4000;
+const PageLoad = createContext<{ held: number; hold: () => () => void } | null>(null);
+
+/** Keeps every loader of a page on its placeholder until all have their data, then everything appears at once. */
+export function Settle({ children }: { children: ReactNode }) {
+  const [held, setHeld] = useState(0);
+  const hold = useCallback(() => {
+    setHeld((n) => n + 1);
+    return () => setHeld((n) => n - 1);
+  }, []);
+  const value = useMemo(() => ({ held, hold }), [held, hold]);
+  return <PageLoad.Provider value={value}>{children}</PageLoad.Provider>;
 }
 
 /** Wraps shapes made of the page's own layout, so screen readers hear one word and nothing inside. */

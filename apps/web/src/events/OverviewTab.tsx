@@ -141,7 +141,7 @@ function About({ event, manages }: { event: ChurchEvent; manages: boolean }) {
             <dd>
               Opens {hours(event.checkinOpensMinutesBefore)} before{' '}
               {event.sessions.length > 1 ? 'each session' : 'the start'}. Closes{' '}
-              {hours(event.checkinClosesMinutesAfter)} after the end.
+              {hours(event.checkinClosesMinutesAfter)} after the end. Always open the whole day of the event.
             </dd>
           </div>
         )}

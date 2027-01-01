@@ -4,9 +4,12 @@ import { useEffect, useId, useRef, useState } from 'react';
 export function Scanner({
   onScan,
   unavailable = 'The camera is not available. Allow camera access in your browser, or type the ID.',
+  facing = 'environment',
 }: {
   onScan: (text: string, isQr: boolean) => void;
   unavailable?: string;
+  /** user: the screen's own camera, for a tablet or laptop people scan themselves at. */
+  facing?: 'environment' | 'user';
 }) {
   const id = 'scan' + useId().replace(/\W/g, '');
   const [problem, setProblem] = useState(false);
@@ -30,9 +33,11 @@ export function Scanner({
         experimentalFeatures: { useBarCodeDetectorIfSupported: true },
       });
       const running = reader.start(
-        camera ? { deviceId: { exact: camera } } : { facingMode: 'environment' },
+        camera ? { deviceId: { exact: camera } } : { facingMode: facing },
         {
           fps: 10,
+          // Square: it fits a phone screen below the header, whichever way the camera's picture comes.
+          aspectRatio: 1,
           qrbox: (w: number, h: number) => ({ width: Math.floor(w * 0.85), height: Math.floor(h * 0.7) }),
         },
         (text, result) => {
@@ -69,7 +74,7 @@ export function Scanner({
       stopped = true;
       stop();
     };
-  }, [id, camera]);
+  }, [id, camera, facing]);
 
   return problem ? (
     <p className="field-error" role="alert">
@@ -88,7 +93,7 @@ export function Scanner({
               setCamera(e.target.value);
             }}
           >
-            <option value="">Back camera</option>
+            <option value="">{facing === 'user' ? 'Front camera' : 'Back camera'}</option>
             {cameras.map((c, i) => (
               <option key={c.id} value={c.id}>
                 {c.label || `Camera ${i + 1}`}

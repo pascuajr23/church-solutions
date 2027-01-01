@@ -1024,6 +1024,32 @@ export const routes = {
     errors: ['NOT_FOUND', 'FORBIDDEN', 'CONFLICT'],
   },
 
+  selfCheckInNew: {
+    method: 'POST',
+    path: '/events/:id/self-check-in/new',
+    summary:
+      'A first-timer at a self check-in station: their record, registration where needed, and checked in',
+    access: 'checkin.perform',
+    eventScoped: true,
+    body: 'selfCheckInNew',
+    errors: [
+      'DUPLICATE_ATTENDEE_CANDIDATES',
+      'CHECKIN_NOT_OPEN',
+      'EVENT_CANCELLED',
+      'SESSION_REQUIRED',
+      'VALIDATION_FAILED',
+      'NOT_FOUND',
+    ],
+  },
+  checkOut: {
+    method: 'POST',
+    path: '/events/:id/check-outs/:attendeeId',
+    summary: 'Check someone out when they leave, or back in if they return (back: true)',
+    access: 'checkin.perform',
+    eventScoped: true,
+    body: 'checkOut',
+    errors: ['NOT_FOUND', 'NOT_A_PICKUP'],
+  },
   checkIn: {
     method: 'POST',
     path: '/events/:id/check-ins',

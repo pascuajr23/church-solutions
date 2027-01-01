@@ -41,6 +41,17 @@ test('register once, reuse the ID, check in, and get an accurate report', async 
   });
   expectError(again, 'DUPLICATE_CHECKIN');
   assert.equal(again.body.checkedInAt, done.checkedInAt);
+  assert.equal(again.body.checkedOutAt, undefined);
+  // Scanned again on the way out: checked out, still counted; and back in if they return.
+  const leaving = `/events/${second.id}/check-outs/${again.body.attendeeId}`;
+  assert.ok(ok(await minister.client.post(leaving, {})).checkedOutAt);
+  const out = await minister.client.post(`/events/${second.id}/check-ins`, {
+    method: 'qr',
+    credential: issued.token,
+  });
+  expectError(out, 'DUPLICATE_CHECKIN');
+  assert.ok(out.body.checkedOutAt);
+  assert.equal(ok(await minister.client.post(leaving, { back: true })).checkedOutAt, null);
 
   const totals = ok(await minister.client.get(`/events/${second.id}/dashboard`));
   assert.deepEqual(totals, {
@@ -62,6 +73,24 @@ test('register once, reuse the ID, check in, and get an accurate report', async 
   assert.match(csv.text, new RegExp(`${issued.churchId},Dela Cruz,.*,Yes,.*,Yes,`));
   const profile = ok(await w.admin.get(`/attendees/${issued.id}`));
   assert.equal(profile.history.length, 2);
+
+  // A first-timer at a self check-in station signs up there and is checked in at once, with their new ID.
+  const walkIn = { ...person(), consent: true };
+  const walker = ok(await minister.client.post(`/events/${second.id}/self-check-in/new`, walkIn));
+  assert.equal(walker.status, 'CHECKED_IN');
+  assert.ok(walker.issued.token.startsWith('CHV1:'));
+  expectError(
+    await minister.client.post(`/events/${second.id}/check-ins`, {
+      method: 'qr',
+      credential: walker.issued.token,
+    }),
+    'DUPLICATE_CHECKIN',
+  );
+  // The same person again is asked to scan the card they now have.
+  expectError(
+    await minister.client.post(`/events/${second.id}/self-check-in/new`, walkIn),
+    'DUPLICATE_ATTENDEE_CANDIDATES',
+  );
 });
 
 test('duplicate people are offered a match instead of a second record', async () => {

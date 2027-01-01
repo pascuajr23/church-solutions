@@ -20,6 +20,8 @@ interface Result {
   retry?: { scan: Scan; key: string };
   /** Still in: they leave only with an adult allowed to take them. */
   leave?: { childId: string; name: string };
+  /** Scanned again at the same event: they may be leaving, or coming back. */
+  leaveEvent?: { attendeeId: string; out: boolean };
   /** Refused by a rule a ministry head may set aside once: with a reason, and their card scanned here. */
   override?: Override;
 }
@@ -41,7 +43,7 @@ const QUEUE = 'checkinQueue';
 const readQueue = (): Waiting[] => JSON.parse(localStorage.getItem(QUEUE) ?? '[]') as Waiting[];
 const writeQueue = (list: Waiting[]) => localStorage.setItem(QUEUE, JSON.stringify(list));
 function refusal(e: ApiError, scan: Scan, key: string): Result {
-  const { displayName: name, checkedInAt, attendeeId, inRoom } = e.problem;
+  const { displayName: name, checkedInAt, checkedOutAt, attendeeId, inRoom } = e.problem;
   // A child scanned again while still inside is leaving: the next scan is the adult taking them.
   if (e.code === 'DUPLICATE_CHECKIN' && inRoom && attendeeId)
     return {
@@ -53,9 +55,12 @@ function refusal(e: ApiError, scan: Scan, key: string): Result {
   if (e.code === 'DUPLICATE_CHECKIN')
     return {
       tone: 'warn',
-      title: 'Already checked in',
+      title: checkedOutAt ? 'Already checked out' : 'Already checked in',
       name,
-      detail: checkedInAt && `First checked in ${dateTime(checkedInAt)}`,
+      detail: checkedOutAt
+        ? `Left ${dateTime(checkedOutAt)}`
+        : checkedInAt && `Checked in ${dateTime(checkedInAt)}`,
+      leaveEvent: attendeeId ? { attendeeId, out: !!checkedOutAt } : undefined,
     };
   if (e.code === 'NOT_REGISTERED')
     return { tone: 'bad', title: 'Not registered', name, attendeeId, sessionId: scan.sessionId };
@@ -220,6 +225,21 @@ function Kiosk({ event }: { event: ChurchEvent }) {
     [event.id, sessionId],
   );
 
+  const leaveOrReturn = async (r: Result) => {
+    const { attendeeId, out } = r.leaveEvent!;
+    setBusy(true);
+    try {
+      await call('checkOut', { params: { id: event.id, attendeeId }, body: { back: out } });
+      setResult({ tone: 'good', title: out ? 'Checked back in' : 'Checked out', name: r.name });
+      void queryClient.invalidateQueries({ queryKey: ['getEvent'] });
+    } catch (e) {
+      const error = e instanceof ApiError ? e : new ApiError({});
+      setResult({ tone: 'bad', title: 'Not checked out', name: r.name, detail: error.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // Sends what was saved offline, oldest first, whenever the connection comes back, and every half minute.
   useEffect(() => {
     let sending = false;
@@ -288,7 +308,11 @@ function Kiosk({ event }: { event: ChurchEvent }) {
   // Success and duplicates clear themselves. Anything that needs a decision stays until someone acts.
   useEffect(() => {
     if (!result || result.tone === 'bad' || result.leave) return;
-    const timer = setTimeout(() => setResult(null), result.tone === 'good' ? 1500 : 2500);
+    // Time to tap Check out when someone is scanned again, then the station is ready for the next person.
+    const timer = setTimeout(
+      () => setResult(null),
+      result.leaveEvent ? 6000 : result.tone === 'good' ? 1500 : 2500,
+    );
     return () => clearTimeout(timer);
   }, [result]);
 
@@ -307,8 +331,8 @@ function Kiosk({ event }: { event: ChurchEvent }) {
             </p>
           )}
         </div>
-        <Link className="button" to={`/events/${event.id}`}>
-          Close scanner
+        <Link className="button close-scanner" to={`/events/${event.id}`}>
+          Close
         </Link>
       </header>
 
@@ -422,9 +446,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
           }
         />
       )}
-      {mode === 'camera' && (
-        <p className="hint">A USB barcode scanner works on this screen too: just scan.</p>
-      )}
+
       {mode === 'search' && !leaving && (
         <NameSearch
           eventId={event.id}
@@ -433,6 +455,18 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         />
       )}
 
+      <p className="hint kiosk-settings">A USB barcode scanner works on this screen too: just scan.</p>
+      <section className="panel self-offer">
+        <h2>Self check-in</h2>
+        <p className="hint">
+          For a tablet or laptop people use on their own: the front camera turns on when they tap, a USB
+          scanner works too, and first-timers sign up there and are checked in. Closing it signs the device
+          out.
+        </p>
+        <Link className="button" to={`/self-checkin/${event.id}`}>
+          Turn this device into self check-in
+        </Link>
+      </section>
       <label className="station">
         Station name (optional)
         <input
@@ -493,7 +527,19 @@ function Kiosk({ event }: { event: ChurchEvent }) {
                   {may('attendance.override') ? 'Admit with a reason' : 'Ask for approval'}
                 </button>
               )}
-              {result.tone === 'bad' && <button onClick={() => setResult(null)}>Next person</button>}
+              {result.leaveEvent && (
+                <button
+                  className="primary"
+                  autoFocus
+                  disabled={busy}
+                  onClick={() => void leaveOrReturn(result)}
+                >
+                  {result.leaveEvent.out ? 'Check back in' : 'Check out'}
+                </button>
+              )}
+              {(result.tone === 'bad' || result.leaveEvent) && (
+                <button onClick={() => setResult(null)}>Next person</button>
+              )}
               {result.override && (
                 <button
                   className="link quiet"

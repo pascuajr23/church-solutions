@@ -480,6 +480,14 @@ export const schemas = {
     /** Their satellite. Needed when the event is for a hub or the whole church. */
     branchId: z.uuid().optional(),
   }),
+  /** A first-timer at a self check-in station: the same details as signing up online. */
+  selfCheckInNew: person.extend({
+    phone: phoneSchema,
+    consent: z.literal(true, 'Please agree to the privacy notice to continue'),
+    notMe: z.boolean().optional(),
+    branchId: z.uuid().optional(),
+    sessionId: z.uuid().optional(),
+  }),
   /** Only the QR code on the ID card, so nobody registers someone else by typing a number. */
   publicReturning: z.object({ credential, confirm: z.boolean() }),
   digitalId: z.object({ token: credential }),
@@ -491,6 +499,7 @@ export const schemas = {
   /** The full Church ID of the person who may pick the child up. */
   addPickup: z.object({ churchId: credential, relation: text(60) }),
   removePickup: z.object({ attendeeId: z.uuid() }),
+  checkOut: z.object({ back: z.boolean().default(false) }),
   /** The full Church ID of the parent or guardian. */
   linkGuardian: z.object({ churchId: credential }),
   /** The ID of the adult at the NxtGen desk, scanned or typed. */

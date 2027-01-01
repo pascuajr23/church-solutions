@@ -1,3 +1,4 @@
+import { Settle } from '../components/ui';
 import type { MyVolunteering, PortalNotice } from '@church/api-contract';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router';
 import { CalendarIcon, GroupIcon } from '../components/icons';
@@ -49,7 +50,9 @@ export function Layout() {
         <AccountMenu heads={!!heads} />
       </header>
       <main>
-        <Outlet />
+        <Settle>
+          <Outlet />
+        </Settle>
       </main>
       <Footer small />
     </div>

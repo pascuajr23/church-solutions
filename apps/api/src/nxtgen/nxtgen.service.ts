@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { IN_WINDOW } from '../lib/window.js';
 import type { NxtgenChild, NxtgenKid, NxtgenLookup, Parsed } from '@church/api-contract';
 import { AttendeesService } from '../attendees/attendees.service.js';
 import { audit } from '../lib/audit.js';
@@ -95,7 +96,7 @@ export class NxtgenService {
       const [session] = await q<{ id: string; eventName: string }>(
         `SELECT s.id, e.name AS event_name FROM event_sessions s JOIN events e ON e.id = s.event_id
          WHERE s.event_id = $1 AND e.checkout AND e.status IN ('published', 'closed') AND ($2::uuid IS NULL OR s.id = $2)
-           AND now() BETWEEN s.starts_at - interval '2 hours' AND s.ends_at + interval '2 hours'
+           AND ${IN_WINDOW}
          ORDER BY abs(extract(epoch FROM s.starts_at - now())) LIMIT 1`,
         [eventId, body.sessionId ?? null],
       );

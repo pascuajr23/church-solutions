@@ -17,6 +17,21 @@ export class AttendanceController {
     return this.attendance.groupCheckIn(ctx, id, body);
   }
 
+  @Route('selfCheckInNew')
+  selfNew(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'selfCheckInNew'>) {
+    return this.attendance.selfNew(ctx, id, body);
+  }
+
+  @Route('checkOut')
+  checkOut(
+    @Context() ctx: Ctx,
+    @Param('id') id: string,
+    @Param('attendeeId') attendeeId: string,
+    @Body() body: Parsed<'checkOut'>,
+  ) {
+    return this.attendance.checkOut(ctx, id, attendeeId, body);
+  }
+
   @Route('checkIn')
   checkIn(
     @Context() ctx: Ctx,

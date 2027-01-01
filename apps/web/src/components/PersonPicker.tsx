@@ -25,7 +25,7 @@ export function PersonPicker({ label, onPick }: { label: string; onPick: (p: Att
         <input
           type="search"
           autoComplete="off"
-          placeholder={search ? 'Name, phone or Church ID' : 'Their full Church ID'}
+          placeholder={search ? 'Name or phone' : 'Their full Church ID'}
           value={term}
           onChange={(e) => setTerm(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}

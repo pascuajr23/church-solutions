@@ -1,6 +1,7 @@
 import type { AttendeeDetail, AttendeeSummary, Branch, IssuedId, Pickup } from '@church/api-contract';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from 'react';
+import { type Chosen, NameOrScan } from '../components/NameOrScan';
 import { Popover } from '../components/Popover';
 import { LABELS, type LabelSize, printLabel } from '../components/Label';
 import {
@@ -99,11 +100,11 @@ function ProfileSkeleton() {
 
 export function AttendeePage() {
   const { id = '' } = useParams();
-  // Kept when another person is opened, to go through a list in one tab.
+  // Each person opens on Overview, unless a link asks for a tab.
   const [tab, setTab] = useState('Overview');
   const asked = (useLocation().state as { tab?: string } | null)?.tab;
   useEffect(() => {
-    if (asked) setTab(asked);
+    setTab(asked ?? 'Overview');
   }, [asked, id]);
   return (
     <div className="person">
@@ -223,7 +224,12 @@ function Family({ person }: { person: AttendeeDetail }) {
   return (
     <>
       <section className="panel family">
-        <h2>{person.isMinor ? 'Parent or guardian' : 'Emergency contact'}</h2>
+        <h2>Parent or guardian</h2>
+        <p className="hint">
+          {person.isMinor
+            ? 'Also their emergency contact. Their card checks the child out at events.'
+            : 'Also their emergency contact. Adults leave events on their own.'}
+        </p>
         {g ? (
           <ul className="rows">
             <li className="family-row">
@@ -255,22 +261,11 @@ function Family({ person }: { person: AttendeeDetail }) {
         <section className="panel family">
           <h2>Children</h2>
           {children.length ? (
-            <ul className="rows">
-              {children.map((c) =>
-                row(
-                  c,
-                  edits && (
-                    <button className="link" disabled={unlink.isPending} onClick={() => remove(c.id)}>
-                      Remove link
-                    </button>
-                  ),
-                ),
-              )}
-            </ul>
+            <ul className="rows">{children.map((c) => row(c))}</ul>
           ) : (
             <p className="hint">None linked.</p>
           )}
-          {edits && !person.isMinor && <LinkChild person={person} />}
+          <p className="hint">Each child's parent or guardian is set on the child's own page.</p>
         </section>
       )}
       {siblings.length > 0 && (
@@ -289,37 +284,6 @@ function Family({ person }: { person: AttendeeDetail }) {
         </p>
       )}
     </>
-  );
-}
-
-/** From the parent's side: their child's Church ID, scanned or typed. */
-function LinkChild({ person }: { person: AttendeeDetail }) {
-  const link = useAction('linkChild');
-  return (
-    <form
-      className="inline-form no-print"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const form = e.currentTarget;
-        link.mutate(
-          {
-            params: { id: person.id },
-            body: { churchId: String(new FormData(form).get('churchId') ?? '').trim() },
-          },
-          { onSuccess: () => form.reset() },
-        );
-      }}
-    >
-      <Field
-        label="Add a child by their Church ID"
-        name="churchId"
-        hint={`${person.firstName} becomes their parent or guardian`}
-        required
-        error={link.error}
-      />
-      <button disabled={link.isPending}>Add child</button>
-      <ErrorBanner error={link.error} />
-    </form>
   );
 }
 
@@ -385,7 +349,7 @@ function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => vo
               )}
               {person.guardian && (
                 <div>
-                  <dt>{person.isMinor ? 'Parent or guardian' : 'Emergency contact'}</dt>
+                  <dt>Parent or guardian</dt>
                   <dd>
                     {person.guardian.name}
                     {person.guardian.phone && (
@@ -417,40 +381,28 @@ function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => vo
   );
 }
 
-/** One Church ID for the family: the parent's own card checks the child in and out. */
+/** The parent or guardian, found by name or by scanning their card. They are also the emergency contact. */
 function LinkGuardian({ person }: { person: AttendeeDetail }) {
   const link = useAction('linkGuardian');
+  const [who, setWho] = useState<Chosen | null>(null);
   return (
     <form
       className="inline-form no-print"
       onSubmit={(e) => {
         e.preventDefault();
-        link.mutate({
-          params: { id: person.id },
-          body: { churchId: String(new FormData(e.currentTarget).get('churchId') ?? '').trim() },
-        });
+        if (who)
+          link.mutate(
+            { params: { id: person.id }, body: { churchId: who.credential } },
+            { onSuccess: () => setWho(null) },
+          );
       }}
     >
-      <Field
-        label={
-          person.isMinor
-            ? person.guardian?.record
-              ? "Change the parent's Church ID"
-              : "Parent's or guardian's Church ID"
-            : person.guardian?.record
-              ? "Change the emergency contact's Church ID"
-              : "Parent, guardian or emergency contact's Church ID"
-        }
-        name="churchId"
-        hint={
-          person.isMinor
-            ? "Who we call first, and the parent's own ID checks the child out at events"
-            : 'Who we call in an emergency, such as a parent, spouse or guardian'
-        }
-        required
-        error={link.error}
+      <NameOrScan
+        label={person.guardian?.record ? 'Change the parent or guardian' : 'Parent or guardian'}
+        value={who}
+        onChange={setWho}
       />
-      <button disabled={link.isPending}>{person.isMinor ? 'Link parent' : 'Link contact'}</button>
+      {who && <button disabled={link.isPending}>Link as parent or guardian</button>}
       <ErrorBanner error={link.error} />
     </form>
   );
@@ -462,6 +414,7 @@ function Pickups({ person }: { person: AttendeeDetail }) {
   const params = { id: person.id };
   const list = useApi<Pickup[]>('listPickups', params);
   const add = useAction('staffAddPickup');
+  const [who, setWho] = useState<Chosen | null>(null);
   const remove = useAction('staffRemovePickup');
   return (
     <div className="no-print">
@@ -490,16 +443,22 @@ function Pickups({ person }: { person: AttendeeDetail }) {
             e.preventDefault();
             const target = e.currentTarget;
             const form = new FormData(target);
+            if (!who) return;
             add.mutate(
               {
                 params,
-                body: { churchId: fieldText(form, 'churchId'), relation: fieldText(form, 'relation') },
+                body: { churchId: who!.credential, relation: fieldText(form, 'relation') },
               },
-              { onSuccess: () => target.reset() },
+              {
+                onSuccess: () => {
+                  target.reset();
+                  setWho(null);
+                },
+              },
             );
           }}
         >
-          <Field label="Their Church ID" name="churchId" required error={add.error} />
+          <NameOrScan label="Who may also check them out" value={who} onChange={setWho} />
           <Field
             label="Who they are"
             name="relation"

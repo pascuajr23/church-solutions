@@ -10,6 +10,7 @@ import type {
 import { type FormEvent, useState } from 'react';
 import { Link } from 'react-router';
 import { useAction, useApi } from '../api';
+import { type Chosen, NameOrScan } from '../components/NameOrScan';
 import { Banner, ErrorBanner, Field, Loaded } from '../components/ui';
 import { dateTime, fieldText, shortDate } from '../lib';
 import '../people.css';
@@ -129,6 +130,7 @@ export function Family() {
 
 function Child({ child }: { child: FamilyChild }) {
   const add = useAction('addPickup');
+  const [who, setWho] = useState<Chosen | null>(null);
   const remove = useAction('removePickup');
   const params = { id: child.id };
   return (
@@ -162,16 +164,22 @@ function Child({ child }: { child: FamilyChild }) {
           e.preventDefault();
           const target = e.currentTarget;
           const form = new FormData(target);
+          if (!who) return;
           add.mutate(
             {
               params,
-              body: { churchId: fieldText(form, 'churchId'), relation: fieldText(form, 'relation') },
+              body: { churchId: who!.credential, relation: fieldText(form, 'relation') },
             },
-            { onSuccess: () => target.reset() },
+            {
+              onSuccess: () => {
+                target.reset();
+                setWho(null);
+              },
+            },
           );
         }}
       >
-        <Field label="Their Church ID" name="churchId" required error={add.error} />
+        <NameOrScan label="Who may also check them out" value={who} onChange={setWho} />
         <Field
           label="Who they are"
           name="relation"

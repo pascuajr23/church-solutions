@@ -209,6 +209,8 @@ test('only parents and the people they name pick children up, by scanning their 
   // Someone with the right needs no card: a reason is enough, and nobody need be named.
   const alone = await kid();
   ok(await w.admin.post(`/events/${event.id}/check-ins`, { ...scan, attendeeId: alone.id }));
+  // Still in a room: the plain check-out never lets a child go.
+  expectError(await w.admin.post(`/events/${event.id}/check-outs/${alone.id}`, {}), 'NOT_A_PICKUP');
   ok(await w.admin.post(`${base}/pick-up`, { childIds: [alone.id], overrideReason: 'Parent phoned' }));
 
   ok(await portal.post(`/my/family/${child.id}/pickups/remove`, { attendeeId: brother.id }));

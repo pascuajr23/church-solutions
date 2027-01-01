@@ -1,5 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
+  CheckOutResult,
+  IssuedId,
+  SelfCheckInNew,
   GroupCheckInResult,
   GroupCheckInSession,
   AttendanceRecord,
@@ -15,6 +18,9 @@ import { allowed } from '../lib/approval.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
+import { IN_WINDOW } from '../lib/window.js';
+import { rateLimit } from '../lib/rate-limit.js';
+import { RegistrationsService } from '../events/registrations.service.js';
 import type { Ctx } from '../lib/route.js';
 
 interface NewRecord {
@@ -33,6 +39,7 @@ export class AttendanceService {
   constructor(
     @Inject(Db) private readonly db: Db,
     @Inject(AttendeesService) private readonly attendees: AttendeesService,
+    @Inject(RegistrationsService) private readonly registrations: RegistrationsService,
   ) {}
 
   /** FOR SHARE: many stations can check in at once, but not while the event is being cancelled. */
@@ -46,8 +53,7 @@ export class AttendanceService {
     if (!event.checkin || (event.status !== 'published' && event.status !== 'closed'))
       throw new AppError('CHECKIN_NOT_OPEN');
     const [session, another] = await q<{ id: string; inWindow: boolean }>(
-      `SELECT s.id, now() BETWEEN s.starts_at - make_interval(mins => checkin_opens_minutes_before)
-                              AND s.ends_at + make_interval(mins => checkin_closes_minutes_after) AS in_window
+      `SELECT s.id, ${IN_WINDOW} AS in_window
        FROM event_sessions s JOIN events e ON e.id = s.event_id
        WHERE s.event_id = $1 AND ($2::uuid IS NULL OR s.id = $2) LIMIT 2`,
       [eventId, sessionId ?? null],
@@ -101,7 +107,92 @@ export class AttendanceService {
     };
   }
 
-  /** byLeader: a D-group leader checking in their own members, which their own route already allows. */
+  private async outAt(q: Query, eventId: string, attendeeId: string) {
+    const [r] = await q<{ checkedOutAt: string | null }>(
+      `SELECT checked_out_at FROM attendance_records WHERE event_id = $1 AND attendee_id = $2 AND status = 'valid'
+       ORDER BY checked_in_at DESC LIMIT 1`,
+      [eventId, attendeeId],
+    );
+    return r?.checkedOutAt ?? undefined;
+  }
+
+  /** A first-timer signing themselves up at a self check-in station, then checked in at once. */
+  async selfNew(ctx: Ctx, eventId: string, body: Parsed<'selfCheckInNew'>): Promise<SelfCheckInNew> {
+    const issued = await this.db.tx(async (q) => {
+      const [event] = await q<{ branchId: string; registration: boolean }>(
+        `SELECT branch_id, registration FROM events WHERE id = $1 AND status <> 'draft'`,
+        [eventId],
+      );
+      if (!event) throw new AppError('NOT_FOUND');
+      // Only while check-in is open: nobody is left with a record but not checked in.
+      await this.openSession(q, eventId, body.sessionId, false);
+      const [satellite] = await q<{ id: string }>(
+        `SELECT id FROM branches WHERE id = $1 AND kind = 'satellite' AND is_active`,
+        [body.branchId ?? event.branchId],
+      );
+      if (!satellite)
+        throw new AppError('VALIDATION_FAILED', { fields: { branchId: 'Choose your satellite' } });
+      await this.attendees.lockPerson(q, body);
+      const matches = await this.attendees.findMatches(q, body);
+      const samePerson = matches.some((m) => m.samePerson);
+      // As online: says nothing about who it is. Someone already known scans their card instead.
+      if (matches.length && (samePerson || !body.notMe)) {
+        rateLimit('candidates', ctx.ip, 60, 600);
+        throw new AppError('DUPLICATE_ATTENDEE_CANDIDATES', { canCreate: !samePerson });
+      }
+      const created: IssuedId = await this.attendees.insert(q, body, {
+        userId: ctx.actor.id,
+        branchId: satellite.id,
+      });
+      if (event.registration) {
+        // They are at the door: a full or closed sign-up does not turn them away.
+        this.registrations.assertOpen(await this.registrations.lockEvent(q, { id: eventId }), true);
+        await this.registrations.insert(q, eventId, created.id, 'self', null);
+      }
+      await audit(q, ctx, 'attendee.self_checked_in_new', 'attendee', created.id);
+      return created;
+    });
+    // Checked in as a station does for someone it knows: this device just made their record.
+    const done = await this.checkIn(
+      ctx,
+      eventId,
+      { method: 'manual', attendeeId: issued.id, sessionId: body.sessionId },
+      undefined,
+      true,
+    );
+    return { ...done, issued };
+  }
+
+  /** Someone leaving, scanned a second time; or back again. Their attendance still counts either way. */
+  checkOut(ctx: Ctx, eventId: string, attendeeId: string, body: Parsed<'checkOut'>): Promise<CheckOutResult> {
+    return this.db.tx(async (q) => {
+      // A child still in a room leaves only with an adult allowed to take them, never this way.
+      if (await this.inRoom(q, eventId, attendeeId)) throw new AppError('NOT_A_PICKUP');
+      const [r] = await q<{ id: string; checkedOutAt: Date | null }>(
+        `UPDATE attendance_records SET checked_out_at = CASE WHEN $3 THEN NULL ELSE COALESCE(checked_out_at, now()) END,
+           checked_out_by = CASE WHEN $3 THEN NULL ELSE COALESCE(checked_out_by, $4) END
+         WHERE id = (SELECT id FROM attendance_records WHERE event_id = $1 AND attendee_id = $2 AND status = 'valid'
+                     ORDER BY checked_in_at DESC LIMIT 1)
+         RETURNING id, checked_out_at`,
+        [eventId, attendeeId, body.back, ctx.actor.id],
+      );
+      if (!r) throw new AppError('NOT_FOUND');
+      await audit(
+        q,
+        ctx,
+        body.back ? 'attendance.back_in' : 'attendance.checked_out',
+        'attendance',
+        r.id,
+        {},
+      );
+      return {
+        displayName: await this.person(q, attendeeId),
+        checkedOutAt: r.checkedOutAt?.toISOString() ?? null,
+      };
+    });
+  }
+
+  /** byLeader: a D-group leader checking in their own members, which their own route already allows; or a self check-in station checking in the first-timer it just signed up. */
   checkIn(
     ctx: Ctx,
     eventId: string,
@@ -144,6 +235,7 @@ export class AttendanceService {
           throw new AppError('DUPLICATE_CHECKIN', {
             displayName,
             checkedInAt: admitted.checkedInAt,
+            checkedOutAt: await this.outAt(q, eventId, attendeeId),
             attendeeId,
             inRoom: await this.inRoom(q, eventId, attendeeId),
           });
@@ -163,6 +255,7 @@ export class AttendanceService {
         throw new AppError('DUPLICATE_CHECKIN', {
           displayName,
           checkedInAt,
+          checkedOutAt: await this.outAt(q, eventId, attendeeId),
           attendeeId,
           inRoom: await this.inRoom(q, eventId, attendeeId),
         });
@@ -219,8 +312,7 @@ export class AttendanceService {
          FROM event_sessions s JOIN events e ON e.id = s.event_id
          WHERE e.checkin AND e.status IN ('published', 'closed')
            AND e.branch_id IN (SELECT ancestor_id FROM branch_tree WHERE descendant_id = $1)
-           AND now() BETWEEN s.starts_at - make_interval(mins => e.checkin_opens_minutes_before)
-                         AND s.ends_at + make_interval(mins => e.checkin_closes_minutes_after)
+           AND ${IN_WINDOW}
          ORDER BY s.starts_at LIMIT 20`,
         [group.branchId, dgroupId],
       );

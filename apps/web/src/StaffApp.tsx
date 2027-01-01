@@ -7,6 +7,7 @@ import { SystemPage } from './admin/SystemPage';
 import { DgroupPage } from './dgroups/DgroupPage';
 import { DgroupsPage } from './dgroups/DgroupsPage';
 import { CheckInPage } from './events/CheckInPage';
+import { SelfCheckInPage } from './events/SelfCheckIn';
 import { EventReportPage } from './events/EventReport';
 import { EventGuidePage } from './events/EventGuide';
 import { EventFormPage } from './events/EventFormPage';
@@ -51,6 +52,14 @@ export default function StaffApp() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/set-password" element={<SetPasswordPage />} />
+      <Route
+        path="/self-checkin/:id"
+        element={
+          <RequireLogin>
+            <SelfCheckInPage />
+          </RequireLogin>
+        }
+      />
       <Route
         path="/checkin/:id"
         element={
