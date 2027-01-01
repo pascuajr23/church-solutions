@@ -1,8 +1,8 @@
-import type { Attendee, IssuedId, MyMinistry, Page } from '@church/api-contract';
+import type { Attendee, AttendeeDetail, Candidate, IssuedId, MyMinistry, Page } from '@church/api-contract';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
-import { type ApiError, call } from '../api';
+import { type ApiError, call, useAction, useApi } from '../api';
 import { CardWithActions } from '../components/IdCard';
 import { NewAttendeeForm } from '../components/NewAttendeeForm';
 import { Split } from '../components/Split';
@@ -212,6 +212,28 @@ function NewPerson() {
   const navigate = useNavigate();
   const { churchName } = useSettings();
   const [issued, setIssued] = useState<IssuedId | null>(null);
+  const [parent, setParent] = useState<'no' | 'adding' | IssuedId | Candidate>('no');
+  const child = useApi<AttendeeDetail>(
+    'getAttendee',
+    { id: issued?.id ?? '' },
+    undefined,
+    undefined,
+    !!issued,
+  );
+  const link = useAction('linkGuardian');
+  // A first-time family at NxtGen: the parent gets a card too, linked to the child, so they can pick them up later.
+  const linkTo = (p: IssuedId | Candidate) => {
+    setParent(p);
+    if (p.churchId) link.mutate({ params: { id: issued!.id }, body: { churchId: p.churchId } });
+  };
+  if (issued && parent === 'adding')
+    return (
+      <div className="person">
+        <h1>{issued.displayName}'s parent or guardian</h1>
+        <p>They get their own card, and may pick up {issued.displayName} with it.</p>
+        <NewAttendeeForm onCancel={() => setParent('no')} onCreated={linkTo} onExisting={linkTo} />
+      </div>
+    );
   if (issued)
     return (
       <div className="person">
@@ -222,6 +244,32 @@ function NewPerson() {
         <CardWithActions card={issued} churchName={churchName}>
           <button onClick={() => void navigate(`/attendees/${issued.id}`)}>Open their record</button>
         </CardWithActions>
+        {child.data?.isMinor && parent === 'no' && (
+          <section className="panel no-print">
+            <h2>Register their parent too?</h2>
+            <p>The parent gets a card of their own, on their phone, to pick up {issued.displayName} later.</p>
+            <button className="primary" onClick={() => setParent('adding')}>
+              Register the parent or guardian
+            </button>
+          </section>
+        )}
+        {typeof parent === 'object' && (
+          <section className="panel">
+            <ErrorBanner error={link.error} />
+            {link.isSuccess && (
+              <p className="no-print">
+                {parent.displayName} is {issued.displayName}'s guardian now, and may pick them up.
+              </p>
+            )}
+            {'token' in parent ? (
+              <CardWithActions card={parent} churchName={churchName} />
+            ) : (
+              <p className="no-print">
+                {parent.displayName} already has a card. Show or resend it from their record.
+              </p>
+            )}
+          </section>
+        )}
       </div>
     );
   return (

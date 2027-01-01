@@ -3,6 +3,7 @@ import JsBarcode from 'jsbarcode';
 import QRCode from 'qrcode';
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../strings';
+import { Dialog } from './ui';
 
 const GLASS = ['#2b47d1', '#b01e3c', '#f0b429', '#147a55', '#6b3fa0', '#1597b8', '#e0702b', '#1d2352'];
 
@@ -176,38 +177,65 @@ export function CardWithActions({
   churchName,
   children,
   share = true,
+  actions = true,
 }: {
   card: Card;
   churchName: string;
   children?: React.ReactNode;
   /** Staff can hand the card to someone's phone. Off on the page that phone opens. */
   share?: boolean;
+  /** Off where the page puts the card's buttons with its other buttons, using CardButtons. */
+  actions?: boolean;
+}) {
+  return (
+    <>
+      <IdCard card={card} churchName={churchName} />
+      {actions && (
+        <div className="actions no-print">
+          <CardButtons card={card} churchName={churchName} share={share} />
+          {children}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Save, print and send to a phone. The QR code for the phone opens in a dialog, so the buttons can sit anywhere. */
+export function CardButtons({
+  card,
+  churchName,
+  share = true,
+}: {
+  card: Card;
+  churchName: string;
+  share?: boolean;
 }) {
   const [sharing, setSharing] = useState(false);
   return (
     <>
-      <IdCard card={card} churchName={churchName} />
-      <div className="actions no-print">
-        <button className="primary" onClick={() => void savePicture(card, churchName)}>
-          {t.saveId}
-        </button>
-        <button onClick={() => print()}>{t.print}</button>
-        {share && (
-          <button aria-expanded={sharing} onClick={() => setSharing(!sharing)}>
-            Send to their phone
-          </button>
-        )}
-        {children}
-      </div>
-      {sharing && <ShareCard card={card} />}
+      <button className="primary" onClick={() => void savePicture(card, churchName)}>
+        {/* Staff act on someone else's card, so the short wording fits beside the other buttons. */}
+        {share ? 'Save picture' : t.saveId}
+      </button>
+      <button onClick={() => print()}>{t.print}</button>
+      {share && <button onClick={() => setSharing(true)}>Send to phone</button>}
+      {sharing && (
+        <Dialog
+          title="Scan to get the card"
+          confirm="Done"
+          onConfirm={() => setSharing(false)}
+          onClose={() => setSharing(false)}
+        >
+          <ShareCard card={card} />
+        </Dialog>
+      )}
     </>
   );
 }
 
 /**
  * A QR code they scan with their phone camera, or a link to send them, that opens their card without signing in,
- * with a button to save it. For parents and others who have no account. The link holds their card, so send it
- * only to them.
+ * with a button to save it, for anyone. The link holds their card, so send it only to them.
  */
 function ShareCard({ card }: { card: Card }) {
   const link = `${location.origin}/id#${card.token}`;
@@ -216,10 +244,7 @@ function ShareCard({ card }: { card: Card }) {
   useEffect(() => void QRCode.toDataURL(link, { width: 240, margin: 1 }).then(setPicture), [link]);
   return (
     <div className="share-card no-print">
-      <p>
-        Let {card.displayName} scan this with their phone camera. It opens their ID card, which they can save
-        to their phone. The link works like the card itself, so send it only to them.
-      </p>
+      <p className="hint">{card.displayName} scans this to get their card on their phone.</p>
       {picture && (
         <img
           src={picture}

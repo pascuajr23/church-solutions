@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { urlFor, useAction, useApi } from '../api';
 import { ErrorBanner, Loaded } from '../components/ui';
 import { dateOf, dateTime } from '../lib';
+import { Link } from 'react-router';
+import { ReportTemplates } from './EventReport';
 import { mayAt } from './shared';
 import { BySatellite, Totals } from './Totals';
 
@@ -15,10 +17,22 @@ export const ReportsTab = ({ event }: { event: ChurchEvent }) => (
       </>
     )}
     {mayAt(event)('report.export') && (
-      <div className="columns">
-        {!event.recurring && <Attendance event={event} />}
-        <VolunteerReport event={event} />
-      </div>
+      <>
+        {!event.recurring && (
+          <section className="panel">
+            <h2>Printed report</h2>
+            <p>The figures, sessions, satellites and volunteers on one page, to print or save as a PDF.</p>
+            <Link className="button primary" to={`/events/${event.id}/print`}>
+              Open the printed report
+            </Link>
+          </section>
+        )}
+        <div className="columns">
+          {!event.recurring && <Attendance event={event} />}
+          <VolunteerReport event={event} />
+        </div>
+        {!event.recurring && <ReportTemplates event={event} />}
+      </>
     )}
   </>
 );

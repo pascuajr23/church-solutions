@@ -423,6 +423,51 @@ export const routes = {
     body: 'decideEvent',
     errors: ['NOT_FOUND', 'INVALID_TRANSITION'],
   },
+  groupCheckInSessions: {
+    method: 'GET',
+    path: '/dgroups/:id/checkin',
+    summary:
+      'Sessions open for check-in now, for a D-group leader checking in members who have no phone or card',
+    access: 'session',
+    errors: ['NOT_FOUND', 'FORBIDDEN'],
+  },
+  groupCheckIn: {
+    method: 'POST',
+    path: '/dgroups/:id/checkin',
+    summary: 'A D-group leader checks in their members, registering them first where the event needs it',
+    access: 'session',
+    body: 'groupCheckIn',
+    errors: ['NOT_FOUND', 'FORBIDDEN', 'CHECKIN_NOT_OPEN'],
+  },
+  listReportTemplates: {
+    method: 'GET',
+    path: '/report-templates',
+    summary:
+      'Word and Excel report templates for the places someone exports reports for, and the places above them',
+    access: 'report.export',
+  },
+  uploadReportTemplate: {
+    method: 'POST',
+    path: '/report-templates',
+    summary: 'Upload a Word or Excel file with {{placeholders}} to fill in from an event',
+    access: 'report.export',
+    body: 'uploadReportTemplate',
+    errors: ['FORBIDDEN'],
+  },
+  reportTemplateFile: {
+    method: 'GET',
+    path: '/report-templates/:id',
+    summary: 'One template with its file, base64',
+    access: 'report.export',
+    errors: ['NOT_FOUND'],
+  },
+  deleteReportTemplate: {
+    method: 'POST',
+    path: '/report-templates/:id/delete',
+    summary: 'Remove a report template',
+    access: 'report.export',
+    errors: ['NOT_FOUND'],
+  },
   listTeams: {
     method: 'GET',
     path: '/events/:id/teams',
@@ -510,7 +555,7 @@ export const routes = {
     summary: 'Take the place offered, or say no; the asker can take it back the same way',
     access: 'session',
     body: 'answerServing',
-    errors: ['NOT_FOUND', 'UNAVAILABLE'],
+    errors: ['NOT_FOUND', 'UNAVAILABLE', 'NOT_IN_DGROUP'],
   },
   assignVolunteer: {
     method: 'POST',
@@ -519,7 +564,7 @@ export const routes = {
     access: 'volunteer.manage',
     eventScoped: true,
     body: 'assignVolunteer',
-    errors: ['ID_NOT_FOUND', 'NOT_FOUND', 'INVALID_TRANSITION', 'UNAVAILABLE'],
+    errors: ['ID_NOT_FOUND', 'NOT_FOUND', 'INVALID_TRANSITION', 'UNAVAILABLE', 'NOT_IN_DGROUP'],
   },
   removeVolunteer: {
     method: 'POST',
@@ -811,7 +856,7 @@ export const routes = {
     summary: 'Assign a member to one of the ministry’s roles',
     access: 'session',
     body: 'assignVolunteer',
-    errors: ['NOT_FOUND', 'FORBIDDEN', 'ID_NOT_FOUND', 'UNAVAILABLE'],
+    errors: ['NOT_FOUND', 'FORBIDDEN', 'ID_NOT_FOUND', 'UNAVAILABLE', 'NOT_IN_DGROUP'],
   },
   removeMinistryVolunteer: {
     method: 'POST',

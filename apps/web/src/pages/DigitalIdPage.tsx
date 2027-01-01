@@ -16,10 +16,10 @@ export function DigitalIdPage() {
   return (
     <PublicLayout>
       {data && (
-        <>
+        <div className="digital-id">
           <p className="no-print">{t.idHint}</p>
           <CardWithActions card={data} churchName={churchName} share={false} />
-        </>
+        </div>
       )}
       {error && (
         <>

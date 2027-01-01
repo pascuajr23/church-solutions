@@ -87,6 +87,7 @@ export const ERRORS = {
   ALREADY_SERVING: [409, 'Already serving at that session. Ask for a change instead.'],
   ACCOUNT_NOT_LINKED: [409, 'Your church record is not active. Ask an administrator.'],
   UNAVAILABLE: [409, 'They said they cannot serve then.'],
+  NOT_IN_DGROUP: [409, 'Only people in a D-group can volunteer. Add them to a D-group first.'],
   MINISTRY_EXISTS: [409, 'There is already a ministry with that name.'],
   ROLE_TAKEN: [409, 'Another ministry already has one of these roles.'],
   ROLE_IN_USE: [409, 'A role you are removing is still needed or assigned at an upcoming event.'],

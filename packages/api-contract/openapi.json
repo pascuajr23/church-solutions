@@ -3401,7 +3401,7 @@
             "description": "ID_NOT_FOUND, NOT_FOUND"
           },
           "409": {
-            "description": "INVALID_TRANSITION, UNAVAILABLE"
+            "description": "INVALID_TRANSITION, UNAVAILABLE, NOT_IN_DGROUP"
           }
         }
       }
@@ -3598,6 +3598,260 @@
           },
           "409": {
             "description": "INVALID_TRANSITION"
+          }
+        }
+      }
+    },
+    "/api/v1/dgroups/{id}/checkin": {
+      "get": {
+        "operationId": "groupCheckInSessions",
+        "summary": "Sessions open for check-in now, for a D-group leader checking in members who have no phone or card",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      },
+      "post": {
+        "operationId": "groupCheckIn",
+        "summary": "A D-group leader checks in their members, registering them first where the event needs it",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "attendeeIds": {
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  }
+                },
+                "required": [
+                  "sessionId",
+                  "attendeeIds"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "CHECKIN_NOT_OPEN"
+          }
+        }
+      }
+    },
+    "/api/v1/report-templates": {
+      "get": {
+        "operationId": "listReportTemplates",
+        "summary": "Word and Excel report templates for the places someone exports reports for, and the places above them",
+        "x-permission": "report.export",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      },
+      "post": {
+        "operationId": "uploadReportTemplate",
+        "summary": "Upload a Word or Excel file with {{placeholders}} to fill in from an event",
+        "x-permission": "report.export",
+        "x-event-scoped": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "fileName": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "\\.(docx|xlsx)$"
+                  },
+                  "content": {
+                    "type": "string",
+                    "maxLength": 1400000
+                  },
+                  "branchId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "name",
+                  "fileName",
+                  "content"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/report-templates/{id}": {
+      "get": {
+        "operationId": "reportTemplateFile",
+        "summary": "One template with its file, base64",
+        "x-permission": "report.export",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/report-templates/{id}/delete": {
+      "post": {
+        "operationId": "deleteReportTemplate",
+        "summary": "Remove a report template",
+        "x-permission": "report.export",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
           }
         }
       }
@@ -4197,7 +4451,7 @@
             "description": "NOT_FOUND"
           },
           "409": {
-            "description": "UNAVAILABLE"
+            "description": "UNAVAILABLE, NOT_IN_DGROUP"
           }
         }
       }
@@ -6061,7 +6315,7 @@
             "description": "NOT_FOUND, ID_NOT_FOUND"
           },
           "409": {
-            "description": "UNAVAILABLE"
+            "description": "UNAVAILABLE, NOT_IN_DGROUP"
           }
         }
       }

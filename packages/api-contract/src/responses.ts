@@ -314,6 +314,32 @@ export interface Volunteer {
   answer: 'pending' | 'accepted';
 }
 /** What filling a month did. */
+export interface ReportTemplate {
+  id: string;
+  name: string;
+  fileName: string;
+  branchName: string;
+  /** Only where they export reports themselves; templates from above are used, not removed. */
+  canDelete: boolean;
+}
+export interface ReportTemplateFile {
+  fileName: string;
+  content: string;
+}
+/** A session a D-group leader can check their members in to, and who already is. */
+export interface GroupCheckInSession {
+  sessionId: string;
+  eventId: string;
+  eventName: string;
+  sessionName: string | null;
+  startsAt: string;
+  endsAt: string;
+  checkedIn: string[];
+}
+export interface GroupCheckInResult {
+  checkedIn: number;
+  already: number;
+}
 /** Things that wait for someone to say yes. */
 export interface Approvals {
   events: {

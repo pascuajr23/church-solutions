@@ -7,6 +7,8 @@ import type {
   EventStatus,
   EventSummary,
   Parsed,
+  ReportTemplate,
+  ReportTemplateFile,
 } from '@church/api-contract';
 import { notify } from '../lib/notify.js';
 import { eventAccess } from '../lib/access.js';
@@ -421,6 +423,58 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           );
       }
       await audit(q, ctx, body.approve ? 'event.approved' : 'event.declined', 'event', id, { after: body });
+    });
+  }
+
+  /** Templates where they export reports, and from the places above: a church-wide form is used by every satellite. */
+  reportTemplates(ctx: Ctx): Promise<ReportTemplate[]> {
+    return this.db.query<ReportTemplate>(
+      `SELECT t.id, t.name, t.file_name, b.name AS branch_name, t.branch_id = ANY($1) AS can_delete
+       FROM report_templates t JOIN branches b ON b.id = t.branch_id
+       WHERE t.branch_id IN (SELECT ancestor_id FROM branch_tree WHERE descendant_id = ANY($1))
+       ORDER BY lower(t.name), t.id`,
+      [ctx.actor.access.units('report.export')],
+    );
+  }
+
+  async reportTemplateFile(ctx: Ctx, id: string): Promise<ReportTemplateFile> {
+    const [row] = await this.db.query<{ fileName: string; content: Buffer }>(
+      `SELECT file_name, content FROM report_templates
+       WHERE id = $1 AND branch_id IN (SELECT ancestor_id FROM branch_tree WHERE descendant_id = ANY($2))`,
+      [id, ctx.actor.access.units('report.export')],
+    );
+    if (!row) throw new AppError('NOT_FOUND');
+    return { fileName: row.fileName, content: row.content.toString('base64') };
+  }
+
+  async uploadReportTemplate(ctx: Ctx, body: Parsed<'uploadReportTemplate'>) {
+    const branchId = body.branchId ?? ctx.actor.homeBranchId;
+    if (!ctx.actor.access.can('report.export', branchId)) throw new AppError('FORBIDDEN');
+    const content = Buffer.from(body.content, 'base64');
+    // Word and Excel files are zip files, which start with PK.
+    if (content.subarray(0, 2).toString() !== 'PK')
+      throw new AppError('VALIDATION_FAILED', { fields: { content: 'That is not a Word or Excel file.' } });
+    const id = uuidv7();
+    await this.db.tx(async (q) => {
+      await q(
+        'INSERT INTO report_templates (id, branch_id, name, file_name, content, created_by) VALUES ($1, $2, $3, $4, $5, $6)',
+        [id, branchId, body.name, body.fileName, content, ctx.actor.id],
+      );
+      await audit(q, ctx, 'report_template.created', 'report_template', id, {
+        after: { name: body.name, fileName: body.fileName },
+      });
+    });
+    return { id };
+  }
+
+  async deleteReportTemplate(ctx: Ctx, id: string) {
+    await this.db.tx(async (q) => {
+      const rows = await q(
+        'DELETE FROM report_templates WHERE id = $1 AND branch_id = ANY($2) RETURNING id',
+        [id, ctx.actor.access.units('report.export')],
+      );
+      if (!rows.length) throw new AppError('NOT_FOUND');
+      await audit(q, ctx, 'report_template.deleted', 'report_template', id, {});
     });
   }
 

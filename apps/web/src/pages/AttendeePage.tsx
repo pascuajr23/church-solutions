@@ -1,9 +1,11 @@
 import type { AttendeeDetail, AttendeeSummary, Branch, IssuedId, Pickup } from '@church/api-contract';
 import { useQuery } from '@tanstack/react-query';
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from 'react';
+import { Popover } from '../components/Popover';
+import { BookIcon, CalendarIcon, CardIcon, GroupIcon, HeartIcon, KeyIcon } from '../components/icons';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { type ApiError, call, queryClient, useAction, useApi } from '../api';
-import { CardWithActions, Window } from '../components/IdCard';
+import { CardButtons, CardWithActions, Window } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
 import { PersonPicker } from '../components/PersonPicker';
 import { Banner, Dialog, ErrorBanner, Field, Loaded, Status } from '../components/ui';
@@ -100,16 +102,36 @@ function Profile({
         </Banner>
       )}
       <div className="tabs no-print" role="group" aria-label={`About ${nameOf(person)}`}>
-        {panels.map(([name]) => (
-          <button key={name} aria-pressed={name === open[0]} onClick={() => onTab(name)}>
-            {name}
-          </button>
-        ))}
+        {panels.map(([name]) => {
+          const Icon = TAB_ICONS[name]!;
+          // Icons keep the row short; the open tab also says its name. Each is named for screen readers.
+          return (
+            <button
+              key={name}
+              aria-pressed={name === open[0]}
+              aria-label={name}
+              title={name}
+              onClick={() => onTab(name)}
+            >
+              <Icon />
+              {name === open[0] && <span>{name}</span>}
+            </button>
+          );
+        })}
       </div>
       {open[1]}
     </>
   );
 }
+
+const TAB_ICONS: Record<string, typeof CardIcon> = {
+  Overview: CardIcon,
+  'D-group': GroupIcon,
+  Ministries: HeartIcon,
+  Account: KeyIcon,
+  GLC: BookIcon,
+  Events: CalendarIcon,
+};
 
 function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => void }) {
   const can = useCan();
@@ -118,9 +140,6 @@ function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => vo
   const showCard = can('attendee.reprint') && person.status === 'active' && !person.otherSatellite;
   return (
     <>
-      {person.isMinor && person.guardian && <GuardianConsent person={person} />}
-      {person.isMinor && can('attendee.write') && !person.otherSatellite && <LinkGuardian person={person} />}
-      {person.isMinor && can('attendee.read') && !person.otherSatellite && <Pickups person={person} />}
       <section className={showCard ? 'panel overview has-card' : 'panel overview'}>
         {showCard ? (
           <PersonCard person={person} />
@@ -188,6 +207,10 @@ function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => vo
         </dl>
         {!erased && !person.otherSatellite && <RecordActions person={person} onEdit={onEdit} />}
       </section>
+      {/* The card and details first; a child's guardian and who may take them home come after. */}
+      {person.isMinor && person.guardian && <GuardianConsent person={person} />}
+      {person.isMinor && can('attendee.write') && !person.otherSatellite && <LinkGuardian person={person} />}
+      {person.isMinor && can('attendee.read') && !person.otherSatellite && <Pickups person={person} />}
     </>
   );
 }
@@ -315,23 +338,48 @@ function RecordActions({ person, onEdit }: { person: AttendeeDetail; onEdit: () 
     setMode('view');
   });
   const erase = useAction('eraseAttendee', () => void navigate('/attendees'));
-  if (!can('attendee.write', 'attendee.erase')) return null;
+  // The same card the overview shows, from the same query, so its buttons sit here with the others.
+  const shown = useQuery<IssuedId, ApiError>({
+    queryKey: cardKey(person),
+    queryFn: () => call('showCard', { params }),
+    staleTime: 'static',
+    enabled: can('attendee.reprint') && person.status === 'active',
+  }).data;
+  if (!can('attendee.write', 'attendee.erase') && !shown) return null;
+  /** In the menu each is a list item, and picking one closes the menu. */
+  const secondary = (close?: () => void) => {
+    const item = (label: string, act: () => void) => {
+      const button = (
+        <button
+          onClick={() => {
+            close?.();
+            act();
+          }}
+        >
+          {label}
+        </button>
+      );
+      return close ? <li key={label}>{button}</li> : <Fragment key={label}>{button}</Fragment>;
+    };
+    return [
+      can('attendee.write') && item('Edit details', onEdit),
+      can('attendee.write') && item('Issue new QR code', () => setMode('rotate')),
+      can('attendee.erase') &&
+        person.status === 'active' &&
+        item('Merge a duplicate', () => setMode('merge')),
+      can('attendee.erase') && item('Delete person', () => setMode('erase')),
+    ];
+  };
   return (
     <>
       <div className="actions record-actions no-print">
-        {can('attendee.write') && (
-          <>
-            <button onClick={onEdit}>Edit details</button>
-            <button onClick={() => setMode('rotate')}>Issue new QR code</button>
-          </>
-        )}
-        {can('attendee.erase') && (
-          <>
-            {person.status === 'active' && (
-              <button onClick={() => setMode('merge')}>Merge a duplicate</button>
-            )}
-            <button onClick={() => setMode('erase')}>Delete person</button>
-          </>
+        {shown && <CardButtons card={shown} churchName={churchName} />}
+        {/* Side by side with the card on a wide screen; on a phone, one More menu keeps the page short. */}
+        <div className="wide-actions">{secondary()}</div>
+        {(can('attendee.write') || can('attendee.erase')) && (
+          <Popover className="phone-actions" label="More actions" button="More">
+            {(close) => <ul>{secondary(close)}</ul>}
+          </Popover>
         )}
       </div>
       {card && (
@@ -446,7 +494,9 @@ function PersonCard({ person }: { person: AttendeeDetail }) {
   });
   return (
     <div className="person-id">
-      <Loaded of={card}>{(issued) => <CardWithActions card={issued} churchName={churchName} />}</Loaded>
+      <Loaded of={card}>
+        {(issued) => <CardWithActions card={issued} churchName={churchName} actions={false} />}
+      </Loaded>
     </div>
   );
 }

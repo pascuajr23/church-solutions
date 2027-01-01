@@ -8,6 +8,7 @@ import { shortDate } from '../lib';
 import { useCan, useMe } from '../session';
 import { DgroupDialog } from './DgroupDialog';
 import { Branches, buildTree, memberCount, type Node } from './DgroupsPage';
+import { GroupCheckIn } from './GroupCheckIn';
 import { Meetings } from './Meetings';
 import { PlanEvent } from './PlanEvent';
 import { ScanPerson } from './ScanPerson';
@@ -98,6 +99,7 @@ function Details({ group, onDeleted }: { group: Dgroup; onDeleted?: () => void }
           )}
         </div>
       </div>
+      {group.leaderId === me.attendeeId && <GroupCheckIn group={group} />}
       <div className="columns">
         <Meetings group={group} />
         <section className="panel">

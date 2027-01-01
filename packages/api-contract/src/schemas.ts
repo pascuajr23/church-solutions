@@ -427,6 +427,18 @@ export const schemas = {
     stationLabel: z.string().trim().max(60).optional(),
     overrideReason: reason.optional(),
   }),
+  uploadReportTemplate: z.object({
+    name: text(120),
+    fileName: z
+      .string()
+      .trim()
+      .regex(/\.(docx|xlsx)$/i, 'Choose a Word (.docx) or Excel (.xlsx) file')
+      .max(200),
+    /** The file, base64. About 1 MB at most. */
+    content: z.string().max(1_400_000, 'The file is too big. Keep it under 1 MB.'),
+    branchId: z.uuid().optional(),
+  }),
+  groupCheckIn: z.object({ sessionId: z.uuid(), attendeeIds: z.array(z.uuid()).min(1).max(200) }),
   checkInRequest: z.object({ sessionId: z.uuid().optional(), attendeeId: z.uuid(), reason }),
   decision: z.object({ approve: z.boolean() }),
   reason: z.object({ reason }),

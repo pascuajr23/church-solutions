@@ -8,6 +8,7 @@ import { DgroupPage } from './dgroups/DgroupPage';
 import { DgroupsPage } from './dgroups/DgroupsPage';
 import { CheckInPage } from './events/CheckInPage';
 import { CheckoutPage } from './events/CheckoutPage';
+import { EventReportPage } from './events/EventReport';
 import { EventFormPage } from './events/EventFormPage';
 import { EventPage } from './events/EventPage';
 import { EventsPage } from './events/EventsPage';
@@ -69,6 +70,7 @@ export default function StaffApp() {
         <Route path="/events/new" element={<EventFormPage />} />
         <Route path="/events/glc/:id" element={<GlcClassPage />} />
         <Route path="/events/:id/edit" element={<EventFormPage />} />
+        <Route path="/events/:id/print" element={<EventReportPage />} />
         <Route path="/events/:id/:tab?" element={<EventPage />} />
         <Route path="/attendees/:id?" element={<AttendeesPage />} />
         <Route path="/dgroups" element={<DgroupsPage />} />

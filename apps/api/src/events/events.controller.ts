@@ -12,6 +12,27 @@ export class EventsController {
     @Inject(RegistrationsService) private readonly registrations: RegistrationsService,
   ) {}
 
+  @Route('listReportTemplates')
+  templates(@Context() ctx: Ctx) {
+    return this.events.reportTemplates(ctx);
+  }
+
+  @Route('reportTemplateFile')
+  templateFile(@Context() ctx: Ctx, @Param('id') id: string) {
+    return this.events.reportTemplateFile(ctx, id);
+  }
+
+  @Route('uploadReportTemplate')
+  uploadTemplate(@Context() ctx: Ctx, @Body() body: Parsed<'uploadReportTemplate'>) {
+    return this.events.uploadReportTemplate(ctx, body);
+  }
+
+  @Route('deleteReportTemplate')
+  async deleteTemplate(@Context() ctx: Ctx, @Param('id') id: string) {
+    await this.events.deleteReportTemplate(ctx, id);
+    return {};
+  }
+
   @Route('proposeDgroupEvent')
   propose(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'dgroupEvent'>) {
     return this.events.proposeDgroupEvent(ctx, id, body);

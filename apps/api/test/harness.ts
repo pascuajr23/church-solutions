@@ -158,6 +158,8 @@ export async function createWorld(config: { backupDir?: string } = {}): Promise<
   const branches: Branch[] = ok(await admin.get('/branches'));
   const church = branches.find((b) => b.kind === 'church')!;
   const main = branches.find((b) => b.kind === 'satellite')!;
+  // Most tests are not about D-groups; the D-group test turns this back on.
+  await owner.query('UPDATE settings SET volunteers_need_dgroup = false');
 
   return {
     app,

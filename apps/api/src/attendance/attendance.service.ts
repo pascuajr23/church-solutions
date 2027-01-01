@@ -1,5 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
+  GroupCheckInResult,
+  GroupCheckInSession,
   AttendanceRecord,
   CheckInMatch,
   CheckInRequest,
@@ -168,6 +170,82 @@ export class AttendanceService {
         await audit(q, ctx, 'attendance.override', 'attendance', record.id, { reason: body.overrideReason });
       return { status: 'CHECKED_IN', displayName, checkedInAt };
     });
+  }
+
+  /** Only the group's own leader, for the group's own members. */
+  private async ledGroup(q: Query, ctx: Ctx, dgroupId: string) {
+    const [group] = await q<{ branchId: string; leaderAttendeeId: string | null }>(
+      'SELECT branch_id, leader_attendee_id FROM dgroups WHERE id = $1',
+      [dgroupId],
+    );
+    if (!group) throw new AppError('NOT_FOUND');
+    if (!ctx.actor.attendeeId || group.leaderAttendeeId !== ctx.actor.attendeeId)
+      throw new AppError('FORBIDDEN');
+    return group;
+  }
+
+  /** Events at the group's satellite or above it whose check-in is open right now. */
+  async groupSessions(ctx: Ctx, dgroupId: string): Promise<GroupCheckInSession[]> {
+    return this.db.tx(async (q) => {
+      const group = await this.ledGroup(q, ctx, dgroupId);
+      return q<GroupCheckInSession>(
+        `SELECT s.id AS session_id, e.id AS event_id, e.name AS event_name, s.name AS session_name, s.starts_at, s.ends_at,
+           ARRAY(SELECT t.attendee_id FROM attendance_records t JOIN dgroup_members m ON m.attendee_id = t.attendee_id AND m.dgroup_id = $2
+                 WHERE t.session_id = s.id AND t.status = 'valid') AS checked_in
+         FROM event_sessions s JOIN events e ON e.id = s.event_id
+         WHERE e.checkin AND e.status IN ('published', 'closed')
+           AND e.branch_id IN (SELECT ancestor_id FROM branch_tree WHERE descendant_id = $1)
+           AND now() BETWEEN s.starts_at - make_interval(mins => e.checkin_opens_minutes_before)
+                         AND s.ends_at + make_interval(mins => e.checkin_closes_minutes_after)
+         ORDER BY s.starts_at LIMIT 20`,
+        [group.branchId, dgroupId],
+      );
+    });
+  }
+
+  /**
+   * For members without a phone or an ID card: their leader checks them in, and registers them first when the event asks for it.
+   * shortcut: registration here skips the capacity check, since they are already in the room; add it if events start filling up.
+   */
+  async groupCheckIn(ctx: Ctx, dgroupId: string, body: Parsed<'groupCheckIn'>): Promise<GroupCheckInResult> {
+    const { eventId, registration } = await this.db.tx(async (q) => {
+      await this.ledGroup(q, ctx, dgroupId);
+      const members = await q<{ attendeeId: string }>(
+        'SELECT attendee_id FROM dgroup_members WHERE dgroup_id = $1 AND attendee_id = ANY($2)',
+        [dgroupId, body.attendeeIds],
+      );
+      if (members.length !== new Set(body.attendeeIds).size) throw new AppError('NOT_FOUND');
+      const [session] = await q<{ eventId: string; registration: boolean }>(
+        'SELECT e.id AS event_id, e.registration FROM event_sessions s JOIN events e ON e.id = s.event_id WHERE s.id = $1',
+        [body.sessionId],
+      );
+      if (!session) throw new AppError('NOT_FOUND');
+      return session;
+    });
+    let checkedIn = 0;
+    let already = 0;
+    for (const attendeeId of new Set(body.attendeeIds)) {
+      if (registration)
+        await this.db.query(
+          `INSERT INTO event_registrations (id, event_id, attendee_id, channel, registered_by)
+           SELECT $1, $2, $3, 'assisted', $4 WHERE NOT EXISTS (
+             SELECT 1 FROM event_registrations WHERE event_id = $2 AND attendee_id = $3 AND status = 'registered')`,
+          [uuidv7(), eventId, attendeeId, ctx.actor.id],
+        );
+      try {
+        await this.checkIn(ctx, eventId, {
+          sessionId: body.sessionId,
+          attendeeId,
+          method: 'manual',
+          stationLabel: 'D-group leader',
+        });
+        checkedIn++;
+      } catch (e) {
+        if (!(e instanceof AppError && e.message === 'DUPLICATE_CHECKIN')) throw e;
+        already++;
+      }
+    }
+    return { checkedIn, already };
   }
 
   private async inRoom(q: Query, eventId: string, attendeeId: string) {

@@ -29,6 +29,7 @@ const CONSTRAINTS: Record<string, ErrorCode> = {
   one_ministry_name: 'MINISTRY_EXISTS',
   one_ministry_role: 'ROLE_TAKEN',
   one_team_name: 'CONFLICT',
+  volunteer_needs_dgroup: 'NOT_IN_DGROUP',
 };
 
 function toAppError(e: unknown): AppError {

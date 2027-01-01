@@ -808,3 +808,64 @@ form:has(> .event-form) {
   color: var(--ink);
   font-weight: 700;
 }
+
+/* The printed event report: plain and calm on paper, with the figures first. */
+.report {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 52rem;
+  padding: 2rem;
+  background: #fff;
+  border-radius: 20px;
+}
+.report header h1 {
+  margin: 0.25rem 0;
+}
+.report-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+}
+.report-figures div {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.report-figures dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.report-figures dd {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.report table {
+  width: 100%;
+}
+.report-sign {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2rem;
+  margin-top: 2rem;
+}
+.report-sign div {
+  display: grid;
+  gap: 2.5rem;
+}
+.report-sign strong {
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--ink);
+}
+@media print {
+  .report {
+    max-width: none;
+    padding: 0;
+  }
+  .report section,
+  .report tr {
+    break-inside: avoid;
+  }
+}

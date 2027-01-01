@@ -7,6 +7,7 @@ import { Scanner } from '../components/Scanner';
 import { Split } from '../components/Split';
 import { Banner, Dialog, ErrorBanner, Loaded } from '../components/ui';
 import { DateTile, timeRange } from '../components/When';
+import { ScanPerson } from '../dgroups/ScanPerson';
 import { WhoCame } from '../dgroups/WhoCame';
 import { SideList } from '../events/EventPage';
 import { dayAndTime, longDate, shortDate } from '../lib';
@@ -122,6 +123,7 @@ function Sessions({ glc, open }: { glc: GlcClass; open: boolean }) {
   // Ticks that are not saved yet, for each session, so looking at another one loses nothing.
   const [drafts, setDrafts] = useState<Record<string, string[]>>({});
   const save = useAction('setGlcAttendance');
+  const [scanned, setScanned] = useState('');
   const session = glc.sessions.find((s) => s.id === id) ?? glc.sessions[0];
   if (!session) return null;
   const came = drafts[session.id] ?? session.attendeeIds;
@@ -163,6 +165,22 @@ function Sessions({ glc, open }: { glc: GlcClass; open: boolean }) {
         <p>Add students first.</p>
       ) : open ? (
         <>
+          <div className="actions">
+            <ScanPerson
+              onPick={(p) => {
+                if (!people.some((x) => x.id === p.id))
+                  return setScanned(`${p.firstName} ${p.lastName} is not a student in this class.`);
+                if (came.includes(p.id))
+                  return setScanned(`${p.firstName} ${p.lastName} is already checked in.`);
+                // A scan checks them in at once, keeping any ticks not saved yet.
+                save.mutate(
+                  { params: { id: glc.id }, body: { sessionId: session.id, attendeeIds: [...came, p.id] } },
+                  { onSuccess: () => (forget(), setScanned(`${p.firstName} ${p.lastName} is checked in.`)) },
+                );
+              }}
+            />
+          </div>
+          {scanned && <Banner tone="info">{scanned}</Banner>}
           <WhoCame
             people={people}
             came={came}

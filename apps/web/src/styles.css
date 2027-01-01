@@ -2245,3 +2245,34 @@ th.num {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
+
+/* The card someone opens on their phone: it fills the screen between the bar and the buttons, as large as fits. */
+.digital-id {
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+  text-align: center;
+}
+@media (max-width: 767px) {
+  .digital-id {
+    min-height: calc(100dvh - 7rem);
+    align-content: space-between;
+  }
+  .digital-id .id-card.id-card {
+    /* The card keeps its shape, so its width follows the height left over for it. */
+    width: min(100%, calc((100dvh - 17rem) * 54 / 85.6));
+  }
+  .digital-id > .actions {
+    width: 100%;
+    display: grid;
+    gap: 0.5rem;
+  }
+  .digital-id > .actions button {
+    width: 100%;
+  }
+}
+dialog .share-card {
+  padding: 0;
+  border: 0;
+  background: none;
+}

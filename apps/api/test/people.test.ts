@@ -1296,3 +1296,83 @@ test('a D-group leader proposes a private event; it waits for approval, then the
   assert.ok(invited.includes('You are invited: Fellowship night'));
   assert.deepEqual(ok(await pastor.client.get('/approvals')).events, []);
 });
+
+test('only people in a D-group can be given a volunteer place', async () => {
+  await w.owner.query('UPDATE settings SET volunteers_need_dgroup = true');
+  try {
+    const { id } = await w.event(w.admin);
+    const [session] = ok(await w.admin.get(`/events/${id}`)).sessions;
+    const loner = ok(await w.admin.post('/attendees', person()));
+    const assign = (attendeeId: string) =>
+      w.admin.post(`/events/${id}/volunteers`, { attendeeId, role: 'Usher', sessionIds: [session.id] });
+    expectError(await assign(loner.id), 'NOT_IN_DGROUP');
+    const group = ok(await w.admin.post('/dgroups', { name: 'Thursday women', meeting: null }));
+    await w.owner.query('INSERT INTO dgroup_members (dgroup_id, attendee_id) VALUES ($1, $2)', [
+      group.id,
+      loner.id,
+    ]);
+    ok(await assign(loner.id));
+  } finally {
+    await w.owner.query('UPDATE settings SET volunteers_need_dgroup = false');
+  }
+});
+
+test('a D-group leader checks in members who have no phone, registering them first', async () => {
+  const leader = await w.staff('Volunteer');
+  const member = ok(await w.admin.post('/attendees', person()));
+  const stranger = ok(await w.admin.post('/attendees', person()));
+  const group = ok(await leader.client.post('/dgroups', { name: 'Seniors', meeting: null }));
+  await w.owner.query('INSERT INTO dgroup_members (dgroup_id, attendee_id) VALUES ($1, $2)', [
+    group.id,
+    member.id,
+  ]);
+  const { id } = await w.event(w.admin, {
+    name: 'Prayer morning',
+    sessions: [{ startsAt: inHours(0.5), endsAt: inHours(2) }],
+    regClosesAt: inHours(0.5),
+  });
+  const [open] = ok(await leader.client.get(`/dgroups/${group.id}/checkin`)).filter(
+    (s: { eventId: string }) => s.eventId === id,
+  );
+  assert.ok(open, 'the session is open for check-in');
+  const body = { sessionId: open.sessionId, attendeeIds: [member.id] };
+  expectError(await w.admin.post(`/dgroups/${group.id}/checkin`, body), 'FORBIDDEN');
+  expectError(
+    await leader.client.post(`/dgroups/${group.id}/checkin`, { ...body, attendeeIds: [stranger.id] }),
+    'NOT_FOUND',
+  );
+  assert.deepEqual(ok(await leader.client.post(`/dgroups/${group.id}/checkin`, body)), {
+    checkedIn: 1,
+    already: 0,
+  });
+  assert.deepEqual(ok(await leader.client.post(`/dgroups/${group.id}/checkin`, body)), {
+    checkedIn: 0,
+    already: 1,
+  });
+  const [again] = ok(await leader.client.get(`/dgroups/${group.id}/checkin`)).filter(
+    (s: { eventId: string }) => s.eventId === id,
+  );
+  assert.deepEqual(again.checkedIn, [member.id]);
+});
+
+test('report templates: upload a Word file, see it below, remove it only where it was added', async () => {
+  const head = await w.staff('Satellite Administrator');
+  const file = Buffer.from('PK\u0003\u0004 pretend docx').toString('base64');
+  expectError(
+    await w.admin.post('/report-templates', { name: 'Bad', fileName: 'x.pdf', content: file }),
+    'VALIDATION_FAILED',
+  );
+  const { id } = ok(
+    await w.admin.post('/report-templates', {
+      name: 'Monthly report',
+      fileName: 'monthly.docx',
+      content: file,
+      branchId: w.church.id,
+    }),
+  );
+  const seen = ok(await head.client.get('/report-templates')).find((t: { id: string }) => t.id === id);
+  assert.equal(seen.canDelete, false);
+  assert.equal(ok(await head.client.get(`/report-templates/${id}`)).content, file);
+  expectError(await head.client.post(`/report-templates/${id}/delete`, {}), 'NOT_FOUND');
+  ok(await w.admin.post(`/report-templates/${id}/delete`, {}));
+});

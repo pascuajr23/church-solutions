@@ -7,6 +7,16 @@ import { AttendanceService } from './attendance.service.js';
 export class AttendanceController {
   constructor(@Inject(AttendanceService) private readonly attendance: AttendanceService) {}
 
+  @Route('groupCheckInSessions')
+  groupSessions(@Context() ctx: Ctx, @Param('id') id: string) {
+    return this.attendance.groupSessions(ctx, id);
+  }
+
+  @Route('groupCheckIn')
+  groupCheckIn(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'groupCheckIn'>) {
+    return this.attendance.groupCheckIn(ctx, id, body);
+  }
+
   @Route('checkIn')
   checkIn(
     @Context() ctx: Ctx,
