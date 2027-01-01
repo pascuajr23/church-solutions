@@ -26,9 +26,8 @@ interface Row {
 }
 const STAGES = {
   none: 'Not in a D-group yet',
-  dgroup: 'In a D-group, not serving yet',
-  serving: 'In a D-group and serving',
-  serves: 'Serving, not in a D-group',
+  dgroup: 'In a D-group, not volunteering',
+  serving: 'Active: in a D-group and volunteering',
   inactive: 'Inactive',
 };
 /** The choices about D-groups, which open that part of a person and show when they last came. */
@@ -52,13 +51,12 @@ function rowOf(a: Attendee, dgroups: boolean): Row {
     stage:
       a.status !== 'active'
         ? 'inactive'
-        : a.dgroup
+        : // Volunteering needs a D-group, so someone serving without one still shows as not in a D-group.
+          a.dgroup
           ? serving
             ? 'serving'
             : 'dgroup'
-          : serving
-            ? 'serves'
-            : 'none',
+          : 'none',
     hint: [
       a.churchId,
       a.otherSatellite,
