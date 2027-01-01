@@ -42,6 +42,7 @@ export function ChurchSettings() {
                   privacyNotice: fieldText(form, 'privacyNotice'),
                   privacyContact: fieldText(form, 'privacyContact'),
                   terms: fieldText(form, 'terms'),
+                  pickupMinAge: Number(fieldText(form, 'pickupMinAge')),
                 },
               });
             }}
@@ -66,6 +67,17 @@ export function ChurchSettings() {
                   hint="Who to ask about personal information, such as your Data Protection Officer: a name, phone or email."
                   required
                   maxLength={200}
+                  error={save.error}
+                />
+                <Field
+                  label="Youngest age to check children out"
+                  name="pickupMinAge"
+                  type="number"
+                  min={0}
+                  max={18}
+                  defaultValue={s.pickupMinAge}
+                  hint="Checked when a parent authorizes someone, such as an older brother. People already authorized stay."
+                  required
                   error={save.error}
                 />
               </div>

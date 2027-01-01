@@ -9,6 +9,7 @@ import { useCan } from '../session';
 import { AttendanceTab } from './AttendanceTab';
 import { EventActions } from './EventActions';
 import { EventList, EventSearch, type When } from './EventList';
+import { EventOptions } from './CheckoutPage';
 import { OverviewTab } from './OverviewTab';
 import { RegistrationsTab } from './RegistrationsTab';
 import { ReportsTab } from './ReportsTab';
@@ -66,21 +67,21 @@ function Details({ event }: { event: ChurchEvent }) {
     scrollTo(0, 0);
   }, []);
   const may = mayAt(event);
-  const checksIn = !event.recurring;
   const live = event.status === 'published' || event.status === 'closed';
   const tabs = [
     { key: 'overview', label: 'Overview', show: true, view: OverviewTab },
     {
       key: 'registrations',
       label: 'Registrations',
-      show: checksIn && (may('event.manage', 'report.export') || (live && may('registration.manage'))),
+      show:
+        event.registration && (may('event.manage', 'report.export') || (live && may('registration.manage'))),
       view: RegistrationsTab,
     },
     { key: 'volunteers', label: 'Volunteers', show: may('volunteer.manage'), view: VolunteersTab },
     {
       key: 'attendance',
       label: 'Attendance',
-      show: checksIn && may('event.manage', 'report.export', 'attendance.override'),
+      show: event.checkin && may('event.manage', 'report.export', 'attendance.override'),
       view: AttendanceTab,
     },
     { key: 'reports', label: 'Reports', show: may('report.export', 'report.view'), view: ReportsTab },
@@ -106,13 +107,21 @@ function Details({ event }: { event: ChurchEvent }) {
               <EventActions event={event} only={['publish']} />
             </>
           )}
-          {checksIn && live && may('checkin.perform') && (
+          {live && event.checkout && may('nxtgen.checkin', 'checkin.perform') && (
+            <Link className="button primary" to={`/checkout/${event.id}`}>
+              Check-in and check-out
+            </Link>
+          )}
+          {event.checkin && live && may('checkin.perform') && (
             <Link className="button primary" to={`/checkin/${event.id}`}>
               Open scanner
             </Link>
           )}
         </div>
       </div>
+      {may('event.manage') && !['archived', 'cancelled'].includes(event.status) && (
+        <EventOptions event={event} />
+      )}
       {tabs.length > 1 && (
         <nav className="tabs no-print" aria-label="Event sections" ref={row}>
           {tabs.map((t) => (

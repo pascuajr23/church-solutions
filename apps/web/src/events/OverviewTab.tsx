@@ -133,7 +133,7 @@ function About({ event, manages }: { event: ChurchEvent; manages: boolean }) {
             </dd>
           </div>
         )}
-        {!event.recurring && (
+        {event.checkin && !event.recurring && (
           <div>
             <dt>Check-in</dt>
             <dd>
@@ -196,7 +196,14 @@ function Weekly({ event, manages }: { event: ChurchEvent; manages: boolean }) {
               <span>{event.locationText}</span>
             </p>
           )}
-          <p className="hint">Nobody registers or checks in. Volunteers are assigned to each date.</p>
+          <p className="hint">
+            {event.checkout
+              ? 'Nobody registers. Children are checked in and out on each date.'
+              : event.checkin
+                ? 'Nobody registers. People are checked in on each date.'
+                : 'Nobody registers or checks in.'}{' '}
+            Volunteers are assigned to each date.
+          </p>
         </section>
         <About event={event} manages={manages} />
       </div>

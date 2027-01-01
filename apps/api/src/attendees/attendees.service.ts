@@ -52,9 +52,12 @@ type Row = Omit<Attendee, 'age' | 'isMinor' | 'guardian'> & {
   guardianConsentAt: string;
   guardianConsentBy: Guardian['consentBy'];
   guardianVerifiedAt: string | null;
+  guardianRecord: Guardian['record'];
 };
 const COLUMNS = `a.id, a.church_id, a.first_name, a.last_name, a.status, a.birth_date, a.phone, a.email, a.branch_id, b.name AS branch_name,
   a.guardian_name, a.guardian_phone, a.guardian_consent_at, a.guardian_consent_by, a.guardian_verified_at, a.consent_recorded_at, a.created_at,
+  (SELECT json_build_object('id', g.id, 'name', g.first_name || ' ' || g.last_name, 'churchId', g.church_id)
+   FROM attendees g WHERE g.id = a.guardian_attendee_id) AS guardian_record,
   COALESCE((SELECT json_agg(json_build_object('id', m.id, 'name', m.name, 'roles', mm.roles, 'isHead', mm.is_head) ORDER BY lower(m.name))
             FROM ministry_members mm JOIN ministries m ON m.id = mm.ministry_id WHERE mm.attendee_id = a.id), '[]') AS ministries,
   (SELECT json_build_object('id', g.id, 'name', g.name) FROM dgroup_members m JOIN dgroups g ON g.id = m.dgroup_id WHERE m.attendee_id = a.id) AS dgroup,
@@ -86,8 +89,15 @@ const SHOW: Record<string, string> = {
 };
 
 function present(row: Row): Attendee {
-  const { guardianName, guardianPhone, guardianConsentAt, guardianConsentBy, guardianVerifiedAt, ...rest } =
-    row;
+  const {
+    guardianName,
+    guardianPhone,
+    guardianConsentAt,
+    guardianConsentBy,
+    guardianVerifiedAt,
+    guardianRecord,
+    ...rest
+  } = row;
   return {
     ...rest,
     age: row.birthDate === null ? null : ageOn(row.birthDate),
@@ -99,6 +109,7 @@ function present(row: Row): Attendee {
           consentAt: guardianConsentAt,
           consentBy: guardianConsentBy,
           verifiedAt: guardianVerifiedAt,
+          record: guardianRecord,
         }
       : null,
   };

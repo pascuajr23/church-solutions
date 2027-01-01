@@ -49,7 +49,7 @@ export class RegistrationsService {
   async lockEvent(q: Query, by: { id: string } | { code: string }): Promise<OpenEvent> {
     const [column, value] = 'id' in by ? ['id', by.id] : ['event_code', by.code.toLowerCase()];
     const [event] = await q<OpenEvent>(
-      `SELECT id, branch_id, status, reg_opens_at, reg_closes_at, capacity FROM events WHERE ${column} = $1 AND status <> 'draft' AND NOT recurring FOR UPDATE`,
+      `SELECT id, branch_id, status, reg_opens_at, reg_closes_at, capacity FROM events WHERE ${column} = $1 AND status <> 'draft' AND registration FOR UPDATE`,
       [value],
     );
     if (!event) throw new AppError('NOT_FOUND');
@@ -144,7 +144,7 @@ export class RegistrationsService {
       `SELECT e.id, name, description, location_text, starts_at, ends_at, reg_opens_at, reg_closes_at, capacity, status,
          (SELECT count(*)::int FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered') AS registered_count,
          ARRAY(SELECT attendee_id FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered' AND r.attendee_id = ANY($1)) AS registered
-       FROM events e WHERE status IN ('published', 'closed') AND NOT recurring AND ends_at > now()
+       FROM events e WHERE status IN ('published', 'closed') AND registration AND ends_at > now()
          AND CASE WHEN $4::text IS NOT NULL THEN event_code = $4 ELSE branch_id = ANY($2) OR (NOT $3 AND e.id IN (
            SELECT event_id FROM event_registrations WHERE attendee_id = ANY($1) AND status = 'registered')) END
        ORDER BY starts_at, e.id LIMIT 200`,

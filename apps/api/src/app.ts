@@ -5,6 +5,8 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import express, { type NextFunction, type Response } from 'express';
+import { AnalyticsController } from './analytics/analytics.controller.js';
+import { AnalyticsService } from './analytics/analytics.service.js';
 import { AdminController } from './admin/admin.controller.js';
 import { SettingsService } from './admin/settings.service.js';
 import { UsersService } from './admin/users.service.js';
@@ -31,6 +33,12 @@ import { clientIp } from './lib/rate-limit.js';
 import type { AppRequest } from './lib/route.js';
 import { MinistriesController } from './ministries/ministries.controller.js';
 import { MinistriesService } from './ministries/ministries.service.js';
+import { NxtgenController } from './nxtgen/nxtgen.controller.js';
+import { NxtgenService } from './nxtgen/nxtgen.service.js';
+import { PortalController } from './portal/portal.controller.js';
+import { PortalService } from './portal/portal.service.js';
+import { RoomsController } from './rooms/rooms.controller.js';
+import { RoomsService } from './rooms/rooms.service.js';
 import { PublicController } from './public/public.controller.js';
 import { PublicService } from './public/public.service.js';
 import { ReportsController } from './reports/reports.controller.js';
@@ -56,6 +64,10 @@ class AppModule {
         AttendanceController,
         ReportsController,
         PublicController,
+        PortalController,
+        NxtgenController,
+        RoomsController,
+        AnalyticsController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -74,6 +86,10 @@ class AppModule {
         AttendanceService,
         ReportsService,
         PublicService,
+        PortalService,
+        NxtgenService,
+        RoomsService,
+        AnalyticsService,
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },
       ],

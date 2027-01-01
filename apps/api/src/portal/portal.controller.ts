@@ -1,0 +1,49 @@
+import { Body, Controller, Inject, Param } from '@nestjs/common';
+import type { Parsed } from '@church/api-contract';
+import { Context, type Ctx, Route } from '../lib/route.js';
+import { PortalService } from './portal.service.js';
+
+@Controller()
+export class PortalController {
+  constructor(@Inject(PortalService) private readonly portal: PortalService) {}
+
+  @Route('linkGuardian')
+  linkGuardian(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'linkGuardian'>) {
+    return this.portal.linkGuardian(ctx, id, body.churchId);
+  }
+
+  @Route('myNotifications')
+  notifications(@Context() ctx: Ctx) {
+    return this.portal.notifications(ctx);
+  }
+
+  @Route('readNotifications')
+  read(@Context() ctx: Ctx) {
+    return this.portal.readNotifications(ctx);
+  }
+
+  @Route('myProfile')
+  profile(@Context() ctx: Ctx) {
+    return this.portal.profile(ctx);
+  }
+
+  @Route('updateMyProfile')
+  updateProfile(@Context() ctx: Ctx, @Body() body: Parsed<'myProfile'>) {
+    return this.portal.updateProfile(ctx, body);
+  }
+
+  @Route('myFamily')
+  family(@Context() ctx: Ctx) {
+    return this.portal.family(ctx);
+  }
+
+  @Route('addPickup')
+  addPickup(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'addPickup'>) {
+    return this.portal.addPickup(ctx, id, body);
+  }
+
+  @Route('removePickup')
+  removePickup(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'removePickup'>) {
+    return this.portal.removePickup(ctx, id, body.attendeeId);
+  }
+}

@@ -30,6 +30,8 @@ const ROLES: Record<string, Permission[]> = {
     'branch.settings',
     'glc.manage',
     'attendee.erase',
+    'nxtgen.checkin',
+    'analytics.view',
   ],
   'Ministry Head': [
     'attendee.search_limited',
@@ -66,6 +68,8 @@ const ROLES: Record<string, Permission[]> = {
   'Reports Viewer': ['event.read', 'event.all', 'report.view', 'report.export'],
   'GLC Head': ['attendee.search_limited', 'glc.manage'],
   'Facilities Manager': ['location.manage'],
+  // event.all: they work at every NxtGen event of their satellite, like check-in personnel.
+  'NxtGen Personnel': ['attendee.search_limited', 'event.read', 'event.all', 'nxtgen.checkin'],
   'Check-in Personnel': ['attendee.search_limited', 'event.read', 'event.all', 'checkin.perform'],
 };
 

@@ -13,6 +13,8 @@ const AREA_OF: Record<Prefix, (typeof AREAS)[number]> = {
   checkin: 'Events',
   attendance: 'Events',
   report: 'Events',
+  nxtgen: 'Events',
+  analytics: 'Settings',
   volunteer: 'Volunteers',
   ministry: 'Volunteers',
   dgroup: 'D-groups',

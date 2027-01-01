@@ -1,4 +1,4 @@
-import type { MyVolunteering } from '@church/api-contract';
+import type { MyVolunteering, PortalNotice } from '@church/api-contract';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router';
 import { choosePlace, chosenPlace, queryClient, useAction, useApi } from '../api';
 import { Footer } from '../components/Footer';
@@ -17,6 +17,7 @@ export function Layout() {
   const mine = useApi<MyVolunteering>('myVolunteering').data;
   const unread = mine?.notices.length;
   const heads = mine?.ministries.some((m) => m.isHead);
+  const notices = useApi<PortalNotice[]>('myNotifications').data?.filter((n) => !n.read).length;
   return (
     <div className="shell">
       <header className="top no-print">
@@ -27,6 +28,15 @@ export function Layout() {
         <PlaceSwitcher />
         <nav aria-label="Main">
           <NavLink
+            to="/portal"
+            aria-label={
+              notices ? `My portal, ${notices} unread ${notices === 1 ? 'notice' : 'notices'}` : undefined
+            }
+          >
+            My portal
+            {!!notices && <span className="count">{notices}</span>}
+          </NavLink>
+          <NavLink
             to="/events"
             aria-label={
               unread ? `Events, ${unread} unread ${unread === 1 ? 'notice' : 'notices'}` : undefined
@@ -36,6 +46,7 @@ export function Layout() {
             {!!unread && <span className="count">{unread}</span>}
           </NavLink>
           {can('attendee.read') && <NavLink to="/attendees">People</NavLink>}
+          {can('analytics.view') && <NavLink to="/analytics">Analytics</NavLink>}
         </nav>
         <AccountMenu heads={!!heads} />
       </header>
@@ -89,6 +100,7 @@ function AccountMenu({ heads }: { heads: boolean }) {
     [`/attendees/${me.attendeeId}`, 'My church profile', can('attendee.read') && atHome(me)],
     ['/dgroups', 'My D-group', true],
     ['/account', 'My account', true],
+    ['/bookings', 'Room bookings', can('location.manage')],
     ['/satellite', 'Satellite settings', maySatellite(can) || heads],
     ['/system', can('role.manage') ? 'System settings' : 'Satellites', maySystem(can)],
   ];

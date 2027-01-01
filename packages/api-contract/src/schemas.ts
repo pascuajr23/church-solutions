@@ -128,6 +128,8 @@ export const schemas = {
     privacyContact: text(200),
     about: z.string().trim().max(3000).optional(),
     terms: z.string().trim().max(20_000).optional(),
+    /** The youngest someone may be when authorized to check a child out. */
+    pickupMinAge: z.number().int().min(0).max(18).optional(),
   }),
 
   createAttendee: person.extend({
@@ -384,6 +386,32 @@ export const schemas = {
   /** Only the QR code on the ID card, so nobody registers someone else by typing a number. */
   publicReturning: z.object({ credential, confirm: z.boolean() }),
   digitalId: z.object({ token: credential }),
+
+  myProfile: z.object({
+    phone: phoneSchema.nullish().or(z.literal('').transform(() => null)),
+    email: email.nullish().or(z.literal('').transform(() => null)),
+  }),
+  /** The full Church ID of the person who may pick the child up. */
+  addPickup: z.object({ churchId: credential, relation: text(60) }),
+  removePickup: z.object({ attendeeId: z.uuid() }),
+  /** The full Church ID of the parent or guardian. */
+  linkGuardian: z.object({ churchId: credential }),
+  /** The ID of the adult at the NxtGen desk, scanned or typed. */
+  nxtgenLookup: z.object({ credential }),
+  /** Registration is for one-off events only. Check-out is for children, at a desk of its own. */
+  eventOptions: z.object({ registration: z.boolean(), checkin: z.boolean(), checkout: z.boolean() }),
+  nxtgenDropOff: z.object({
+    credential,
+    /** Left out: the session held now. */
+    sessionId: z.uuid().optional(),
+    room: text(60),
+    childIds: z.array(z.uuid()).min(1, 'Choose a child').max(20),
+  }),
+  /** Only a scanned QR code, so nobody takes a child home by typing someone else's number. */
+  nxtgenPickUp: z.object({ credential, childIds: z.array(z.uuid()).min(1, 'Choose a child').max(20) }),
+  requestBooking: z
+    .object({ title: text(120), startsAt: z.iso.datetime(), endsAt: z.iso.datetime() })
+    .refine((b) => b.endsAt > b.startsAt, { path: ['endsAt'], error: 'Must be after the start' }),
 };
 export type Schemas = typeof schemas;
 export type SchemaName = keyof Schemas;

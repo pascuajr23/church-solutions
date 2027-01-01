@@ -1,9 +1,12 @@
 import { Link, Navigate, Route, Routes } from 'react-router';
+import { AnalyticsPage } from './admin/AnalyticsPage';
+import { BookingsPage } from './admin/BookingsPage';
 import { SatellitePage } from './admin/SatellitePage';
 import { SystemPage } from './admin/SystemPage';
 import { DgroupPage } from './dgroups/DgroupPage';
 import { DgroupsPage } from './dgroups/DgroupsPage';
 import { CheckInPage } from './events/CheckInPage';
+import { CheckoutPage } from './events/CheckoutPage';
 import { EventFormPage } from './events/EventFormPage';
 import { EventPage } from './events/EventPage';
 import { EventsPage } from './events/EventsPage';
@@ -12,6 +15,7 @@ import { MinistryPage } from './ministries/MinistryPage';
 import { AccountPage } from './pages/AccountPage';
 import { AttendeesPage } from './pages/AttendeesPage';
 import { Layout } from './pages/Layout';
+import { PortalPage } from './pages/PortalPage';
 import { LoginPage, SetPasswordPage } from './pages/LoginPages';
 import { RequireLogin } from './session';
 
@@ -55,7 +59,11 @@ export default function StaffApp() {
           </RequireLogin>
         }
       >
+        <Route path="/portal" element={<PortalPage />} />
+        <Route path="/checkout/:id" element={<CheckoutPage />} />
         <Route path="/account" element={<AccountPage />} />
+        <Route path="/bookings" element={<BookingsPage />} />
+        <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/events" element={<EventsPage />} />
         <Route path="/events/new" element={<EventFormPage />} />
         <Route path="/events/glc/:id" element={<GlcClassPage />} />

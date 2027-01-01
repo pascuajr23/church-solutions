@@ -69,7 +69,7 @@ export class PublicService {
        FROM (SELECT e.id, event_code, e.name, location_text, starts_at, ends_at, reg_opens_at, reg_closes_at, capacity, status, branch_id,
                b.name AS branch_name, b.kind AS branch_kind
              FROM events e JOIN branches b ON b.id = e.branch_id
-             WHERE status IN ('published', 'closed') AND NOT recurring AND ends_at > now() AND ${here}
+             WHERE status IN ('published', 'closed') AND registration AND ends_at > now() AND ${here}
                AND ($2::text IS NULL OR (b.kind <> 'church', starts_at, e.id) > (
                  SELECT cb.kind <> 'church', c.starts_at, c.id FROM events c JOIN branches cb ON cb.id = c.branch_id WHERE c.event_code = $2))
              ORDER BY b.kind <> 'church', starts_at, e.id LIMIT ${PUBLIC_PAGE + 1}) e
@@ -116,7 +116,7 @@ export class PublicService {
          (SELECT json_agg(json_build_object('name', s.name, 'startsAt', s.starts_at, 'endsAt', s.ends_at) ORDER BY s.starts_at, s.id)
           FROM event_sessions s WHERE s.event_id = e.id) AS sessions,
          (SELECT count(*)::int FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered') AS registered_count
-       FROM events e JOIN branches b ON b.id = e.branch_id WHERE event_code = $1 AND status <> 'draft' AND NOT recurring`,
+       FROM events e JOIN branches b ON b.id = e.branch_id WHERE event_code = $1 AND status <> 'draft' AND registration`,
       [code.toLowerCase()],
     );
     if (!row) throw new AppError('NOT_FOUND');

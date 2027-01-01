@@ -1,0 +1,148 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { FamilyChild, MyProfile, Parsed, PortalNotice } from '@church/api-contract';
+import { AttendeesService } from '../attendees/attendees.service.js';
+import { audit } from '../lib/audit.js';
+import { Db } from '../lib/db.js';
+import { AppError } from '../lib/errors.js';
+import { IN_ROOM, notify } from '../lib/notify.js';
+import { ageOn, normalizePhone } from '../lib/people.js';
+import { rateLimit } from '../lib/rate-limit.js';
+import type { Ctx } from '../lib/route.js';
+
+@Injectable()
+export class PortalService {
+  constructor(
+    @Inject(Db) private readonly db: Db,
+    @Inject(AttendeesService) private readonly attendees: AttendeesService,
+  ) {}
+
+  /** Staff link a child to the parent's own record, so one Church ID does everything for the family. */
+  async linkGuardian(ctx: Ctx, childId: string, churchId: string) {
+    await this.db.tx(async (q) => {
+      const parent = await this.attendees.resolve(q, churchId);
+      const [child] = await q<{ firstName: string; birthDate: string }>(
+        `SELECT first_name, birth_date FROM attendees WHERE id = $1 AND status = 'active'`,
+        [childId],
+      );
+      if (!child || parent.id === childId) throw new AppError('NOT_FOUND');
+      if (ageOn(parent.birthDate) < 18) throw new AppError('ID_NOT_FOUND');
+      await q(
+        `UPDATE attendees c SET guardian_attendee_id = p.id, guardian_name = p.first_name || ' ' || p.last_name,
+           guardian_phone = COALESCE(p.phone, c.guardian_phone), guardian_consent_at = COALESCE(c.guardian_consent_at, now()),
+           guardian_consent_by = COALESCE(c.guardian_consent_by, 'staff'), updated_at = now(), updated_by = $3
+         FROM attendees p WHERE c.id = $1 AND p.id = $2`,
+        [childId, parent.id, ctx.actor.id],
+      );
+      await audit(q, ctx, 'attendee.guardian_linked', 'attendee', childId, {
+        after: { guardianId: parent.id },
+      });
+      await notify(
+        q,
+        parent.id,
+        `${child.firstName} is now linked to you`,
+        'You can check them in and out at events with your own Church ID.',
+        '/portal',
+      );
+    });
+    return {};
+  }
+
+  async notifications(ctx: Ctx): Promise<PortalNotice[]> {
+    return this.db.query<PortalNotice>(
+      `SELECT id, title, body, link, created_at, read_at IS NOT NULL AS read FROM notifications
+       WHERE attendee_id = $1 AND (read_at IS NULL OR created_at > now() - interval '90 days')
+       ORDER BY id DESC LIMIT 50`,
+      [ctx.actor.attendeeId],
+    );
+  }
+
+  async readNotifications(ctx: Ctx) {
+    await this.db.query(
+      'UPDATE notifications SET read_at = now() WHERE attendee_id = $1 AND read_at IS NULL',
+      [ctx.actor.attendeeId],
+    );
+    return {};
+  }
+
+  async profile(ctx: Ctx): Promise<MyProfile> {
+    const [row] = await this.db.query<MyProfile>(
+      `SELECT a.church_id, a.first_name, a.last_name, a.birth_date, a.phone, a.email, b.name AS home_name
+       FROM attendees a JOIN branches b ON b.id = a.branch_id WHERE a.id = $1`,
+      [ctx.actor.attendeeId],
+    );
+    if (!row) throw new AppError('ACCOUNT_NOT_LINKED');
+    return row;
+  }
+
+  /** Names and birth dates stay with staff, since the Church ID card is printed from them. */
+  async updateProfile(ctx: Ctx, body: Parsed<'myProfile'>) {
+    await this.db.tx(async (q) => {
+      await q(
+        `UPDATE attendees SET phone = $2, phone_normalized = $3, email = $4, updated_at = now(), updated_by = $5 WHERE id = $1`,
+        [ctx.actor.attendeeId, body.phone, normalizePhone(body.phone), body.email, ctx.actor.id],
+      );
+      await audit(q, ctx, 'attendee.self_updated', 'attendee', ctx.actor.attendeeId);
+    });
+    return this.profile(ctx);
+  }
+
+  async family(ctx: Ctx): Promise<FamilyChild[]> {
+    return this.db.query<FamilyChild>(
+      `SELECT c.id, c.church_id, c.first_name || ' ' || c.last_name AS name, c.birth_date, ${IN_ROOM('c.id')} AS in_room,
+         COALESCE((SELECT json_agg(json_build_object('attendeeId', a.id, 'name', a.first_name || ' ' || a.last_name,
+             'churchId', a.church_id, 'relation', p.relation) ORDER BY p.added_at)
+           FROM pickup_people p JOIN attendees a ON a.id = p.attendee_id WHERE p.child_id = c.id), '[]') AS pickups
+       FROM attendees c WHERE c.guardian_attendee_id = $1 AND c.status = 'active' ORDER BY c.birth_date DESC`,
+      [ctx.actor.attendeeId],
+    );
+  }
+
+  private async ownChild(q: Parameters<Parameters<Db['tx']>[0]>[0], ctx: Ctx, childId: string) {
+    const [child] = await q<{ firstName: string }>(
+      `SELECT first_name FROM attendees WHERE id = $1 AND guardian_attendee_id = $2 AND status = 'active'`,
+      [childId, ctx.actor.attendeeId],
+    );
+    if (!child) throw new AppError('NOT_FOUND');
+    return child;
+  }
+
+  async addPickup(ctx: Ctx, childId: string, body: Parsed<'addPickup'>) {
+    rateLimit('pickup', ctx.actor.id, 20);
+    await this.db.tx(async (q) => {
+      const child = await this.ownChild(q, ctx, childId);
+      const person = await this.attendees.resolve(q, body.churchId);
+      if (person.id === childId || person.id === ctx.actor.attendeeId) throw new AppError('ID_NOT_FOUND');
+      // Checked when they are authorized. Changing the setting later does not remove anyone.
+      const [{ pickupMinAge }] = await q<{ pickupMinAge: number }>('SELECT pickup_min_age FROM settings');
+      if (ageOn(person.birthDate) < pickupMinAge!) throw new AppError('TOO_YOUNG');
+      await q(
+        `INSERT INTO pickup_people (child_id, attendee_id, relation, added_by) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (child_id, attendee_id) DO UPDATE SET relation = EXCLUDED.relation`,
+        [childId, person.id, body.relation, ctx.actor.id],
+      );
+      await audit(q, ctx, 'pickup.added', 'attendee', childId, {
+        after: { attendeeId: person.id, relation: body.relation },
+      });
+      await notify(
+        q,
+        person.id,
+        `You may now check ${child.firstName} out at church events`,
+        `${ctx.actor.fullName} added you.`,
+      );
+    });
+    return this.family(ctx);
+  }
+
+  async removePickup(ctx: Ctx, childId: string, attendeeId: string) {
+    await this.db.tx(async (q) => {
+      await this.ownChild(q, ctx, childId);
+      const gone = await q(
+        'DELETE FROM pickup_people WHERE child_id = $1 AND attendee_id = $2 RETURNING child_id',
+        [childId, attendeeId],
+      );
+      if (!gone.length) throw new AppError('NOT_FOUND');
+      await audit(q, ctx, 'pickup.removed', 'attendee', childId, { before: { attendeeId } });
+    });
+    return this.family(ctx);
+  }
+}

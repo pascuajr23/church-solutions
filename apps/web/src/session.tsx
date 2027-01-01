@@ -18,6 +18,7 @@ export const useSettings = (): PublicSettings =>
     privacyContact: '',
     terms: '',
     noticeVersion: 0,
+    pickupMinAge: 16,
   };
 
 /** Who is signed in, also on public pages, where nobody has to be. */

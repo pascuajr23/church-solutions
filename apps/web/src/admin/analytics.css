@@ -1,0 +1,95 @@
+/* Series colour: slot 1 of the validated default chart palette, on the white panel. */
+.chart {
+  --series: #257de0;
+}
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 16px;
+  margin-block: 24px;
+}
+.stat-tile {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.stat-value {
+  font-family: var(--display);
+  font-size: 2rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.chart .grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.chart .axis {
+  fill: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.chart .line {
+  fill: none;
+  stroke: var(--series);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.chart .area {
+  fill: var(--series);
+  opacity: 0.12;
+}
+.chart .mark {
+  fill: var(--series);
+}
+.chart .mark.on {
+  fill: #1757ac;
+}
+.chart .dot {
+  fill: var(--series);
+  stroke: #fff;
+  stroke-width: 2;
+}
+.chart .crosshair {
+  stroke: var(--edge);
+  stroke-dasharray: 2 3;
+}
+.chart .hit {
+  fill: transparent;
+  outline: none;
+}
+.chart .hit:focus-visible {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.chart .chart-readout {
+  color: var(--ink);
+}
+.chart details {
+  margin-top: 8px;
+}
+@media (forced-colors: active) {
+  .chart .line,
+  .chart .mark {
+    stroke: CanvasText;
+    fill: CanvasText;
+  }
+  .chart .area {
+    fill: none;
+  }
+}

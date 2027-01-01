@@ -33,7 +33,7 @@ export const servesAt = (attendee: string) => `e.id IN (
 
 const SELECT = `SELECT e.id, event_code, e.name, description, location_text, location_id, starts_at, ends_at, timezone, reg_opens_at, reg_closes_at, capacity, status,
     e.branch_id, b.name AS branch_name, b.kind AS branch_kind, checkin_opens_minutes_before, checkin_closes_minutes_after, version,
-    ${REGISTERED}, ${WEEKLY_TIMES}, ${BANNER}, recurring,
+    ${REGISTERED}, ${WEEKLY_TIMES}, ${BANNER}, recurring, e.registration, e.checkin, e.checkout,
     (SELECT count(DISTINCT attendee_id)::int FROM attendance_records t WHERE t.event_id = e.id AND t.status = 'valid') AS checked_in_count,
     (SELECT count(DISTINCT v.attendee_id)::int FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id
      WHERE s.event_id = e.id AND (NOT e.recurring OR s.ends_at > now())) AS volunteer_count,
@@ -326,8 +326,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       const id = uuidv7();
       // The times are placeholders until planAhead sets them from the sessions.
       const rows = await q(
-        `INSERT INTO events (id, event_code, created_by, name, description, location_text, starts_at, ends_at, recurring, status, branch_id)
-         SELECT $1, $2, $3, $4, $5, $6, now(), now() + interval '1 hour', true, 'published', id FROM branches
+        `INSERT INTO events (id, event_code, created_by, name, description, location_text, starts_at, ends_at, recurring, status, branch_id, registration, checkin)
+         SELECT $1, $2, $3, $4, $5, $6, now(), now() + interval '1 hour', true, 'published', id, false, false FROM branches
          WHERE is_active AND id = $7 RETURNING id`,
         [id, this.newCode(), ctx.actor.id, body.name, body.description, body.locationText, branchId],
       );

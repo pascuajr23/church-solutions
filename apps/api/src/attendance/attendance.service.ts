@@ -34,13 +34,13 @@ export class AttendanceService {
 
   /** FOR SHARE: many stations can check in at once, but not while the event is being cancelled. */
   private async openSession(q: Query, eventId: string, sessionId: string | undefined, ignoreWindow: boolean) {
-    const [event] = await q<{ status: EventStatus; recurring: boolean }>(
-      'SELECT status, recurring FROM events WHERE id = $1 FOR SHARE',
+    const [event] = await q<{ status: EventStatus; checkin: boolean; registration: boolean }>(
+      'SELECT status, checkin, registration FROM events WHERE id = $1 FOR SHARE',
       [eventId],
     );
     if (!event) throw new AppError('NOT_FOUND');
     if (event.status === 'cancelled') throw new AppError('EVENT_CANCELLED');
-    if (event.recurring || (event.status !== 'published' && event.status !== 'closed'))
+    if (!event.checkin || (event.status !== 'published' && event.status !== 'closed'))
       throw new AppError('CHECKIN_NOT_OPEN');
     const [session, another] = await q<{ id: string; inWindow: boolean }>(
       `SELECT s.id, now() BETWEEN s.starts_at - make_interval(mins => checkin_opens_minutes_before)
@@ -52,7 +52,7 @@ export class AttendanceService {
     if (!session) throw new AppError('NOT_FOUND');
     if (another) throw new AppError('SESSION_REQUIRED');
     if (!session.inWindow && !ignoreWindow) throw new AppError('CHECKIN_NOT_OPEN');
-    return session.id;
+    return { sessionId: session.id, needsRegistration: event.registration };
   }
 
   private async person(q: Query, id: string) {
@@ -102,14 +102,21 @@ export class AttendanceService {
     return this.db.tx(async (q) => {
       if (body.overrideReason && !(await eventAccess(q, ctx.actor, eventId))?.may.has('attendance.override'))
         throw new AppError('FORBIDDEN');
-      const sessionId = await this.openSession(q, eventId, body.sessionId, !!body.overrideReason);
+      const { sessionId, needsRegistration } = await this.openSession(
+        q,
+        eventId,
+        body.sessionId,
+        !!body.overrideReason,
+      );
       const attendeeId = body.attendeeId ?? (await this.attendees.resolve(q, body.credential ?? '')).id;
       const displayName = await this.person(q, attendeeId);
       const [registration] = await q<{ id: string }>(
         `SELECT id FROM event_registrations WHERE event_id = $1 AND attendee_id = $2 AND status = 'registered' FOR UPDATE`,
         [eventId, attendeeId],
       );
-      if (!registration && !body.overrideReason) {
+      // Without registration, whoever comes is checked in.
+      const admits = !!registration || !needsRegistration;
+      if (!admits && !body.overrideReason) {
         const [admitted] = await q<{ checkedInAt: string }>(
           `SELECT checked_in_at FROM attendance_records WHERE session_id = $1 AND attendee_id = $2 AND status = 'valid'`,
           [sessionId, attendeeId],
@@ -121,7 +128,7 @@ export class AttendanceService {
       const record = await this.insert(q, eventId, attendeeId, {
         sessionId,
         registrationId: registration?.id ?? null,
-        method: registration ? (body.method === 'manual' ? 'manual_search' : body.method) : 'staff_override',
+        method: admits ? (body.method === 'manual' ? 'manual_search' : body.method) : 'staff_override',
         userId: ctx.actor.id,
         station: body.stationLabel,
         reason: body.overrideReason,
@@ -139,18 +146,32 @@ export class AttendanceService {
     if (term.trim().length < 2) return [];
     return this.db.query<CheckInMatch>(
       `SELECT a.id AS attendee_id, a.first_name || ' ' || a.last_name AS display_name, right(a.church_id, 7) AS id_ending,
-         (SELECT min(checked_in_at) FROM attendance_records t WHERE t.event_id = r.event_id AND t.attendee_id = a.id AND t.status = 'valid'
+         (SELECT min(checked_in_at) FROM attendance_records t WHERE t.event_id = $1 AND t.attendee_id = a.id AND t.status = 'valid'
             AND ($3::uuid IS NULL OR t.session_id = $3)) AS checked_in_at
-       FROM event_registrations r JOIN attendees a ON a.id = r.attendee_id
-       WHERE r.event_id = $1 AND r.status = 'registered' AND position(lower($2) IN lower(a.first_name || ' ' || a.last_name)) > 0
+       FROM (
+         SELECT a.* FROM event_registrations r JOIN attendees a ON a.id = r.attendee_id
+         WHERE r.event_id = $1 AND r.status = 'registered' AND position(lower($2) IN lower(a.first_name || ' ' || a.last_name)) > 0
+         UNION
+         -- Without registration, anyone may come. The name index serves this one.
+         -- People of the event's place and the places under it, as for who may come.
+         SELECT a.* FROM attendees a JOIN events e ON e.id = $1 AND NOT e.registration
+         JOIN branch_tree t ON t.ancestor_id = e.branch_id AND t.descendant_id = a.branch_id
+         WHERE a.status = 'active'
+           AND (a.first_name || ' ' || a.last_name) ILIKE '%' || $4 || '%'
+       ) a
        ORDER BY 2 LIMIT 20`,
-      [eventId, term.trim(), /^[0-9a-f-]{36}$/i.test(sessionId) ? sessionId : null],
+      [
+        eventId,
+        term.trim(),
+        /^[0-9a-f-]{36}$/i.test(sessionId) ? sessionId : null,
+        term.trim().replace(/[\\%_]/g, (c) => '\\' + c),
+      ],
     );
   }
 
   request(ctx: Ctx, eventId: string, body: Parsed<'checkInRequest'>) {
     return this.db.tx(async (q) => {
-      const sessionId = await this.openSession(q, eventId, body.sessionId, false);
+      const { sessionId } = await this.openSession(q, eventId, body.sessionId, false);
       const displayName = await this.person(q, body.attendeeId);
       const [present] = await q<{ checkedInAt: string }>(
         `SELECT checked_in_at FROM attendance_records WHERE session_id = $1 AND attendee_id = $2 AND status = 'valid'`,

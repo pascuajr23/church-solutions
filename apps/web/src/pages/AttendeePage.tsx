@@ -121,6 +121,7 @@ function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => vo
   return (
     <>
       {person.isMinor && person.guardian && <GuardianConsent person={person} />}
+      {person.isMinor && can('attendee.write') && !person.otherSatellite && <LinkGuardian person={person} />}
       <section className={showCard ? 'panel overview has-card' : 'panel overview'}>
         {showCard ? (
           <PersonCard person={person} />
@@ -168,6 +169,14 @@ function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => vo
                   <dt>Guardian</dt>
                   <dd>
                     {person.guardian.name}, {person.guardian.phone}
+                    {person.guardian.record && (
+                      <>
+                        <br />
+                        <Link to={`/attendees/${person.guardian.record.id}`}>
+                          {person.guardian.record.churchId}
+                        </Link>
+                      </>
+                    )}
                   </dd>
                 </div>
               )}
@@ -181,6 +190,33 @@ function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => vo
         {!erased && !person.otherSatellite && <RecordActions person={person} onEdit={onEdit} />}
       </section>
     </>
+  );
+}
+
+/** One Church ID for the family: the parent's own card checks the child in and out. */
+function LinkGuardian({ person }: { person: AttendeeDetail }) {
+  const link = useAction('linkGuardian');
+  return (
+    <form
+      className="inline-form no-print"
+      onSubmit={(e) => {
+        e.preventDefault();
+        link.mutate({
+          params: { id: person.id },
+          body: { churchId: String(new FormData(e.currentTarget).get('churchId') ?? '').trim() },
+        });
+      }}
+    >
+      <Field
+        label={person.guardian?.record ? "Change the parent's Church ID" : "Parent's or guardian's Church ID"}
+        name="churchId"
+        hint="Links their records, so the parent's own ID checks the child out at events"
+        required
+        error={link.error}
+      />
+      <button disabled={link.isPending}>Link parent</button>
+      <ErrorBanner error={link.error} />
+    </form>
   );
 }
 

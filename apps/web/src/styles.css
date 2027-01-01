@@ -2131,3 +2131,13 @@ dialog .popover {
 .section-body > .title-row > div:first-child {
   flex: 1 1 18rem;
 }
+
+/* Wide tables scroll sideways on phones instead of pushing the page wider. */
+td.num,
+th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.table-scroll {
+  overflow-x: auto;
+}

@@ -79,7 +79,7 @@ export interface Location {
 /** A time at which a listed location is taken by an event. */
 export interface Booking {
   locationId: string;
-  /** Null for a GLC class. */
+  /** Null for a GLC class or a room booking. */
   eventId: string | null;
   /** Null for someone else's draft. */
   eventName: string | null;
@@ -95,6 +95,8 @@ export interface PublicSettings {
   privacyContact: string;
   terms: string;
   noticeVersion: number;
+  /** The youngest someone may be when authorized to check a child out. */
+  pickupMinAge: number;
 }
 export interface AuditEntry {
   id: string;
@@ -127,6 +129,8 @@ export interface Guardian {
   consentAt: string;
   consentBy: 'self_declared' | 'staff';
   verifiedAt: string | null;
+  /** Their own church record, once staff linked it. Then they and whoever they name may check the child out at events. */
+  record: { id: string; name: string; churchId: string } | null;
 }
 export interface Attendee extends AttendeeSummary {
   /** Null until someone fills it in, on records made from an account. */
@@ -491,6 +495,12 @@ export interface ChurchEvent {
   timezone: string;
   /** Held every week, with volunteers but no registration or check-in. startsAt is then the next session. */
   recurring: boolean;
+  /** People register first. Never for recurring events. */
+  registration: boolean;
+  /** People are checked in at each session. */
+  checkin: boolean;
+  /** Children are checked in, and checked out only to an authorized adult. */
+  checkout: boolean;
   /** In time order. For recurring events: the last 30 days and the weeks already planned ahead. */
   sessions: EventSession[];
   /** Empty unless recurring. */
@@ -664,6 +674,111 @@ export interface Archive {
   filename: string;
   rowCount: number;
   automatic: boolean;
+}
+/** A notice in the member portal. */
+export interface PortalNotice {
+  id: string;
+  title: string;
+  body: string | null;
+  /** A page of this app. */
+  link: string | null;
+  createdAt: string;
+  read: boolean;
+}
+export interface MyProfile {
+  churchId: string;
+  firstName: string;
+  lastName: string;
+  birthDate: string;
+  phone: string | null;
+  email: string | null;
+  homeName: string;
+}
+export interface InRoom {
+  eventName: string;
+  room: string;
+  droppedAt: string;
+  satelliteName: string;
+}
+export interface Pickup {
+  attendeeId: string;
+  name: string;
+  churchId: string;
+  relation: string;
+}
+export interface FamilyChild {
+  id: string;
+  churchId: string;
+  name: string;
+  birthDate: string;
+  pickups: Pickup[];
+  inRoom: InRoom | null;
+}
+export interface NxtgenChild {
+  id: string;
+  churchId: string;
+  name: string;
+  birthDate: string;
+  /** Parent or guardian, or what the parent wrote, such as Brother. */
+  relation: string;
+  inRoom: InRoom | null;
+}
+export interface NxtgenLookup {
+  adult: { id: string; name: string; churchId: string };
+  children: NxtgenChild[];
+}
+export interface NxtgenKid {
+  childId: string;
+  name: string;
+  churchId: string;
+  room: string;
+  droppedAt: string;
+  droppedBy: string;
+  /** Null while still checked in. */
+  pickedAt: string | null;
+  pickedBy: string | null;
+}
+export interface Room {
+  id: string;
+  name: string;
+  satelliteName: string;
+  seats: number | null;
+}
+export interface RoomBooking {
+  id: string;
+  roomId: string;
+  roomName: string;
+  satelliteName: string;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  status: 'requested' | 'approved' | 'declined' | 'cancelled';
+  requestedBy: string;
+  mine: boolean;
+}
+export interface Analytics {
+  months: number;
+  totals: {
+    people: number;
+    newPeople: number;
+    dgroups: number;
+    dgroupMembers: number;
+    glcCompleted: number;
+    kidsDropOffs: number;
+    volunteers: number;
+  };
+  /** Monday of each week, YYYY-MM-DD. */
+  weekly: { week: string; attendance: number; kids: number }[];
+  /** YYYY-MM. */
+  monthly: { month: string; newPeople: number; dgroupJoined: number; glcCompleted: number }[];
+  satellites: {
+    name: string;
+    people: number;
+    newPeople: number;
+    attendance: number;
+    dgroupMembers: number;
+    glcCompleted: number;
+  }[];
 }
 /** RFC 7807 problem details. */
 export interface Problem {

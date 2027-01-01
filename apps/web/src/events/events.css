@@ -729,3 +729,17 @@ form:has(> .event-form) {
     overflow: visible !important;
   }
 }
+
+.event-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+.event-options legend {
+  width: 100%;
+  margin-bottom: 8px;
+  font-weight: 600;
+}

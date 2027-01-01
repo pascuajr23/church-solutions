@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AuditEntry, Booking, Branch, Location, Parsed, PublicSettings } from '@church/api-contract';
 import { AuthService } from '../auth/auth.service.js';
 import { audit } from '../lib/audit.js';
-import { Db, PAGE_SIZE, toPage, uuidv7 } from '../lib/db.js';
+import { Db, PAGE_SIZE, type Query, toPage, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
 import type { Ctx } from '../lib/route.js';
 
@@ -16,7 +16,7 @@ export class SettingsService {
   async settings(): Promise<PublicSettings> {
     return (
       await this.db.query<PublicSettings>(
-        'SELECT church_name, about, privacy_notice, privacy_contact, terms, notice_version FROM settings',
+        'SELECT church_name, about, privacy_notice, privacy_contact, terms, notice_version, pickup_min_age FROM settings',
       )
     )[0]!;
   }
@@ -26,8 +26,16 @@ export class SettingsService {
     await this.db.tx(async (q) => {
       await q(
         `UPDATE settings SET church_name = $1, privacy_notice = $2, privacy_contact = $3, about = COALESCE($4, about),
-           terms = COALESCE($5, terms), notice_version = notice_version + (privacy_notice <> $2)::int`,
-        [body.churchName, body.privacyNotice, body.privacyContact, body.about ?? null, body.terms ?? null],
+           terms = COALESCE($5, terms), notice_version = notice_version + (privacy_notice <> $2)::int,
+           pickup_min_age = COALESCE($6, pickup_min_age)`,
+        [
+          body.churchName,
+          body.privacyNotice,
+          body.privacyContact,
+          body.about ?? null,
+          body.terms ?? null,
+          body.pickupMinAge ?? null,
+        ],
       );
       await audit(q, ctx, 'settings.updated', 'settings', null, { before, after: body });
     });
@@ -129,29 +137,13 @@ export class SettingsService {
   bookings(ctx: Ctx, from = '', to = '') {
     const [start, end] = [Date.parse(from), Date.parse(to)];
     if (!(start < end) || end - start > 400 * 86_400_000) throw new AppError('VALIDATION_FAILED');
-    return this.db.query<Booking>(
-      `SELECT e.location_id, e.id AS event_id, CASE WHEN v.may_see THEN s.name END AS session_name, s.starts_at, s.ends_at,
-         CASE WHEN v.may_see THEN e.name END AS event_name
-       FROM events e JOIN locations l ON l.id = e.location_id AND l.branch_id = ANY($5) CROSS JOIN LATERAL (
-         SELECT name, starts_at, ends_at FROM event_sessions WHERE event_id = e.id AND NOT e.recurring
-         UNION ALL
-         SELECT w.name, (d::date + w.start_time) AT TIME ZONE e.timezone, (d::date + w.end_time) AT TIME ZONE e.timezone
-         FROM weekly_times w
-         CROSS JOIN generate_series(($1::timestamptz AT TIME ZONE e.timezone)::date, ($2::timestamptz AT TIME ZONE e.timezone)::date, interval '1 day') d
-         WHERE w.event_id = e.id AND e.recurring AND held_on(w, d::date) AND d >= (e.created_at AT TIME ZONE e.timezone)::date
-           AND NOT EXISTS (SELECT 1 FROM service_changes c WHERE c.weekly_time_id = w.id AND c.service_date = d::date)
-         UNION ALL
-         SELECT w.name, c.starts_at, c.ends_at FROM service_changes c JOIN weekly_times w ON w.id = c.weekly_time_id
-         WHERE w.event_id = e.id AND c.starts_at IS NOT NULL) s
-       CROSS JOIN LATERAL (SELECT e.status <> 'draft' OR e.branch_id = ANY($3) OR EXISTS (
-         SELECT 1 FROM event_staff f WHERE f.event_id = e.id AND f.user_id = $4) AS may_see) v
-       WHERE e.location_id IS NOT NULL AND e.status IN ('draft', 'published', 'closed') AND s.starts_at < $2 AND s.ends_at > $1
-       UNION ALL
-       SELECT c.location_id, NULL, s.topic, s.starts_at, s.ends_at, c.name
-       FROM glc_sessions s JOIN glc_classes c ON c.id = s.class_id JOIN locations l ON l.id = c.location_id AND l.branch_id = ANY($5)
-       WHERE c.status <> 'cancelled' AND s.starts_at < $2 AND s.ends_at > $1
-       ORDER BY 4, 2`,
-      [new Date(start), new Date(end), ctx.actor.access.units('event.all'), ctx.actor.id, this.places(ctx)],
+    return takenTimes(
+      this.db.query,
+      new Date(start),
+      new Date(end),
+      ctx.actor.access.units('event.all'),
+      ctx.actor.id,
+      this.places(ctx),
     );
   }
 
@@ -206,4 +198,48 @@ export class SettingsService {
     );
     return toPage(rows);
   }
+}
+
+/**
+ * When locations are taken by events, weekly services, GLC classes and approved room bookings, between two times.
+ * `places` null: every location. `location`: only that one. `except`: leaves out that room booking.
+ */
+export function takenTimes(
+  q: Query,
+  from: Date,
+  to: Date,
+  seeDrafts: string[],
+  userId: string,
+  places: string[] | null,
+  location: string | null = null,
+  except: string | null = null,
+) {
+  return q<Booking>(
+    `SELECT e.location_id, e.id AS event_id, CASE WHEN v.may_see THEN s.name END AS session_name, s.starts_at, s.ends_at,
+         CASE WHEN v.may_see THEN e.name END AS event_name
+       FROM events e JOIN locations l ON l.id = e.location_id AND ($5::uuid[] IS NULL OR l.branch_id = ANY($5)) AND ($6::uuid IS NULL OR l.id = $6) CROSS JOIN LATERAL (
+         SELECT name, starts_at, ends_at FROM event_sessions WHERE event_id = e.id AND NOT e.recurring
+         UNION ALL
+         SELECT w.name, (d::date + w.start_time) AT TIME ZONE e.timezone, (d::date + w.end_time) AT TIME ZONE e.timezone
+         FROM weekly_times w
+         CROSS JOIN generate_series(($1::timestamptz AT TIME ZONE e.timezone)::date, ($2::timestamptz AT TIME ZONE e.timezone)::date, interval '1 day') d
+         WHERE w.event_id = e.id AND e.recurring AND held_on(w, d::date) AND d >= (e.created_at AT TIME ZONE e.timezone)::date
+           AND NOT EXISTS (SELECT 1 FROM service_changes c WHERE c.weekly_time_id = w.id AND c.service_date = d::date)
+         UNION ALL
+         SELECT w.name, c.starts_at, c.ends_at FROM service_changes c JOIN weekly_times w ON w.id = c.weekly_time_id
+         WHERE w.event_id = e.id AND c.starts_at IS NOT NULL) s
+       CROSS JOIN LATERAL (SELECT e.status <> 'draft' OR e.branch_id = ANY($3) OR EXISTS (
+         SELECT 1 FROM event_staff f WHERE f.event_id = e.id AND f.user_id = $4) AS may_see) v
+       WHERE e.location_id IS NOT NULL AND e.status IN ('draft', 'published', 'closed') AND s.starts_at < $2 AND s.ends_at > $1
+       UNION ALL
+       SELECT c.location_id, NULL, s.topic, s.starts_at, s.ends_at, c.name
+       FROM glc_sessions s JOIN glc_classes c ON c.id = s.class_id JOIN locations l ON l.id = c.location_id AND ($5::uuid[] IS NULL OR l.branch_id = ANY($5)) AND ($6::uuid IS NULL OR l.id = $6)
+       WHERE c.status <> 'cancelled' AND s.starts_at < $2 AND s.ends_at > $1
+       UNION ALL
+       SELECT k.location_id, NULL, NULL, k.starts_at, k.ends_at, k.title
+       FROM room_bookings k JOIN locations l ON l.id = k.location_id AND ($5::uuid[] IS NULL OR l.branch_id = ANY($5)) AND ($6::uuid IS NULL OR l.id = $6)
+       WHERE k.status = 'approved' AND k.starts_at < $2 AND k.ends_at > $1 AND k.id IS DISTINCT FROM $7
+       ORDER BY 4, 2`,
+    [from, to, seeDrafts, userId, places, location, except],
+  );
 }
