@@ -2,7 +2,7 @@ import './events.css';
 import { Link, useSearchParams } from 'react-router';
 import { Headline } from '../components/ui';
 import { MyGlc } from '../glc/MyGlc';
-import { Bookings, Family, Notices } from '../pages/MyThings';
+import { Bookings, Family, JoinAnswers, Missing, MyCare, Notices } from '../pages/MyThings';
 import { Elsewhere } from '../serving/Elsewhere';
 import { Glance, MyServing } from '../serving/MyServing';
 import { useCan } from '../session';
@@ -59,10 +59,13 @@ export function EventsPage() {
       {view === 'mine' ? (
         <>
           <Notices />
+          <JoinAnswers />
+          <Missing />
           <MyServing />
           <Family />
           <MyGlc />
           <Bookings />
+          <MyCare />
         </>
       ) : view === 'attend' ? (
         <Attend />

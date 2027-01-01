@@ -620,7 +620,9 @@
                         "audit.read",
                         "backup.download",
                         "nxtgen.checkin",
-                        "analytics.view"
+                        "analytics.view",
+                        "care.manage",
+                        "care.private"
                       ]
                     }
                   }
@@ -715,7 +717,9 @@
                         "audit.read",
                         "backup.download",
                         "nxtgen.checkin",
-                        "analytics.view"
+                        "analytics.view",
+                        "care.manage",
+                        "care.private"
                       ]
                     }
                   }
@@ -1253,7 +1257,7 @@
     "/api/v1/attendees": {
       "get": {
         "operationId": "listAttendees",
-        "summary": "Search people. ?show= is staff, volunteers or no-dgroup",
+        "summary": "Search people. ?show= is staff, volunteers, no-dgroup, missed-services, missed-dgroup and more",
         "x-permission": "attendee.read",
         "x-event-scoped": false,
         "parameters": [],
@@ -3116,6 +3120,287 @@
         }
       }
     },
+    "/api/v1/events/{id}/rotation": {
+      "post": {
+        "operationId": "buildRotation",
+        "summary": "Fill a month's open slots from the ministry members who do each role, fairly; they accept or decline",
+        "x-permission": "volunteer.manage",
+        "x-event-scoped": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "month": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                  }
+                },
+                "required": [
+                  "month"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "INVALID_TRANSITION"
+          }
+        }
+      }
+    },
+    "/api/v1/my/volunteering/{sessionId}/answer": {
+      "post": {
+        "operationId": "answerServing",
+        "summary": "Accept or decline a slot a rotation gave them",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "accept": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "accept"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/my/volunteering/{sessionId}/swap": {
+      "get": {
+        "operationId": "swapCandidates",
+        "summary": "People who do the same role and are free then, to ask to take their place",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      },
+      "post": {
+        "operationId": "offerSwap",
+        "summary": "Ask someone to take their place; it moves once they accept",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "attendeeId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "attendeeId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND, ID_NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/my/swaps": {
+      "get": {
+        "operationId": "mySwaps",
+        "summary": "Swaps waiting: asked of the signed-in person, or asked by them",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/my/swaps/{id}": {
+      "post": {
+        "operationId": "answerSwap",
+        "summary": "Take the place offered, or say no; the asker can take it back the same way",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "accept": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "accept"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "UNAVAILABLE"
+          }
+        }
+      }
+    },
     "/api/v1/events/{id}/volunteers/remove": {
       "post": {
         "operationId": "removeVolunteer",
@@ -3983,7 +4268,7 @@
     "/api/v1/my/dgroup": {
       "post": {
         "operationId": "joinDgroup",
-        "summary": "Join a D-group, move to another one, or leave",
+        "summary": "Ask to join or move to a D-group (the leader accepts), or leave at once",
         "x-permission": "session",
         "x-event-scoped": false,
         "parameters": [],
@@ -4033,6 +4318,480 @@
           },
           "409": {
             "description": "ACCOUNT_NOT_LINKED, DGROUP_LOOP"
+          }
+        }
+      }
+    },
+    "/api/v1/ministries/{id}/join": {
+      "post": {
+        "operationId": "joinMinistry",
+        "summary": "Ask to join a ministry; its head or someone who manages ministries there answers",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "roles": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  },
+                  "message": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "roles"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "ACCOUNT_NOT_LINKED"
+          }
+        }
+      }
+    },
+    "/api/v1/my/care": {
+      "get": {
+        "operationId": "myCareRequests",
+        "summary": "Prayer and care requests the signed-in person sent, with their status",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      },
+      "post": {
+        "operationId": "sendCareRequest",
+        "summary": "Send a prayer or care request to the care team or the pastors of their satellite",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "prayer",
+                      "care"
+                    ]
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "privacy": {
+                    "type": "string",
+                    "enum": [
+                      "team",
+                      "pastors"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "body",
+                  "privacy"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "409": {
+            "description": "ACCOUNT_NOT_LINKED"
+          }
+        }
+      }
+    },
+    "/api/v1/care": {
+      "get": {
+        "operationId": "careRequests",
+        "summary": "Prayer and care requests at the places the user cares for; ?done=1 includes closed ones",
+        "x-permission": "care.manage",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      },
+      "post": {
+        "operationId": "logCareRequest",
+        "summary": "Write down a prayer or care request for someone",
+        "x-permission": "care.manage",
+        "x-event-scoped": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "attendeeId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "prayer",
+                      "care"
+                    ]
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "privacy": {
+                    "type": "string",
+                    "enum": [
+                      "team",
+                      "pastors"
+                    ]
+                  }
+                },
+                "required": [
+                  "attendeeId",
+                  "kind",
+                  "body",
+                  "privacy"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "ID_NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/care/{id}": {
+      "patch": {
+        "operationId": "updateCareRequest",
+        "summary": "Change the status of a request and the care notes",
+        "x-permission": "care.manage",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "praying",
+                      "followed_up",
+                      "closed"
+                    ]
+                  },
+                  "notes": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 4000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "status",
+                  "notes"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/ministry-directory": {
+      "get": {
+        "operationId": "ministryDirectory",
+        "summary": "Ministries of the signed-in person's satellite and the places above it, to ask to join",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/my/join-requests": {
+      "get": {
+        "operationId": "myJoinRequests",
+        "summary": "Requests to join that the signed-in person sent and that are still waiting",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/my/join-requests/{id}/cancel": {
+      "post": {
+        "operationId": "cancelJoinRequest",
+        "summary": "Take back a request to join",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/join-requests": {
+      "get": {
+        "operationId": "joinRequests",
+        "summary": "Requests to join that the signed-in person may answer: as leader, head, or manager there",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/join-requests/{id}/decision": {
+      "post": {
+        "operationId": "decideJoinRequest",
+        "summary": "Accept or decline a request to join",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "approve": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "approve"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND, ID_NOT_FOUND"
+          },
+          "409": {
+            "description": "ALREADY_IN_DGROUP, DGROUP_LOOP"
           }
         }
       }
@@ -7207,6 +7966,29 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/my/missing": {
+      "get": {
+        "operationId": "myMissing",
+        "summary": "Members of the D-groups the signed-in person leads who missed 3 weeks of services or 3 meetings",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
         "responses": {
           "200": {
             "description": "OK"

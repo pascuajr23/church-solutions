@@ -32,6 +32,8 @@ const ROLES: Record<string, Permission[]> = {
     'attendee.erase',
     'nxtgen.checkin',
     'analytics.view',
+    'volunteer.cross',
+    'care.manage',
   ],
   'Ministry Head': [
     'attendee.search_limited',
@@ -71,9 +73,32 @@ const ROLES: Record<string, Permission[]> = {
   // event.all: they work at every NxtGen event of their satellite, like check-in personnel.
   'NxtGen Personnel': ['attendee.search_limited', 'event.read', 'event.all', 'nxtgen.checkin'],
   'Check-in Personnel': ['attendee.search_limited', 'event.read', 'event.all', 'checkin.perform'],
+  // Looks after people and ministry, and may bring in volunteers from other satellites. No accounts or settings.
+  Pastor: [
+    'attendee.read',
+    'attendee.create',
+    'attendee.write',
+    'attendee.search_limited',
+    'event.read',
+    'event.manage',
+    'event.all',
+    'volunteer.manage',
+    'volunteer.cross',
+    'registration.manage',
+    'checkin.perform',
+    'attendance.override',
+    'dgroup.manage',
+    'ministry.manage',
+    'glc.manage',
+    'report.view',
+    'analytics.view',
+    'care.manage',
+    'care.private',
+  ],
+  'Care Team': ['attendee.search_limited', 'care.manage'],
 };
 
-ROLES['Hub Administrator'] = [...ROLES['Satellite Administrator']!, 'branch.manage', 'volunteer.cross'];
+ROLES['Hub Administrator'] = [...ROLES['Satellite Administrator']!, 'branch.manage'];
 
 const PRIVACY_NOTICE = `We collect your name, birth date and contact details so we can register you for church events, check you in, and keep an accurate record of attendance.
 

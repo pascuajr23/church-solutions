@@ -1516,7 +1516,7 @@ section > :is(dl, table, form) {
 .month .today h3 {
   color: var(--ruby);
 }
-.month li > :is(a, span) {
+.month li > div > :is(a, span) {
   padding: 0.5rem 0.5rem;
   overflow-wrap: anywhere;
   color: var(--ink);
@@ -1526,17 +1526,42 @@ section > :is(dl, table, form) {
   line-height: 1.3;
   text-decoration: none;
 }
-.month li > a:hover {
+.month li > div > a:hover {
   text-decoration: underline;
 }
-.month li > .weekly {
+.month li > div > .weekly {
   background: var(--sky);
 }
-.month li > .serving {
+.month li > div > .serving {
   background: var(--sage);
 }
 .month .you {
   font-weight: 700;
+}
+.month li > div {
+  display: grid;
+  gap: 0.25rem;
+}
+/* Same start, different rooms: side by side, and stacked when the day is too narrow for whole words. */
+.month li {
+  container-type: inline-size;
+}
+.month li > .together {
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+}
+.month li > .together > :is(a, span) {
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+@container (max-width: 180px) {
+  .month li > .together {
+    grid-template-columns: 1fr;
+  }
+}
+.month .where {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--muted);
 }
 @media (max-width: 767px) {
   .month {
@@ -1548,7 +1573,7 @@ section > :is(dl, table, form) {
   .month :is(.empty, .other) {
     display: none;
   }
-  .month li > :is(a, span) {
+  .month li > div > :is(a, span) {
     padding: 0.5rem 1rem;
     font-size: 1rem;
   }

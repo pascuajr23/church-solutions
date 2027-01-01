@@ -35,6 +35,13 @@ export function EventCalendar() {
             <ol className="month">
               {days.map((d) => {
                 const list = all.filter((e) => dateOf(e.startsAt) <= d && d <= lastDay(e));
+                // Things that start together, usually in different rooms, sit side by side.
+                const rows: CalendarEntry[][] = [];
+                for (const e of list) {
+                  const row = rows.at(-1);
+                  if (row && row[0]!.startsAt === e.startsAt) row.push(e);
+                  else rows.push([e]);
+                }
                 return (
                   <li
                     key={d}
@@ -49,29 +56,34 @@ export function EventCalendar() {
                     <h3 aria-label={longDate(`${d}T00:00:00+08:00`)}>
                       <span>{WEEKDAYS[new Date(d).getUTCDay()]!.slice(0, 3)}</span> {Number(d.slice(8))}
                     </h3>
-                    {list.map((e) => {
-                      const text = (
-                        <>
-                          {dateOf(e.startsAt) === d && <small>{time(e.startsAt)}</small>} {e.eventName}
-                          {e.sessionName && `, ${e.sessionName}`}
-                          {e.status === 'draft' && ' (draft)'}
-                          {e.serving && <small className="you"> You serve</small>}
-                        </>
-                      );
-                      const to = e.glcClassId
-                        ? can('glc.manage') && `/events/glc/${e.glcClassId}`
-                        : (can('event.read') || e.serving) && `/events/${e.eventId}`;
-                      const kind = e.serving ? 'serving' : e.recurring || e.glcClassId ? 'weekly' : '';
-                      return to ? (
-                        <Link key={e.sessionId} to={to} className={kind}>
-                          {text}
-                        </Link>
-                      ) : (
-                        <span key={e.sessionId} className={kind}>
-                          {text}
-                        </span>
-                      );
-                    })}
+                    {rows.map((row) => (
+                      <div key={row[0]!.sessionId} className={row.length > 1 ? 'together' : undefined}>
+                        {row.map((e) => {
+                          const text = (
+                            <>
+                              {dateOf(e.startsAt) === d && <small>{time(e.startsAt)}</small>} {e.eventName}
+                              {e.sessionName && `, ${e.sessionName}`}
+                              {e.status === 'draft' && ' (draft)'}
+                              {e.serving && <small className="you"> You serve</small>}
+                              {e.locationText && <small className="where">{e.locationText}</small>}
+                            </>
+                          );
+                          const to = e.glcClassId
+                            ? can('glc.manage') && `/events/glc/${e.glcClassId}`
+                            : (can('event.read') || e.serving) && `/events/${e.eventId}`;
+                          const kind = e.serving ? 'serving' : e.recurring || e.glcClassId ? 'weekly' : '';
+                          return to ? (
+                            <Link key={e.sessionId} to={to} className={kind}>
+                              {text}
+                            </Link>
+                          ) : (
+                            <span key={e.sessionId} className={kind}>
+                              {text}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    ))}
                   </li>
                 );
               })}

@@ -304,7 +304,11 @@ test('people from another satellite serve when they ask, or when someone may cho
   const guest = await w.staff('Volunteer', { home: b });
   const assign = (by: Client, attendeeId: string, role = 'Usher') =>
     by.post(`/events/${id}/volunteers`, { attendeeId, role, sessionIds: [session!.id] });
-  expectError(await assign(adminA.client, guest.attendeeId), 'FORBIDDEN');
+  // Only someone who may choose from elsewhere, such as a satellite administrator, assigns them without asking.
+  expectError(
+    await assign((await w.staff('Volunteer Coordinator', { home: a })).client, guest.attendeeId),
+    'FORBIDDEN',
+  );
   const needs = [
     { role: 'Parking', needed: 1 },
     { role: 'Usher', needed: 1 },

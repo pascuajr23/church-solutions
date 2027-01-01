@@ -32,6 +32,8 @@ export const PERMISSIONS = {
   'backup.download': 'Download full backups of the database',
   'nxtgen.checkin': 'Check children in and out to authorized adults',
   'analytics.view': 'View trends and charts for their satellites',
+  'care.manage': 'Read and follow up prayer and care requests for the care team',
+  'care.private': 'Also read prayer and care requests meant for pastors only',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 /** These reach the whole church, so they only count in a role given for the whole church. */

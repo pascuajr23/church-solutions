@@ -23,7 +23,15 @@ interface Row {
   badges: [tone: string, text: string][];
 }
 /** The choices about D-groups, which open that part of a person and show when they last came. */
-const DGROUP = ['leaders', 'leaders-late', 'at-dgroup', 'dgroup-late', 'no-dgroup'];
+const DGROUP = [
+  'leaders',
+  'leaders-late',
+  'at-dgroup',
+  'dgroup-late',
+  'no-dgroup',
+  'missed-services',
+  'missed-dgroup',
+];
 function rowOf(a: Attendee, dgroups: boolean): Row {
   const badges: Row['badges'] = [];
   if (a.status !== 'active') badges.push(['bad', a.status === 'erased' ? 'Erased' : 'Inactive']);
@@ -109,6 +117,10 @@ function PeopleList({ openId }: { openId?: string }) {
               <option value="at-dgroup">At a D-group lately</option>
               <option value="dgroup-late">Not at a D-group lately</option>
               <option value="no-dgroup">Without a D-group</option>
+            </optgroup>
+            <optgroup label="Missing lately">
+              <option value="missed-services">Regulars away from services for 3 weeks</option>
+              <option value="missed-dgroup">Missed their D-group's last 3 meetings</option>
             </optgroup>
           </select>
         </label>

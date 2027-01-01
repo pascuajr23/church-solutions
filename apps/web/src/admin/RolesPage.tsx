@@ -8,6 +8,7 @@ type Prefix = Permission extends `${infer P}.${string}` ? P : never;
 /** By the first part of the code, so a new kind of permission cannot be left out here. */
 const AREA_OF: Record<Prefix, (typeof AREAS)[number]> = {
   attendee: 'People',
+  care: 'People',
   event: 'Events',
   registration: 'Events',
   checkin: 'Events',

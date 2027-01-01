@@ -310,6 +310,27 @@ export interface Volunteer {
   dgroupLate?: boolean;
   /** Set only for people from outside the event's place. */
   otherSatellite?: string | null;
+  /** Picked by a rotation and not yet said yes. */
+  answer: 'pending' | 'accepted';
+}
+/** What filling a month did. */
+export interface RotationResult {
+  assigned: number;
+  /** Slots nobody free could fill, to fill by hand. */
+  short: { startsAt: string; sessionName: string | null; role: string; missing: number }[];
+}
+/** Someone asked to take another's place, or was asked. */
+export interface SwapOffer {
+  id: string;
+  sessionId: string;
+  eventName: string;
+  sessionName: string | null;
+  startsAt: string;
+  role: string;
+  fromName: string;
+  toName: string;
+  /** The signed-in person is asked. */
+  incoming: boolean;
 }
 export interface VolunteerNeed {
   role: string;
@@ -376,6 +397,8 @@ export interface MyVolunteering {
   events: { id: string; name: string; locationText: string | null; startsAt: string }[];
   /** Upcoming sessions they serve at, each with their latest request unless it was approved. */
   assignments: (ServingSlot & {
+    /** A rotation picked them; they say yes or no. */
+    answer: 'pending' | 'accepted';
     request: Pick<VolunteerRequest, 'toSessionId' | 'toRole' | 'reason' | 'status'> | null;
   })[];
   /** Slots they asked for, waiting for a ministry head. */
@@ -452,6 +475,52 @@ export interface OpenDgroup {
   memberCount: number;
   /** The signed-in person is a member. */
   joined: boolean;
+  /** They asked to join, and the leader has not answered yet. */
+  requested: boolean;
+}
+/** A prayer or care request, as the person who asked sees it. */
+export interface MyCareRequest {
+  id: string;
+  kind: 'prayer' | 'care';
+  body: string;
+  privacy: 'team' | 'pastors';
+  status: 'open' | 'praying' | 'followed_up' | 'closed';
+  createdAt: string;
+}
+/** As the care team sees it. */
+export interface CareRequest extends MyCareRequest {
+  attendeeId: string;
+  name: string;
+  churchId: string;
+  phone: string | null;
+  branchName: string;
+  notes: string | null;
+  updatedAt: string;
+  updatedBy: string | null;
+}
+/** A ministry someone may ask to join. */
+export interface OpenMinistry {
+  id: string;
+  name: string;
+  branchName: string;
+  roles: string[];
+  heads: string[];
+  /** They are already in it. */
+  joined: boolean;
+  requested: boolean;
+}
+/** Someone asking to join a D-group or a ministry. */
+export interface JoinRequest {
+  id: string;
+  kind: 'dgroup' | 'ministry';
+  targetId: string;
+  targetName: string;
+  attendeeId: string;
+  name: string;
+  churchId: string;
+  roles: string[];
+  message: string | null;
+  requestedAt: string;
 }
 export interface Dgroup extends DgroupSummary {
   members: {
@@ -674,6 +743,16 @@ export interface Archive {
   filename: string;
   rowCount: number;
   automatic: boolean;
+}
+/** A D-group member who has been away lately, for their leader. */
+export interface MissingMember {
+  id: string;
+  name: string;
+  dgroupName: string;
+  missedServices: boolean;
+  missedDgroup: boolean;
+  /** The last weekly service or D-group meeting they came to. */
+  lastCame: string | null;
 }
 /** A notice for one person, shown under Events, Mine. */
 export interface PortalNotice {

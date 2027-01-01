@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Dgroup, DgroupMeeting, DgroupSummary, OpenDgroup, Parsed } from '@church/api-contract';
 import { AttendeesService } from '../attendees/attendees.service.js';
 import { audit } from '../lib/audit.js';
+import { notify } from '../lib/notify.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
 import { isMinor, lockDgroups } from '../lib/people.js';
@@ -126,7 +127,8 @@ export class DgroupsService {
     return this.db.query<OpenDgroup>(
       `SELECT g.id, g.name, g.meeting, a.first_name || ' ' || a.last_name AS leader_name,
          (SELECT count(*)::int FROM dgroup_members m WHERE m.dgroup_id = g.id) AS member_count,
-         EXISTS (SELECT 1 FROM dgroup_members m WHERE m.dgroup_id = g.id AND m.attendee_id = $2) AS joined
+         EXISTS (SELECT 1 FROM dgroup_members m WHERE m.dgroup_id = g.id AND m.attendee_id = $2) AS joined,
+         EXISTS (SELECT 1 FROM join_requests r WHERE r.target_id = g.id AND r.attendee_id = $2 AND r.status = 'pending') AS requested
        FROM dgroups g LEFT JOIN attendees a ON a.id = g.leader_attendee_id
        WHERE g.leader_attendee_id IS DISTINCT FROM $2
          AND (g.branch_id = $1 OR g.id = (SELECT dgroup_id FROM dgroup_members WHERE attendee_id = $2)) ORDER BY lower(g.name), g.id`,
@@ -148,9 +150,31 @@ export class DgroupsService {
         if (!here.length) throw new AppError('NOT_FOUND');
         const above = await this.above(q, id);
         if (above.some((g) => g.leaderId === attendeeId)) throw new AppError('DGROUP_LOOP');
-        await this.place(q, attendeeId, id);
-      } else await q('DELETE FROM dgroup_members WHERE attendee_id = $1', [attendeeId]);
-      await audit(q, ctx, id ? 'dgroup.joined' : 'dgroup.left', 'dgroup', id ?? from!, {
+        // Joining waits for the leader, or someone who manages D-groups there, to accept.
+        await q(
+          `INSERT INTO join_requests (id, kind, target_id, attendee_id) VALUES ($1, 'dgroup', $2, $3) ON CONFLICT DO NOTHING`,
+          [uuidv7(), id, attendeeId],
+        );
+        const [group] = await q<{ leaderId: string | null; name: string }>(
+          'SELECT leader_attendee_id AS leader_id, name FROM dgroups WHERE id = $1',
+          [id],
+        );
+        if (group?.leaderId)
+          await notify(
+            q,
+            group.leaderId,
+            `Someone asked to join ${group.name}`,
+            'Answer under Events, Mine.',
+            '/events?view=mine',
+          );
+      } else {
+        await q('DELETE FROM dgroup_members WHERE attendee_id = $1', [attendeeId]);
+        await q(
+          `UPDATE join_requests SET status = 'cancelled' WHERE kind = 'dgroup' AND attendee_id = $1 AND status = 'pending'`,
+          [attendeeId],
+        );
+      }
+      await audit(q, ctx, id ? 'dgroup.join_requested' : 'dgroup.left', 'dgroup', id ?? from!, {
         after: { attendeeId, movedFrom: from },
       });
     });
@@ -226,6 +250,24 @@ export class DgroupsService {
         before: { name, meeting, leaderId, branchId, memberIds: members.map((m) => m.attendeeId) },
       });
       await q('DELETE FROM dgroups WHERE id = $1', [id]);
+    });
+  }
+
+  /** They asked themselves, so this is joining as they used to, once the leader or a manager says yes. */
+  acceptJoin(ctx: Ctx, id: string, attendeeId: string) {
+    return this.change(async (q) => {
+      await this.own(q, ctx, id);
+      await this.assertActive(q, attendeeId);
+      const from = await this.groupOf(q, attendeeId);
+      if (from === id) return;
+      if ((await this.above(q, id)).some((g) => g.leaderId === attendeeId)) throw new AppError('DGROUP_LOOP');
+      await this.place(q, attendeeId, id);
+      // One D-group at a time, so their other requests lapse.
+      await q(
+        `UPDATE join_requests SET status = 'cancelled' WHERE kind = 'dgroup' AND attendee_id = $1 AND target_id <> $2 AND status = 'pending'`,
+        [attendeeId, id],
+      );
+      await audit(q, ctx, 'dgroup.joined', 'dgroup', id, { after: { attendeeId, movedFrom: from } });
     });
   }
 

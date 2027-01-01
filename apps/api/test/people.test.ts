@@ -224,6 +224,7 @@ test('volunteers are assigned per session, with one role each', async () => {
     ],
   );
   assert.deepEqual(Object.keys(list[0]).sort(), [
+    'answer',
     'attendeeId',
     'churchId',
     'dgroupLate',
@@ -789,7 +790,7 @@ test('every account gets a church record, its own when name and email match', as
   assert.deepEqual(ok(await w.admin.post(`/attendees/${attendeeId}/card`)), card);
 });
 
-test('anyone with an account can start a D-group, and others join it themselves', async () => {
+test('anyone with an account can start a D-group, and others ask to join it', async () => {
   const [ana, ben] = [await w.staff('Volunteer'), await w.staff('Volunteer')];
   const start = (by: Client, body = {}) =>
     by.post('/dgroups', { name: 'Young pros', meeting: null, ...body });
@@ -799,9 +800,23 @@ test('anyone with an account can start a D-group, and others join it themselves'
   const join = (by: Client, dgroupId: string | null) => by.post('/my/dgroup', { dgroupId });
   expectError(await join(ana.client, id), 'DGROUP_LOOP');
   expectError(await join(ben.client, randomUUID()), 'NOT_FOUND');
+  // Asking waits for the leader, who is told and accepts.
+  const accept = async (leader: Client, who: string) => {
+    const mine = ok(await leader.get('/join-requests')).find(
+      (r: { attendeeId: string }) => r.attendeeId === who,
+    );
+    ok(await leader.post(`/join-requests/${mine.id}/decision`, { approve: true }));
+  };
   ok(await join(ben.client, id));
+  const asked = ok(await ben.client.get('/dgroup-directory')).find((g: { id: string }) => g.id === id);
+  assert.deepEqual([asked.joined, asked.requested, asked.memberCount], [false, true, 0]);
+  expectError(await w.anon().get('/join-requests'), 'UNAUTHENTICATED');
+  assert.deepEqual(ok(await ben.client.get('/join-requests')), [], 'only the leader answers');
+  assert.match(ok(await ana.client.get('/my/notifications'))[0].title, /asked to join Young pros/);
+  await accept(ana.client, ben.attendeeId);
   const open = ok(await ben.client.get('/dgroup-directory')).find((g: { id: string }) => g.id === id);
-  assert.deepEqual([open.joined, open.memberCount], [true, 1]);
+  assert.deepEqual([open.joined, open.requested, open.memberCount], [true, false, 1]);
+  assert.match(ok(await ben.client.get('/my/notifications'))[0].title, /You are now in Young pros/);
   expectError(await ben.client.get(`/dgroups/${id}`), 'NOT_FOUND');
 
   // They find each other by Church ID only, never by name.
@@ -820,6 +835,7 @@ test('anyone with an account can start a D-group, and others join it themselves'
   expectError(await join(ana.client, own), 'DGROUP_LOOP');
   ok(await join(ben.client, null));
   ok(await join(ana.client, own));
+  await accept(ben.client, ana.attendeeId);
   const edit = (by: Client, body = {}) =>
     by.send('PATCH', `/dgroups/${id}`, { name: 'New', meeting: null, ...body });
   ok(await edit(ana.client));

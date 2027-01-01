@@ -1,11 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { FamilyChild, MyProfile, Parsed, PortalNotice } from '@church/api-contract';
+import type { FamilyChild, MissingMember, MyProfile, Parsed, PortalNotice } from '@church/api-contract';
 import { AttendeesService } from '../attendees/attendees.service.js';
 import { audit } from '../lib/audit.js';
 import { Db } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
 import { IN_ROOM, notify } from '../lib/notify.js';
-import { ageOn, normalizePhone } from '../lib/people.js';
+import { ageOn, lastDgroup, missedDgroup, missedServices, normalizePhone } from '../lib/people.js';
 import { rateLimit } from '../lib/rate-limit.js';
 import type { Ctx } from '../lib/route.js';
 
@@ -84,6 +84,21 @@ export class PortalService {
       await audit(q, ctx, 'attendee.self_updated', 'attendee', ctx.actor.attendeeId);
     });
     return this.profile(ctx);
+  }
+
+  /** Worked out when asked, so a leader sees it as soon as someone has been away 3 times. */
+  missing(ctx: Ctx) {
+    return this.db.query<MissingMember>(
+      `SELECT * FROM (SELECT a.id, a.first_name || ' ' || a.last_name AS name, g.name AS dgroup_name,
+         ${missedServices('a')} AS missed_services, ${missedDgroup('a')} AS missed_dgroup,
+         GREATEST(${lastDgroup('a')},
+           (SELECT max(r.checked_in_at) FROM attendance_records r JOIN events e ON e.id = r.event_id
+            WHERE r.attendee_id = a.id AND r.status = 'valid' AND e.recurring)) AS last_came
+       FROM dgroups g JOIN dgroup_members m ON m.dgroup_id = g.id JOIN attendees a ON a.id = m.attendee_id
+       WHERE g.leader_attendee_id = $1 AND a.id <> $1) x
+       WHERE missed_services OR missed_dgroup ORDER BY last_came NULLS FIRST, name`,
+      [ctx.actor.attendeeId],
+    );
   }
 
   async family(ctx: Ctx): Promise<FamilyChild[]> {

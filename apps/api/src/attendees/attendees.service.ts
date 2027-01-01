@@ -25,6 +25,8 @@ import {
   isMinor,
   lastDgroup,
   mask,
+  missedDgroup,
+  missedServices,
   normalizePhone,
   searchClause,
   lockDgroups,
@@ -85,6 +87,8 @@ const SHOW: Record<string, string> = {
   leaders: 'EXISTS (SELECT 1 FROM dgroups g WHERE g.leader_attendee_id = a.id)',
   'leaders-late': `EXISTS (SELECT 1 FROM dgroups g JOIN branches gb ON gb.id = g.branch_id WHERE g.leader_attendee_id = a.id AND NOT EXISTS (
     SELECT 1 FROM dgroup_meetings t WHERE t.dgroup_id = g.id AND t.met_at >= now() - make_interval(months => gb.dgroup_warning_months)))`,
+  'missed-services': missedServices('a'),
+  'missed-dgroup': missedDgroup('a'),
   'glc-done': `EXISTS (SELECT 1 FROM glc_enrollments n WHERE n.attendee_id = a.id AND n.status = 'completed')`,
 };
 

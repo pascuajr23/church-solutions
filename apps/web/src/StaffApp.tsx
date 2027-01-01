@@ -1,5 +1,6 @@
 import { Link, Navigate, Route, Routes } from 'react-router';
 import { AnalyticsPage } from './admin/AnalyticsPage';
+import { CarePage } from './admin/CarePage';
 import { BookingsPage } from './admin/BookingsPage';
 import { SatellitePage } from './admin/SatellitePage';
 import { SystemPage } from './admin/SystemPage';
@@ -62,6 +63,7 @@ export default function StaffApp() {
         <Route path="/checkout/:id" element={<CheckoutPage />} />
         <Route path="/account" element={<AccountPage />} />
         <Route path="/bookings" element={<BookingsPage />} />
+        <Route path="/care" element={<CarePage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/events" element={<EventsPage />} />
         <Route path="/events/new" element={<EventFormPage />} />

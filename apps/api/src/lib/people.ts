@@ -35,6 +35,25 @@ export const lastDgroup = (a: string) => `(SELECT max(dm.met_at) FROM dgroup_mee
 export const dgroupLate = (a: string) => `COALESCE(${lastDgroup(a)} < now() - make_interval(months =>
   (SELECT db.dgroup_warning_months FROM branches db WHERE db.id = ${a}.branch_id)), true)`;
 
+/** SQL: when person `a` came to a weekly service, as a check-in or a child dropped off. */
+const cameToServices = (
+  a: string,
+) => `(SELECT r.checked_in_at AS at FROM attendance_records r JOIN events ce ON ce.id = r.event_id
+  WHERE r.attendee_id = ${a}.id AND r.status = 'valid' AND ce.recurring
+  UNION ALL SELECT k.dropped_at FROM kid_checkins k WHERE k.child_id = ${a}.id)`;
+/** SQL: person `a` came to services in at least 3 of the 8 weeks before, then not in the last 3 weeks. */
+export const missedServices = (a: string) => `(${a}.status = 'active'
+  AND (SELECT count(DISTINCT date_trunc('week', c.at)) FROM ${cameToServices(a)} c
+       WHERE c.at >= now() - interval '77 days' AND c.at < now() - interval '21 days') >= 3
+  AND NOT EXISTS (SELECT 1 FROM ${cameToServices(a)} c WHERE c.at >= now() - interval '21 days'))`;
+/** SQL: person `a` was not at the last 3 meetings of their D-group since they joined it. */
+export const missedDgroup = (
+  a: string,
+) => `(${a}.status = 'active' AND EXISTS (SELECT 1 FROM dgroup_members dm WHERE dm.attendee_id = ${a}.id AND (
+  SELECT count(*) FROM (SELECT t.id FROM dgroup_meetings t WHERE t.dgroup_id = dm.dgroup_id AND t.met_at >= dm.joined_at AND t.met_at <= now()
+    ORDER BY t.met_at DESC LIMIT 3) last
+  WHERE NOT EXISTS (SELECT 1 FROM dgroup_meeting_people p WHERE p.meeting_id = last.id AND p.attendee_id = ${a}.id)) = 3))`;
+
 /**
  * SQL for people `a` with every word in their name, or with this Church ID or phone number. Adds its values to params.
  * One condition per word and only the parts that apply, because the name index does not work with ILIKE ALL.

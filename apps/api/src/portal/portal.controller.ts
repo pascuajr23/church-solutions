@@ -32,6 +32,11 @@ export class PortalController {
     return this.portal.updateProfile(ctx, body);
   }
 
+  @Route('myMissing')
+  missing(@Context() ctx: Ctx) {
+    return this.portal.missing(ctx);
+  }
+
   @Route('myFamily')
   family(@Context() ctx: Ctx) {
     return this.portal.family(ctx);

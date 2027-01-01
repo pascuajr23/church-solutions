@@ -161,9 +161,9 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     if (!(start < end) || end - start > 100 * 86_400_000) throw new AppError('VALIDATION_FAILED');
     const { access, id, attendeeId } = ctx.actor;
     return this.db.query<CalendarEntry>(
-      `SELECT NULL::uuid AS glc_class_id, e.id AS event_id, e.name AS event_name, s.id AS session_id, s.name AS session_name, e.location_text, s.starts_at, s.ends_at,
+      `SELECT NULL::uuid AS glc_class_id, e.id AS event_id, e.name AS event_name, s.id AS session_id, s.name AS session_name, COALESCE(l.name, e.location_text) AS location_text, s.starts_at, s.ends_at,
          e.status, e.recurring, EXISTS (SELECT 1 FROM session_volunteers v WHERE v.session_id = s.id AND v.attendee_id = $5) AS serving
-       FROM event_sessions s JOIN events e ON e.id = s.event_id
+       FROM event_sessions s JOIN events e ON e.id = s.event_id LEFT JOIN locations l ON l.id = e.location_id
        WHERE s.starts_at < $2 AND s.ends_at > $1 AND (
            (e.status IN ('published', 'closed', 'archived') AND (e.branch_id = ANY($6) OR ${servesAt('$5')}
              OR e.id IN (SELECT event_id FROM event_registrations WHERE attendee_id = $5 AND status = 'registered')))

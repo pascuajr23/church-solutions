@@ -92,6 +92,7 @@ function AccountMenu({ heads }: { heads: boolean }) {
     [`/attendees/${me.attendeeId}`, 'My church profile', can('attendee.read') && atHome(me)],
     ['/dgroups', 'My D-group', true],
     ['/account', 'My account', true],
+    ['/care', 'Prayer and care', can('care.manage')],
     ['/bookings', 'Room bookings', can('location.manage')],
     ['/analytics', 'Analytics', can('analytics.view')],
     ['/satellite', 'Satellite settings', maySatellite(can) || heads],

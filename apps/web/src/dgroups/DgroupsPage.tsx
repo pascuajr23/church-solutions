@@ -2,7 +2,7 @@ import type { DgroupSummary, OpenDgroup } from '@church/api-contract';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useAction, useApi } from '../api';
-import { ErrorBanner, Headline, Loaded } from '../components/ui';
+import { ErrorBanner, Headline, Loaded, Banner } from '../components/ui';
 import { useMe } from '../session';
 import { DgroupDialog } from './DgroupDialog';
 import { LedGroups } from './DgroupPage';
@@ -100,6 +100,9 @@ function Join() {
     <section>
       <h2>Join a D-group</h2>
       <ErrorBanner error={join.error} />
+      {join.isSuccess && join.variables?.body?.dgroupId && (
+        <Banner tone="good">Your request was sent. You join once the leader accepts.</Banner>
+      )}
       <Loaded of={useApi<OpenDgroup[]>('listOpenDgroups')}>
         {(groups) => {
           const member = groups.some((g) => g.joined);
@@ -111,7 +114,7 @@ function Join() {
               <p>
                 {member
                   ? 'You can be in one D-group at a time. Moving takes you out of the one you are in now.'
-                  : 'Choose the one you want to belong to.'}
+                  : 'Choose the one you want to belong to. The leader accepts you first.'}
               </p>
               {groups.length > MANY && <Search term={term} onChange={setTerm} />}
               <ul className="event-list">
@@ -126,13 +129,17 @@ function Join() {
                     </div>
                     <div className="actions">
                       {g.joined && <span className="status good">You are here</span>}
-                      <button
-                        disabled={join.isPending}
-                        aria-label={`${g.joined ? 'Leave' : member ? 'Move to' : 'Join'} ${g.name}`}
-                        onClick={() => go(g.joined ? null : g.id)}
-                      >
-                        {g.joined ? 'Leave' : member ? 'Move here' : 'Join'}
-                      </button>
+                      {g.requested ? (
+                        <span className="status">Waiting for the leader</span>
+                      ) : (
+                        <button
+                          disabled={join.isPending}
+                          aria-label={`${g.joined ? 'Leave' : member ? 'Ask to move to' : 'Ask to join'} ${g.name}`}
+                          onClick={() => go(g.joined ? null : g.id)}
+                        >
+                          {g.joined ? 'Leave' : member ? 'Ask to move here' : 'Ask to join'}
+                        </button>
+                      )}
                     </div>
                   </li>
                 ))}

@@ -1,4 +1,4 @@
-import type { MyVolunteering, ServingSlot, VolunteerNotice } from '@church/api-contract';
+import type { MyVolunteering, ServingSlot, SwapOffer, VolunteerNotice } from '@church/api-contract';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useAction, useApi } from '../api';
@@ -8,6 +8,7 @@ import { fieldText, longDate, sameText, time } from '../lib';
 import { Availability } from './Availability';
 import { OpenSlots } from './OpenSlots';
 import { refresh } from './refresh';
+import { JoinMinistry } from '../pages/MyThings';
 
 type Assignment = MyVolunteering['assignments'][number];
 type OpenSlot = MyVolunteering['open'][number];
@@ -131,6 +132,7 @@ function Serving({ mine }: { mine: MyVolunteering }) {
       <Pending mine={mine} />
       {mine.notices.length > 0 && <Notices notices={mine.notices} />}
       {done && <Banner tone="good">{done}</Banner>}
+      <Swaps />
       <div className="overview">
         <div>
           <section className="panel">
@@ -139,6 +141,7 @@ function Serving({ mine }: { mine: MyVolunteering }) {
             <ul className="serve-list">
               {mine.assignments.slice(0, all ? undefined : FIRST).map((a) => (
                 <Slot key={a.sessionId} slot={a}>
+                  {a.answer === 'pending' && <Answer sessionId={a.sessionId} label={slotLabel(a)} />}
                   {a.request && <Request assignment={a} mine={mine} />}
                   <DoorLink slot={a} />
                   {a.request?.status !== 'pending' && Date.parse(a.startsAt) > Date.now() && (
@@ -152,6 +155,9 @@ function Serving({ mine }: { mine: MyVolunteering }) {
                     >
                       Ask for a change
                     </button>
+                  )}
+                  {Date.parse(a.startsAt) > Date.now() && (
+                    <Swap sessionId={a.sessionId} label={slotLabel(a)} />
                   )}
                 </Slot>
               ))}
@@ -193,8 +199,9 @@ function Serving({ mine }: { mine: MyVolunteering }) {
                 ))}
               </ul>
             ) : (
-              <p>You are not in a ministry yet. Ask a ministry head to add you.</p>
+              <p>You are not in a ministry yet.</p>
             )}
+            <JoinMinistry />
             <details>
               <summary>When I can serve</summary>
               <Availability availability={mine.availability} />
@@ -361,5 +368,133 @@ function ChangeDialog({
       </div>
       <Reason error={ask.error} />
     </Dialog>
+  );
+}
+
+/** A rotation picked them: they say yes, or no to free the slot. */
+function Answer({ sessionId, label }: { sessionId: string; label: string }) {
+  const answer = useAction('answerServing');
+  return (
+    <span className="actions">
+      <span className="status plain tag">Can you serve?</span>
+      <button
+        className="primary"
+        aria-label={`Yes, I serve: ${label}`}
+        disabled={answer.isPending}
+        onClick={() => answer.mutate({ params: { sessionId }, body: { accept: true } })}
+      >
+        Yes
+      </button>
+      <button
+        aria-label={`No, I cannot serve: ${label}`}
+        disabled={answer.isPending}
+        onClick={() => answer.mutate({ params: { sessionId }, body: { accept: false } })}
+      >
+        No
+      </button>
+      <ErrorBanner error={answer.error} />
+    </span>
+  );
+}
+
+/** Asking someone who does the same role to take their place. */
+function Swap({ sessionId, label }: { sessionId: string; label: string }) {
+  const [open, setOpen] = useState(false);
+  if (!open)
+    return (
+      <button className="link" aria-label={`Ask someone to swap: ${label}`} onClick={() => setOpen(true)}>
+        Ask someone to swap
+      </button>
+    );
+  return <SwapForm sessionId={sessionId} onClose={() => setOpen(false)} />;
+}
+
+function SwapForm({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
+  const offer = useAction('offerSwap', onClose);
+  const people = useApi<{ attendeeId: string; name: string }[]>('swapCandidates', { sessionId });
+  return (
+    <Loaded of={people}>
+      {(list) =>
+        list.length ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const attendeeId = String(new FormData(e.currentTarget).get('who'));
+              offer.mutate({ params: { sessionId }, body: { attendeeId } });
+            }}
+          >
+            <label>
+              Who could take your place
+              <select name="who">
+                {list.map((p) => (
+                  <option key={p.attendeeId} value={p.attendeeId}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="primary" disabled={offer.isPending}>
+              Ask them
+            </button>
+            <button type="button" onClick={onClose}>
+              Cancel
+            </button>
+            <ErrorBanner error={offer.error} />
+          </form>
+        ) : (
+          <p className="hint">Nobody else who does this role is free then. Ask for a change instead.</p>
+        )
+      }
+    </Loaded>
+  );
+}
+
+/** Swaps waiting: someone asked them to take a place, or they asked someone. */
+function Swaps() {
+  const swaps = useApi<SwapOffer[]>('mySwaps');
+  const answer = useAction('answerSwap');
+  if (!swaps.data?.length) return null;
+  return (
+    <section className="panel">
+      <h2>Swaps</h2>
+      <ErrorBanner error={answer.error} />
+      <ul className="serve-list">
+        {swaps.data.map((o) => (
+          <li key={o.id}>
+            {o.incoming
+              ? `${o.fromName} asks you to serve instead of them`
+              : `You asked ${o.toName} to take your place`}
+            : {o.role}, {o.eventName}
+            {o.sessionName && `, ${o.sessionName}`}, {longDate(o.startsAt)}
+            <span className="actions">
+              {o.incoming ? (
+                <>
+                  <button
+                    className="primary"
+                    disabled={answer.isPending}
+                    onClick={() => answer.mutate({ params: { id: o.id }, body: { accept: true } })}
+                  >
+                    Take it
+                  </button>
+                  <button
+                    disabled={answer.isPending}
+                    onClick={() => answer.mutate({ params: { id: o.id }, body: { accept: false } })}
+                  >
+                    No
+                  </button>
+                </>
+              ) : (
+                <button
+                  disabled={answer.isPending}
+                  onClick={() => answer.mutate({ params: { id: o.id }, body: { accept: false } })}
+                >
+                  Take back
+                </button>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

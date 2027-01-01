@@ -117,16 +117,18 @@ test('a possible duplicate from elsewhere shows a masked name and nothing else',
 });
 
 test('the person picker finds people from elsewhere only with the right to, or by Church ID', async () => {
+  // Satellite administrators may choose from elsewhere, so a coordinator shows who may not.
+  const coordA = (await w.staff('Volunteer Coordinator', { home: a })).client;
   const [pa, pb] = [
     await newPerson(a, { firstName: 'Zed', lastName: 'Zulu' }),
     await newPerson(b, { firstName: 'Zed', lastName: 'Able', phone: '09175550101' }),
   ];
-  assert.deepEqual(ids(await find(adminA.client, 'zed')), [pa.id]);
-  assert.deepEqual(ids(await find(adminA.client, 'zed', '&elsewhere=1')), [pa.id]);
-  assert.deepEqual(await find(adminA.client, '09175550101'), []);
-  const [byId] = await find(adminA.client, pb.churchId);
+  assert.deepEqual(ids(await find(coordA, 'zed')), [pa.id]);
+  assert.deepEqual(ids(await find(coordA, 'zed', '&elsewhere=1')), [pa.id]);
+  assert.deepEqual(await find(coordA, '09175550101'), []);
+  const [byId] = await find(coordA, pb.churchId);
   assert.deepEqual([byId!.id, byId!.otherSatellite, 'lastDgroupAt' in byId!], [pb.id, 'Bravo', false]);
-  assert.equal((await find(adminA.client, pa.churchId))[0]!.otherSatellite, undefined);
+  assert.equal((await find(coordA, pa.churchId))[0]!.otherSatellite, undefined);
 
   // Only the own satellite first, and everyone after asking for it.
   const { id: cross } = ok(

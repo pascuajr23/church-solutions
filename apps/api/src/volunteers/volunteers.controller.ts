@@ -12,6 +12,47 @@ export class VolunteersController {
     return this.volunteers.list(id);
   }
 
+  @Route('buildRotation')
+  rotation(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'buildRotation'>) {
+    return this.volunteers.buildRotation(ctx, id, body);
+  }
+
+  @Route('answerServing')
+  async answer(
+    @Context() ctx: Ctx,
+    @Param('sessionId') sessionId: string,
+    @Body() body: Parsed<'answerServing'>,
+  ) {
+    await this.volunteers.answer(ctx, sessionId, body.accept);
+    return {};
+  }
+
+  @Route('swapCandidates')
+  swapCandidates(@Context() ctx: Ctx, @Param('sessionId') sessionId: string) {
+    return this.volunteers.swapCandidates(ctx, sessionId);
+  }
+
+  @Route('offerSwap')
+  async offerSwap(
+    @Context() ctx: Ctx,
+    @Param('sessionId') sessionId: string,
+    @Body() body: Parsed<'offerSwap'>,
+  ) {
+    await this.volunteers.offerSwap(ctx, sessionId, body);
+    return {};
+  }
+
+  @Route('mySwaps')
+  swaps(@Context() ctx: Ctx) {
+    return this.volunteers.swaps(ctx);
+  }
+
+  @Route('answerSwap')
+  async answerSwap(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'answerServing'>) {
+    await this.volunteers.answerSwap(ctx, id, body.accept);
+    return {};
+  }
+
   @Route('assignVolunteer')
   async assign(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'assignVolunteer'>) {
     await this.volunteers.assign(ctx, id, body);

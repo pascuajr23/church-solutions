@@ -325,6 +325,29 @@ export const schemas = {
 
   /** Null leaves the D-group they are in. */
   joinDgroup: z.object({ dgroupId: z.uuid().nullable() }),
+  joinMinistry: z.object({
+    roles: z.array(text(80)).max(50),
+    message: z.string().trim().max(500).optional(),
+  }),
+  decideJoin: z.object({ approve: z.boolean() }),
+  buildRotation: z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }),
+  answerServing: z.object({ accept: z.boolean() }),
+  offerSwap: z.object({ attendeeId: z.uuid() }),
+  myCare: z.object({
+    kind: z.enum(['prayer', 'care']),
+    body: text(2000),
+    privacy: z.enum(['team', 'pastors']),
+  }),
+  logCare: z.object({
+    attendeeId: z.uuid(),
+    kind: z.enum(['prayer', 'care']),
+    body: text(2000),
+    privacy: z.enum(['team', 'pastors']),
+  }),
+  updateCare: z.object({
+    status: z.enum(['open', 'praying', 'followed_up', 'closed']),
+    notes: z.string().trim().max(4000).nullable(),
+  }),
 
   saveMinistry: z.object({
     /** Needed for a new ministry, and ignored afterwards. */

@@ -35,6 +35,10 @@ import { MinistriesController } from './ministries/ministries.controller.js';
 import { MinistriesService } from './ministries/ministries.service.js';
 import { NxtgenController } from './nxtgen/nxtgen.controller.js';
 import { NxtgenService } from './nxtgen/nxtgen.service.js';
+import { CareController } from './care/care.controller.js';
+import { CareService } from './care/care.service.js';
+import { JoinsController } from './joins/joins.controller.js';
+import { JoinsService } from './joins/joins.service.js';
 import { PortalController } from './portal/portal.controller.js';
 import { PortalService } from './portal/portal.service.js';
 import { RoomsController } from './rooms/rooms.controller.js';
@@ -64,6 +68,8 @@ class AppModule {
         AttendanceController,
         ReportsController,
         PublicController,
+        CareController,
+        JoinsController,
         PortalController,
         NxtgenController,
         RoomsController,
@@ -86,6 +92,8 @@ class AppModule {
         AttendanceService,
         ReportsService,
         PublicService,
+        CareService,
+        JoinsService,
         PortalService,
         NxtgenService,
         RoomsService,

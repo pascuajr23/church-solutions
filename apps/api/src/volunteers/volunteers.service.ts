@@ -1,5 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
+  RotationResult,
+  SwapOffer,
   EventStatus,
   MyVolunteering,
   Parsed,
@@ -14,6 +16,7 @@ import { servesAt } from '../events/events.service.js';
 import { placesFor } from '../events/registrations.service.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
+import { notify } from '../lib/notify.js';
 import { AppError } from '../lib/errors.js';
 import { dgroupLate, lastDgroup } from '../lib/people.js';
 import type { Ctx } from '../lib/route.js';
@@ -67,7 +70,7 @@ export class VolunteersService {
   /** Covers the same sessions as the event itself: recurring events go back 30 days. */
   list(eventId: string) {
     return this.db.query<Volunteer>(
-      `SELECT v.session_id, v.attendee_id, a.church_id, a.first_name || ' ' || a.last_name AS display_name, v.role,
+      `SELECT v.session_id, v.attendee_id, a.church_id, a.first_name || ' ' || a.last_name AS display_name, v.role, v.answer,
          EXISTS (SELECT 1 FROM users u WHERE u.attendee_id = a.id AND u.status = 'active') AS has_account,
          ${lastDgroup('a')} AS last_dgroup_at, ${dgroupLate('a')} AS dgroup_late,
          (SELECT b.name FROM branches b WHERE b.id = a.branch_id AND NOT EXISTS (
@@ -307,7 +310,7 @@ export class VolunteersService {
       [me, places, !!elsewhere],
     );
     const assignments = await this.db.query<MyVolunteering['assignments'][number]>(
-      `SELECT ${SLOT}, v.role,
+      `SELECT ${SLOT}, v.role, v.answer,
          (SELECT CASE WHEN r.status <> 'approved' THEN json_build_object(
             'toSessionId', r.to_session_id, 'toRole', r.to_role, 'reason', r.reason, 'status', r.status) END
           FROM volunteer_requests r
@@ -539,4 +542,263 @@ export class VolunteersService {
       { after: { requestId: id, ...change } },
     );
   }
+
+  /**
+   * Fills each session's open slots in the month, in order, from ministry members at the event's place who do the role,
+   * are free and have not said they are away. Fewest slots that month first, then who served longest ago.
+   * Roles no ministry has are left for people to take or be given by hand.
+   */
+  buildRotation(ctx: Ctx, eventId: string, { month }: Parsed<'buildRotation'>): Promise<RotationResult> {
+    return this.db.tx(async (q) => {
+      const event = await this.lockEvent(q, eventId);
+      if (event.status !== 'published' && event.status !== 'closed') throw new AppError('INVALID_TRANSITION');
+      const slots = await q<{
+        sessionId: string;
+        sessionName: string | null;
+        startsAt: Date;
+        role: string;
+        missing: number;
+      }>(
+        `SELECT s.id AS session_id, s.name AS session_name, s.starts_at, n.role,
+           n.needed - (SELECT count(*)::int FROM session_volunteers v WHERE v.session_id = s.id AND lower(v.role) = lower(n.role)) AS missing
+         FROM ${NEEDS} WHERE e.id = $1 AND s.starts_at > now()
+           AND to_char(s.starts_at AT TIME ZONE e.timezone, 'YYYY-MM') = $2 ORDER BY s.starts_at, lower(n.role)`,
+        [eventId, month],
+      );
+      const count = new Map<string, number>();
+      const short: RotationResult['short'] = [];
+      let assigned = 0;
+      for (const slot of slots.filter((x) => x.missing > 0)) {
+        const allowed = await this.assertDuty(q, ctx, event.branchId, slot.role).then(
+          () => true,
+          () => false,
+        );
+        const people = allowed
+          ? await q<{ id: string; served: Date | null }>(
+              `SELECT DISTINCT a.id, (SELECT max(o.starts_at) FROM session_volunteers ov JOIN event_sessions o ON o.id = ov.session_id
+                  WHERE ov.attendee_id = a.id AND o.starts_at < s.starts_at) AS served
+               FROM event_sessions s JOIN events e ON e.id = s.event_id
+               JOIN ministries m ON m.branch_id = e.branch_id JOIN ministry_members mm ON mm.ministry_id = m.id
+               JOIN attendees a ON a.id = mm.attendee_id AND a.status = 'active'
+               WHERE s.id = $1 AND EXISTS (SELECT 1 FROM unnest(mm.roles) r WHERE lower(r) = lower($2))
+                 AND NOT ${isAway('a.id')} AND NOT ${isBusy('a.id')}
+                 AND NOT EXISTS (SELECT 1 FROM session_volunteers x WHERE x.session_id = s.id AND x.attendee_id = a.id)`,
+              [slot.sessionId, slot.role],
+            )
+          : [];
+        // In the month so far, counting what this run has given.
+        const mine = await q<{ attendeeId: string; n: number }>(
+          `SELECT v.attendee_id, count(*)::int AS n FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id
+           JOIN events e ON e.id = s.event_id WHERE v.attendee_id = ANY($1)
+             AND to_char(s.starts_at AT TIME ZONE e.timezone, 'YYYY-MM') = $2 GROUP BY 1`,
+          [people.map((p) => p.id), month],
+        );
+        for (const m of mine) count.set(m.attendeeId, m.n);
+        const picked = people
+          .sort(
+            (x, y) =>
+              (count.get(x.id) ?? 0) - (count.get(y.id) ?? 0) ||
+              (x.served?.getTime() ?? 0) - (y.served?.getTime() ?? 0) ||
+              x.id.localeCompare(y.id),
+          )
+          .slice(0, slot.missing);
+        for (const p of picked) {
+          await q(
+            `INSERT INTO session_volunteers (session_id, attendee_id, role, assigned_by, answer) VALUES ($1, $2, $3, $4, 'pending')`,
+            [slot.sessionId, p.id, slot.role, ctx.actor.id],
+          );
+          await this.notify(q, ctx, p.id, 'assigned', { sessionId: slot.sessionId, role: slot.role });
+          count.set(p.id, (count.get(p.id) ?? 0) + 1);
+        }
+        assigned += picked.length;
+        if (picked.length < slot.missing)
+          short.push({
+            startsAt: slot.startsAt.toISOString(),
+            sessionName: slot.sessionName,
+            role: slot.role,
+            missing: slot.missing - picked.length,
+          });
+      }
+      await audit(q, ctx, 'event.rotation_built', 'event', eventId, { after: { month, assigned } });
+      return { assigned, short };
+    });
+  }
+
+  /** Saying no frees the slot and tells whoever gave it. Once they said yes, changes go through a request. */
+  answer(ctx: Ctx, sessionId: string, accept: boolean) {
+    return this.db.tx(async (q) => {
+      const me = await this.me(q, ctx);
+      const [row] = await q<{
+        eventId: string;
+        role: string;
+        by: string | null;
+        eventName: string;
+        startsAt: Date;
+      }>(
+        `SELECT s.event_id, v.role, u.attendee_id AS by, e.name AS event_name, s.starts_at
+         FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id JOIN events e ON e.id = s.event_id
+         LEFT JOIN users u ON u.id = v.assigned_by
+         WHERE v.session_id = $1 AND v.attendee_id = $2 AND v.answer = 'pending' AND ${NOT_OVER}`,
+        [sessionId, me ?? null],
+      );
+      if (!row || !me) throw new AppError('NOT_FOUND');
+      await this.lockEvent(q, row.eventId);
+      if (accept)
+        await q(
+          `UPDATE session_volunteers SET answer = 'accepted' WHERE session_id = $1 AND attendee_id = $2`,
+          [sessionId, me],
+        );
+      else {
+        await q('DELETE FROM session_volunteers WHERE session_id = $1 AND attendee_id = $2', [sessionId, me]);
+        if (row.by && row.by !== me)
+          await notify(
+            q,
+            row.by,
+            `A volunteer cannot serve at ${row.eventName}`,
+            `${row.role}, ${day(row.startsAt)}. The slot is open again.`,
+            `/events/${row.eventId}`,
+          );
+      }
+      await audit(
+        q,
+        ctx,
+        accept ? 'event.volunteer_accepted' : 'event.volunteer_declined',
+        'event',
+        row.eventId,
+        {
+          after: { sessionId, attendeeId: me, role: row.role },
+        },
+      );
+    });
+  }
+
+  /** Who does the same role at that place, is free, and has an account to say yes with. */
+  private swapPeople(q: Query, sessionId: string, me: string) {
+    return q<{ attendeeId: string; name: string; role: string }>(
+      `SELECT DISTINCT a.id AS attendee_id, a.first_name || ' ' || a.last_name AS name, v.role
+       FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id JOIN events e ON e.id = s.event_id
+       JOIN ministries m ON m.branch_id = e.branch_id JOIN ministry_members mm ON mm.ministry_id = m.id
+       JOIN attendees a ON a.id = mm.attendee_id AND a.status = 'active'
+       WHERE v.session_id = $1 AND v.attendee_id = $2 AND ${NOT_OVER} AND a.id <> $2
+         AND EXISTS (SELECT 1 FROM unnest(mm.roles) r WHERE lower(r) = lower(v.role))
+         AND EXISTS (SELECT 1 FROM users u WHERE u.attendee_id = a.id AND u.status = 'active')
+         AND NOT ${isAway('a.id')} AND NOT ${isBusy('a.id')}
+         AND NOT EXISTS (SELECT 1 FROM session_volunteers x WHERE x.session_id = s.id AND x.attendee_id = a.id)
+       ORDER BY 2`,
+      [sessionId, me],
+    );
+  }
+
+  async swapCandidates(ctx: Ctx, sessionId: string) {
+    const me = await this.me(this.db.query, ctx);
+    if (!me) throw new AppError('NOT_FOUND');
+    return (await this.swapPeople(this.db.query, sessionId, me)).map(({ attendeeId, name }) => ({
+      attendeeId,
+      name,
+    }));
+  }
+
+  offerSwap(ctx: Ctx, sessionId: string, { attendeeId }: Parsed<'offerSwap'>) {
+    return this.db.tx(async (q) => {
+      const me = await this.me(q, ctx);
+      if (!me) throw new AppError('NOT_FOUND');
+      const person = (await this.swapPeople(q, sessionId, me)).find((p) => p.attendeeId === attendeeId);
+      if (!person) throw new AppError('ID_NOT_FOUND');
+      await q(
+        `UPDATE swap_offers SET status = 'cancelled' WHERE session_id = $1 AND from_attendee_id = $2 AND status = 'pending'`,
+        [sessionId, me],
+      );
+      await q(
+        `INSERT INTO swap_offers (id, session_id, from_attendee_id, to_attendee_id, role) VALUES ($1, $2, $3, $4, $5)`,
+        [uuidv7(), sessionId, me, attendeeId, person.role],
+      );
+      await notify(
+        q,
+        attendeeId,
+        'Someone asked you to take their place serving',
+        'Answer under Events, Mine.',
+        '/events?view=mine',
+      );
+    });
+  }
+
+  async swaps(ctx: Ctx) {
+    const me = await this.me(this.db.query, ctx);
+    if (!me) return [];
+    return this.db.query<SwapOffer>(
+      `SELECT o.id, o.session_id, e.name AS event_name, s.name AS session_name, s.starts_at, o.role,
+         f.first_name || ' ' || f.last_name AS from_name, t.first_name || ' ' || t.last_name AS to_name, o.to_attendee_id = $1 AS incoming
+       FROM swap_offers o JOIN event_sessions s ON s.id = o.session_id JOIN events e ON e.id = s.event_id
+       JOIN attendees f ON f.id = o.from_attendee_id JOIN attendees t ON t.id = o.to_attendee_id
+       WHERE o.status = 'pending' AND $1 IN (o.from_attendee_id, o.to_attendee_id) AND ${UPCOMING} ORDER BY s.starts_at`,
+      [me],
+    );
+  }
+
+  /** The one asked says yes or no; the one who asked can only take it back. Saying yes moves the slot, if both still fit. */
+  answerSwap(ctx: Ctx, id: string, accept: boolean) {
+    return this.db.tx(async (q) => {
+      const me = await this.me(q, ctx);
+      const [offer] = await q<{
+        sessionId: string;
+        from: string;
+        to: string;
+        role: string;
+        eventId: string;
+        eventName: string;
+      }>(
+        `SELECT o.session_id, o.from_attendee_id AS from, o.to_attendee_id AS to, o.role, s.event_id, e.name AS event_name
+         FROM swap_offers o JOIN event_sessions s ON s.id = o.session_id JOIN events e ON e.id = s.event_id
+         WHERE o.id = $1 AND o.status = 'pending' AND $2 IN (o.from_attendee_id, o.to_attendee_id) AND ${UPCOMING} FOR UPDATE OF o`,
+        [id, me ?? null],
+      );
+      if (!offer) throw new AppError('NOT_FOUND');
+      const asked = offer.to === me;
+      await this.lockEvent(q, offer.eventId);
+      if (asked && accept) {
+        const [still] = await q<{ away: boolean; busy: boolean; here: boolean; serves: boolean }>(
+          `SELECT ${isAway('$2')} AS away, ${isBusy('$2')} AS busy,
+             EXISTS (SELECT 1 FROM session_volunteers x WHERE x.session_id = s.id AND x.attendee_id = $3 AND x.role = $4) AS here,
+             EXISTS (SELECT 1 FROM session_volunteers x WHERE x.session_id = s.id AND x.attendee_id = $2) AS serves
+           FROM event_sessions s JOIN events e ON e.id = s.event_id WHERE s.id = $1`,
+          [offer.sessionId, offer.to, offer.from, offer.role],
+        );
+        if (!still?.here) throw new AppError('NOT_FOUND');
+        if (still.away || still.busy || still.serves) throw new AppError('UNAVAILABLE');
+        await q('DELETE FROM session_volunteers WHERE session_id = $1 AND attendee_id = $2', [
+          offer.sessionId,
+          offer.from,
+        ]);
+        await q(
+          `INSERT INTO session_volunteers (session_id, attendee_id, role, assigned_by) VALUES ($1, $2, $3, $4)`,
+          [offer.sessionId, offer.to, offer.role, ctx.actor.id],
+        );
+      }
+      await q(`UPDATE swap_offers SET status = $2, answered_at = now() WHERE id = $1`, [
+        id,
+        !asked ? 'cancelled' : accept ? 'accepted' : 'declined',
+      ]);
+      if (asked)
+        await notify(
+          q,
+          offer.from,
+          accept
+            ? `Your place at ${offer.eventName} was taken`
+            : `Your swap at ${offer.eventName} was declined`,
+          accept ? 'You no longer serve there.' : 'You still serve there.',
+          '/events?view=mine',
+        );
+      await audit(q, ctx, 'event.volunteer_swap', 'event', offer.eventId, {
+        after: {
+          sessionId: offer.sessionId,
+          from: offer.from,
+          to: offer.to,
+          status: !asked ? 'cancelled' : accept ? 'accepted' : 'declined',
+        },
+      });
+    });
+  }
 }
+
+const day = (d: Date) =>
+  d.toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' });

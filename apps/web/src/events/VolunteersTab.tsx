@@ -4,6 +4,7 @@ import type {
   EventSession,
   IssuedId,
   MinistrySummary,
+  RotationResult,
   Volunteer,
   VolunteerNeed,
   VolunteerRequest,
@@ -13,7 +14,7 @@ import { useAction, useApi } from '../api';
 import { CardWithActions } from '../components/IdCard';
 import { ReprintButton } from '../components/ReprintCard';
 import { Banner, ErrorBanner, Field, Loaded, Status } from '../components/ui';
-import { dateTime, fieldText, longDate, sameText, sessionLabel } from '../lib';
+import { dateTime, fieldText, longDate, sameText, sessionLabel, shortDate } from '../lib';
 import { timeRange } from '../components/When';
 import { useSettings } from '../session';
 import { NeedsForm } from './NeedsForm';
@@ -126,6 +127,7 @@ export function VolunteersTab({ event }: { event: ChurchEvent }) {
           </div>
           {editable && (
             <div className="actions no-print">
+              <FillMonth eventId={event.id} month={session.startsAt.slice(0, 7)} />
               <button onClick={() => open({ show: 'needs' })}>Set roles needed</button>
               <button className="primary" onClick={() => open({ show: 'assign' })}>
                 Assign someone
@@ -216,6 +218,9 @@ function Serving({
                     {v.otherSatellite && <span className="status plain info tag">{v.otherSatellite}</span>}
                     {v.dgroupLate && <span className="late">{dgroupNote(v)}</span>}
                     {!v.hasAccount && <span className="hint">No account, tell them yourself</span>}
+                    {v.answer === 'pending' && (
+                      <span className="status plain tag">Waiting for their yes</span>
+                    )}
                   </span>
                   <span className="actions no-print">
                     <ReprintButton attendeeId={v.attendeeId} onCard={onCard} />
@@ -458,5 +463,48 @@ function Requests({ event }: { event: ChurchEvent }) {
         );
       }}
     </Loaded>
+  );
+}
+
+/** Fills the month's open slots from the ministry members who do each role. They say yes or no in the app. */
+function FillMonth({ eventId, month }: { eventId: string; month: string }) {
+  const fill = useAction<'buildRotation', RotationResult>('buildRotation');
+  const [open, setOpen] = useState(false);
+  if (!open) return <button onClick={() => setOpen(true)}>Fill a month</button>;
+  return (
+    <form
+      className="fill-month"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const chosen = String(new FormData(e.currentTarget).get('month'));
+        fill.mutate({ params: { id: eventId }, body: { month: chosen } });
+      }}
+    >
+      <label>
+        Month
+        <input type="month" name="month" defaultValue={month} required />
+      </label>
+      <button className="primary" disabled={fill.isPending}>
+        Fill open slots
+      </button>
+      <button type="button" onClick={() => setOpen(false)}>
+        Close
+      </button>
+      <ErrorBanner error={fill.error} />
+      {fill.data && (
+        <Banner tone={fill.data.short.length ? 'warn' : 'good'}>
+          <strong>
+            {fill.data.assigned} {fill.data.assigned === 1 ? 'person was' : 'people were'} asked to serve.
+          </strong>
+          {fill.data.short.length > 0 && (
+            <p>
+              Still open:{' '}
+              {fill.data.short.map((s) => `${s.role} on ${shortDate(s.startsAt)} (${s.missing})`).join(', ')}.
+              Nobody free does that role, so assign someone by hand.
+            </p>
+          )}
+        </Banner>
+      )}
+    </form>
   );
 }
