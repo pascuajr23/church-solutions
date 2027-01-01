@@ -1,3 +1,4 @@
+import { timeRange } from '../components/When';
 import type { CalendarEntry } from '@church/api-contract';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -8,6 +9,12 @@ import { addDays, addMonths, dateOf, fromInput, longDate, thisMonth, time, WEEKD
 import { useCan } from '../session';
 
 /** One month of every event. On a phone it is a list of the days that have something. */
+/** Read out for each event, since the card below only shows to the eye. */
+const label = (e: CalendarEntry) =>
+  [time(e.startsAt), e.eventName, e.sessionName, e.serving && 'You serve', e.locationText]
+    .filter(Boolean)
+    .join(' · ');
+
 export function EventCalendar() {
   const [month, setMonth] = useState(thisMonth);
   const can = useCan();
@@ -21,6 +28,21 @@ export function EventCalendar() {
     to: fromInput(`${addDays(days.at(-1)!, 1)}T00:00`),
   });
   const today = dateOf(new Date().toISOString());
+  // The full details of the event under the pointer or focus, in one card outside the grid so nothing clips it.
+  const [peek, setPeek] = useState<{ e: CalendarEntry; top: number; left: number } | null>(null);
+  const hover = (e: CalendarEntry) => {
+    const show = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      setPeek({ e, top: r.bottom + 4, left: Math.min(r.left, window.innerWidth - 296) });
+    };
+    const hide = () => setPeek(null);
+    return {
+      onMouseEnter: (ev: { currentTarget: Element }) => show(ev.currentTarget),
+      onFocus: (ev: { currentTarget: Element }) => show(ev.currentTarget),
+      onMouseLeave: hide,
+      onBlur: hide,
+    };
+  };
   // Midnight still belongs to the evening before.
   const lastDay = (e: CalendarEntry) => dateOf(new Date(Date.parse(e.endsAt) - 1).toISOString());
   return (
@@ -59,13 +81,11 @@ export function EventCalendar() {
                     {rows.map((row) => (
                       <div key={row[0]!.sessionId} className={row.length > 1 ? 'together' : undefined}>
                         {row.map((e) => {
+                          // At a glance: the name only. The event's page has the rest.
                           const text = (
                             <>
-                              {dateOf(e.startsAt) === d && <small>{time(e.startsAt)}</small>} {e.eventName}
-                              {e.sessionName && `, ${e.sessionName}`}
+                              {e.eventName}
                               {e.status === 'draft' && ' (draft)'}
-                              {e.serving && <small className="you"> You serve</small>}
-                              {e.locationText && <small className="where">{e.locationText}</small>}
                             </>
                           );
                           const to = e.glcClassId
@@ -73,11 +93,17 @@ export function EventCalendar() {
                             : (can('event.read') || e.serving) && `/events/${e.eventId}`;
                           const kind = e.serving ? 'serving' : e.recurring || e.glcClassId ? 'weekly' : '';
                           return to ? (
-                            <Link key={e.sessionId} to={to} className={kind}>
+                            <Link
+                              key={e.sessionId}
+                              to={to}
+                              className={kind}
+                              aria-label={label(e)}
+                              {...hover(e)}
+                            >
                               {text}
                             </Link>
                           ) : (
-                            <span key={e.sessionId} className={kind}>
+                            <span key={e.sessionId} className={kind} aria-label={label(e)} {...hover(e)}>
                               {text}
                             </span>
                           );
@@ -88,6 +114,18 @@ export function EventCalendar() {
                 );
               })}
             </ol>
+            {peek && (
+              <div className="peek" role="tooltip" style={{ top: peek.top, left: peek.left }}>
+                <strong>
+                  {peek.e.eventName}
+                  {peek.e.sessionName && `, ${peek.e.sessionName}`}
+                </strong>
+                <span>{timeRange(peek.e.startsAt, peek.e.endsAt)}</span>
+                {peek.e.locationText && <span>{peek.e.locationText}</span>}
+                {peek.e.status === 'draft' && <span>Draft, not shown to members yet</span>}
+                {peek.e.serving && <span className="you">You serve</span>}
+              </div>
+            )}
           </>
         )}
       </Loaded>

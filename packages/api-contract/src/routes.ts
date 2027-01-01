@@ -401,6 +401,28 @@ export const routes = {
     access: 'volunteer.manage',
     eventScoped: true,
   },
+  proposeDgroupEvent: {
+    method: 'POST',
+    path: '/dgroups/:id/events',
+    summary: 'A D-group leader proposes a private event for their group; it waits for approval',
+    access: 'session',
+    body: 'dgroupEvent',
+    errors: ['NOT_FOUND', 'FORBIDDEN'],
+  },
+  approvals: {
+    method: 'GET',
+    path: '/approvals',
+    summary: 'What waits for the signed-in person to approve: D-group events and volunteer requests',
+    access: 'session',
+  },
+  decideEvent: {
+    method: 'POST',
+    path: '/events/:id/approval',
+    summary: 'Approve or decline a D-group event',
+    access: ['event.manage', 'dgroup.manage'],
+    body: 'decideEvent',
+    errors: ['NOT_FOUND', 'INVALID_TRANSITION'],
+  },
   listTeams: {
     method: 'GET',
     path: '/events/:id/teams',

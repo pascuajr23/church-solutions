@@ -172,6 +172,8 @@ export const schemas = {
       branchId: z.uuid().optional(),
       checkinOpensMinutesBefore: z.number().int().min(0).max(43_200).optional(),
       checkinClosesMinutesAfter: z.number().int().min(0).max(43_200).optional(),
+      /** What people see it as. Regular services and D-group events are made their own way. */
+      kind: z.enum(['event', 'conference', 'retreat', 'other']).optional(),
       version: z.number().int().optional(),
     })
     .refine((e) => e.sessions.some((s) => e.regClosesAt <= s.endsAt), {
@@ -182,6 +184,18 @@ export const schemas = {
       path: ['regClosesAt'],
       error: 'Must be after registration opens',
     }),
+  /** A D-group leader's private event, such as a fellowship night; it waits for approval. */
+  dgroupEvent: z
+    .object({
+      name: text(150),
+      description: optionalText(5000),
+      locationText: optionalText(300),
+      locationId: z.uuid().nullish(),
+      startsAt: z.iso.datetime(),
+      endsAt: z.iso.datetime(),
+    })
+    .refine((e) => e.endsAt > e.startsAt, { path: ['endsAt'], error: 'Must be after the start' }),
+  decideEvent: z.object({ approve: z.boolean(), note: optionalText(500) }),
   saveRecurringEvent: z.object({
     name: text(150),
     description: optionalText(5000),

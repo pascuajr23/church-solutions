@@ -1,6 +1,14 @@
 import { randomInt } from 'node:crypto';
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import type { CalendarEntry, ChurchEvent, EventStatus, EventSummary, Parsed } from '@church/api-contract';
+import type {
+  Approvals,
+  CalendarEntry,
+  ChurchEvent,
+  EventStatus,
+  EventSummary,
+  Parsed,
+} from '@church/api-contract';
+import { notify } from '../lib/notify.js';
 import { eventAccess } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { Db, PAGE_SIZE, type Query, toPage, uuidv7 } from '../lib/db.js';
@@ -31,7 +39,7 @@ const BANNER = `(SELECT extract(epoch FROM updated_at)::text FROM event_banners 
 export const servesAt = (attendee: string) => `e.id IN (
   SELECT x.event_id FROM session_volunteers v JOIN event_sessions x ON x.id = v.session_id WHERE v.attendee_id = ${attendee})`;
 
-const SELECT = `SELECT e.id, event_code, e.name, description, location_text, location_id, starts_at, ends_at, timezone, reg_opens_at, reg_closes_at, capacity, status,
+const SELECT = `SELECT e.id, event_code, e.name, e.kind, e.approval, description, location_text, location_id, starts_at, ends_at, timezone, reg_opens_at, reg_closes_at, capacity, status,
     e.branch_id, b.name AS branch_name, b.kind AS branch_kind, checkin_opens_minutes_before, checkin_closes_minutes_after, version,
     ${REGISTERED}, ${WEEKLY_TIMES}, ${BANNER}, recurring, e.registration, e.checkin, e.checkout,
     (SELECT count(DISTINCT attendee_id)::int FROM attendance_records t WHERE t.event_id = e.id AND t.status = 'valid') AS checked_in_count,
@@ -131,7 +139,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     const past = filter.when === 'past';
     const manages = `(e.branch_id = ANY($1) AND (e.branch_id = ANY($2) OR e.id IN (SELECT event_id FROM event_staff WHERE user_id = $3)))`;
     const rows = await this.db.query<EventSummary>(
-      `SELECT e.id, e.name, e.branch_id, b.name AS branch_name, b.kind AS branch_kind, e.location_text, e.starts_at, e.ends_at, e.recurring,
+      `SELECT e.id, e.name, e.kind, e.approval, e.branch_id, b.name AS branch_name, b.kind AS branch_kind, e.location_text, e.starts_at, e.ends_at, e.recurring,
          e.status, e.capacity, e.assigned, ${REGISTERED}, ${BANNER}, ${WEEKLY_TIMES},
          (SELECT count(*)::int FROM event_sessions s WHERE s.event_id = e.id AND (NOT e.recurring OR s.ends_at > now())) AS session_count
        FROM (SELECT e.*, ${manages} AS assigned FROM events e
@@ -280,11 +288,139 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         [id, this.newCode(), ctx.actor.id, ...this.fields(body), ...window, branchId],
       );
       if (!rows.length) throw new AppError('NOT_FOUND');
+      if (body.kind) await q('UPDATE events SET kind = $2 WHERE id = $1', [id, body.kind]);
       await this.setLocation(q, id, body.locationId);
       await this.saveSessions(q, ctx, id, body.sessions);
       await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2)', [id, ctx.actor.id]);
       await audit(q, ctx, 'event.created', 'event', id, { after: body });
       return { id };
+    });
+  }
+
+  /**
+   * Only the group's leader proposes; it stays a draft, without registration, so it is never public.
+   * Someone who manages events or D-groups at the group's satellite approves it, then the members are invited.
+   */
+  proposeDgroupEvent(ctx: Ctx, dgroupId: string, body: Parsed<'dgroupEvent'>) {
+    return this.db.tx(async (q) => {
+      const [group] = await q<{ branchId: string; name: string; leaderAttendeeId: string | null }>(
+        'SELECT branch_id, name, leader_attendee_id FROM dgroups WHERE id = $1',
+        [dgroupId],
+      );
+      if (!group) throw new AppError('NOT_FOUND');
+      if (group.leaderAttendeeId !== ctx.actor.attendeeId) throw new AppError('FORBIDDEN');
+      const id = uuidv7();
+      await q(
+        `INSERT INTO events (id, event_code, created_by, name, description, location_text, starts_at, ends_at, reg_opens_at, reg_closes_at,
+           branch_id, status, registration, checkin, kind, dgroup_id, approval)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $8, $9, 'draft', false, false, 'dgroup', $10, 'pending')`,
+        [
+          id,
+          this.newCode(),
+          ctx.actor.id,
+          body.name,
+          body.description,
+          body.locationText,
+          body.startsAt,
+          body.endsAt,
+          group.branchId,
+          dgroupId,
+        ],
+      );
+      if (body.locationId) {
+        // The room has to be at their satellite or above it, like any event there.
+        const [room] = await q(
+          `SELECT 1 FROM locations WHERE id = $1 AND (branch_id IS NULL OR branch_id IN (SELECT ancestor_id FROM branch_tree WHERE descendant_id = $2))`,
+          [body.locationId, group.branchId],
+        );
+        if (!room) throw new AppError('NOT_FOUND');
+        await this.setLocation(q, id, body.locationId);
+      }
+      await q('INSERT INTO event_sessions (id, event_id, starts_at, ends_at) VALUES ($1, $2, $3, $4)', [
+        uuidv7(),
+        id,
+        body.startsAt,
+        body.endsAt,
+      ]);
+      await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2)', [id, ctx.actor.id]);
+      await audit(q, ctx, 'event.proposed', 'event', id, { after: { dgroupId, ...body } });
+      return { id };
+    });
+  }
+
+  async approvals(ctx: Ctx): Promise<Approvals> {
+    const { access } = ctx.actor;
+    const [events, volunteers] = await Promise.all([
+      this.db.query<Approvals['events'][number]>(
+        `SELECT e.id, e.name, e.starts_at, e.ends_at, e.location_text, g.name AS dgroup_name, u.full_name AS proposed_by
+         FROM events e LEFT JOIN dgroups g ON g.id = e.dgroup_id LEFT JOIN users u ON u.id = e.created_by
+         WHERE e.approval = 'pending' AND e.branch_id = ANY($1) AND e.ends_at > now() ORDER BY e.starts_at LIMIT 200`,
+        [access.units('event.manage', 'dgroup.manage')],
+      ),
+      this.db.query<Approvals['volunteers'][number]>(
+        `SELECT e.id AS event_id, e.name AS event_name, count(*)::int AS waiting
+         FROM volunteer_requests r JOIN events e ON e.id = r.event_id JOIN event_sessions s ON s.id = r.session_id
+         WHERE r.status = 'pending' AND s.ends_at > now() AND e.status IN ('published', 'closed')
+           AND (e.branch_id = ANY($1) OR e.id IN (SELECT event_id FROM event_staff WHERE user_id = $2))
+         GROUP BY e.id, e.name ORDER BY min(s.starts_at) LIMIT 200`,
+        [access.units('volunteer.manage'), ctx.actor.id],
+      ),
+    ]);
+    return { events, volunteers };
+  }
+
+  decideEvent(ctx: Ctx, id: string, body: Parsed<'decideEvent'>) {
+    return this.db.tx(async (q) => {
+      const [event] = await q<{
+        branchId: string;
+        name: string;
+        dgroupId: string | null;
+        createdBy: string;
+        startsAt: Date;
+      }>(
+        `SELECT branch_id, name, dgroup_id, created_by, starts_at FROM events WHERE id = $1 AND approval = 'pending' FOR UPDATE`,
+        [id],
+      );
+      if (!event) throw new AppError('NOT_FOUND');
+      const { access } = ctx.actor;
+      if (!access.can('event.manage', event.branchId) && !access.can('dgroup.manage', event.branchId))
+        throw new AppError('NOT_FOUND');
+      await q(
+        `UPDATE events SET approval = $2, status = $3, version = version + 1, updated_at = now() WHERE id = $1`,
+        [id, body.approve ? 'approved' : 'declined', body.approve ? 'published' : 'cancelled'],
+      );
+      const when = event.startsAt.toLocaleString('en-PH', {
+        timeZone: 'Asia/Manila',
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
+      const [leader] = await q<{ attendeeId: string }>('SELECT attendee_id FROM users WHERE id = $1', [
+        event.createdBy,
+      ]);
+      if (leader?.attendeeId)
+        await notify(
+          q,
+          leader.attendeeId,
+          body.approve ? `${event.name} is approved` : `${event.name} was not approved`,
+          body.note ??
+            (body.approve ? `Your group is invited for ${when}.` : 'Talk with whoever looks after D-groups.'),
+          '/dgroups',
+        );
+      if (body.approve && event.dgroupId) {
+        const members = await q<{ attendeeId: string }>(
+          'SELECT attendee_id FROM dgroup_members WHERE dgroup_id = $1 AND attendee_id <> $2',
+          [event.dgroupId, leader?.attendeeId ?? null],
+        );
+        for (const m of members)
+          await notify(
+            q,
+            m.attendeeId,
+            `You are invited: ${event.name}`,
+            `With your D-group, ${when}.`,
+            '/dgroups',
+          );
+      }
+      await audit(q, ctx, body.approve ? 'event.approved' : 'event.declined', 'event', id, { after: body });
     });
   }
 
@@ -613,6 +749,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         [id, ...this.fields(body), ...window, branchId],
       );
       await this.setLocation(q, id, body.locationId);
+      if (body.kind) await q('UPDATE events SET kind = $2 WHERE id = $1', [id, body.kind]);
       await audit(q, ctx, 'event.updated', 'event', id, { before, after: body });
     });
   }

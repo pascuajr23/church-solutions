@@ -5,6 +5,7 @@ import { MyGlc } from '../glc/MyGlc';
 import { Family, JoinAnswers, Missing, MyCare, Notices } from '../pages/MyThings';
 import { Glance, MyServing } from '../serving/MyServing';
 import { useCan } from '../session';
+import { Approvals } from './Approvals';
 import { Attend } from './Attend';
 import { EventCalendar } from './EventCalendar';
 import { EventList, EventSearch } from './EventList';
@@ -55,6 +56,7 @@ export function EventsPage() {
       </div>
       {view === 'volunteer' ? (
         <>
+          <Approvals />
           <Notices />
           <JoinAnswers />
           <Missing />

@@ -9,6 +9,7 @@ import { useCan, useMe } from '../session';
 import { DgroupDialog } from './DgroupDialog';
 import { Branches, buildTree, memberCount, type Node } from './DgroupsPage';
 import { Meetings } from './Meetings';
+import { PlanEvent } from './PlanEvent';
 import { ScanPerson } from './ScanPerson';
 import '../people.css';
 
@@ -55,12 +56,13 @@ const findNode = (nodes: Node[], id: string): Node | undefined => {
 function Details({ group, onDeleted }: { group: Dgroup; onDeleted?: () => void }) {
   const params = { id: group.id };
   const can = useCan();
-  const [mode, setMode] = useState<'view' | 'edit' | 'delete'>('view');
+  const [mode, setMode] = useState<'view' | 'edit' | 'delete' | 'plan'>('view');
+  const me = useMe();
   const [removing, setRemoving] = useState<Dgroup['members'][number] | null>(null);
   const all = useApi<DgroupSummary[]>('listDgroups').data ?? [];
   const parent = all.find((g) => g.id === group.parentId);
   const below = findNode(buildTree(all), group.id)?.below ?? [];
-  const several = useMe().places.length > 1;
+  const several = me.places.length > 1;
   const person = (id: string, name: string) =>
     can('attendee.read') ? <Link to={`/attendees/${id}`}>{name}</Link> : <strong>{name}</strong>;
   const destroy = useAction('deleteDgroup', onDeleted);
@@ -86,12 +88,15 @@ function Details({ group, onDeleted }: { group: Dgroup; onDeleted?: () => void }
             </p>
           )}
         </div>
-        {group.canEdit && (
-          <div className="actions">
-            <button onClick={() => setMode('edit')}>Edit</button>
-            <button onClick={() => setMode('delete')}>Delete</button>
-          </div>
-        )}
+        <div className="actions">
+          {group.leaderId === me.attendeeId && <button onClick={() => setMode('plan')}>Plan an event</button>}
+          {group.canEdit && (
+            <>
+              <button onClick={() => setMode('edit')}>Edit</button>
+              <button onClick={() => setMode('delete')}>Delete</button>
+            </>
+          )}
+        </div>
       </div>
       <div className="columns">
         <Meetings group={group} />
@@ -132,6 +137,7 @@ function Details({ group, onDeleted }: { group: Dgroup; onDeleted?: () => void }
           <Branches nodes={below} />
         </section>
       )}
+      {mode === 'plan' && <PlanEvent groupId={group.id} onClose={() => setMode('view')} />}
       {mode === 'edit' && <DgroupDialog group={group} onClose={() => setMode('view')} />}
       {mode === 'delete' && (
         <Dialog

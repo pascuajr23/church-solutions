@@ -2204,3 +2204,44 @@ th.num {
   border: 1px solid var(--line);
   border-radius: 20px;
 }
+
+/* New event: the first question, as a row of pills. */
+.kind-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  border: 0;
+}
+.kind-picker legend {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+.kind-picker label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 1rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  background: var(--sand);
+  cursor: pointer;
+}
+.kind-picker label:has(:checked) {
+  color: #fff;
+  background: var(--ink);
+}
+.kind-picker input {
+  width: auto;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: currentColor;
+}
+.kind-picker label:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}

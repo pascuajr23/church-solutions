@@ -1262,3 +1262,37 @@ test('the whole satellite downloads, and uploading it again only adds what is ne
   );
   assert.equal(renamed[0].status, 'skipped');
 });
+
+test('a D-group leader proposes a private event; it waits for approval, then the members are invited', async () => {
+  const leader = await w.staff('Volunteer');
+  const member = await w.staff('Volunteer');
+  const pastor = await w.staff('Pastor');
+  const group = ok(await leader.client.post('/dgroups', { name: 'Tuesday men', meeting: null }));
+  await w.owner.query('INSERT INTO dgroup_members (dgroup_id, attendee_id) VALUES ($1, $2)', [
+    group.id,
+    member.attendeeId,
+  ]);
+  const body = {
+    name: 'Fellowship night',
+    startsAt: inHours(48),
+    endsAt: inHours(50),
+    locationText: 'Kitchen',
+  };
+  expectError(await member.client.post(`/dgroups/${group.id}/events`, body), 'FORBIDDEN');
+  const { id } = ok(await leader.client.post(`/dgroups/${group.id}/events`, body));
+  // Private: not on the public page, and waiting.
+  const home = ok(await w.admin.get('/public/events'));
+  assert.ok(!home.events.some((e: { name: string }) => e.name === 'Fellowship night'));
+  const waiting = ok(await pastor.client.get('/approvals'));
+  assert.deepEqual(
+    waiting.events.map((e: { id: string }) => e.id),
+    [id],
+  );
+  expectError(await leader.client.post(`/events/${id}/approval`, { approve: true }), 'FORBIDDEN');
+  ok(await pastor.client.post(`/events/${id}/approval`, { approve: true }));
+  const event = ok(await w.admin.get(`/events/${id}`));
+  assert.deepEqual([event.kind, event.approval, event.status], ['dgroup', 'approved', 'published']);
+  const invited = ok(await member.client.get('/my/notifications')).map((n: { title: string }) => n.title);
+  assert.ok(invited.includes('You are invited: Fellowship night'));
+  assert.deepEqual(ok(await pastor.client.get('/approvals')).events, []);
+});

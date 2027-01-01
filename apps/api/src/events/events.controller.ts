@@ -12,6 +12,22 @@ export class EventsController {
     @Inject(RegistrationsService) private readonly registrations: RegistrationsService,
   ) {}
 
+  @Route('proposeDgroupEvent')
+  propose(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'dgroupEvent'>) {
+    return this.events.proposeDgroupEvent(ctx, id, body);
+  }
+
+  @Route('approvals')
+  approvals(@Context() ctx: Ctx) {
+    return this.events.approvals(ctx);
+  }
+
+  @Route('decideEvent')
+  async decide(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'decideEvent'>) {
+    await this.events.decideEvent(ctx, id, body);
+    return {};
+  }
+
   @Route('listEvents')
   list(@Context() ctx: Ctx, @Query() filter: Record<string, string>) {
     return this.events.list(ctx, filter);

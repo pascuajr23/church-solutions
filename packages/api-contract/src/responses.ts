@@ -314,6 +314,20 @@ export interface Volunteer {
   answer: 'pending' | 'accepted';
 }
 /** What filling a month did. */
+/** Things that wait for someone to say yes. */
+export interface Approvals {
+  events: {
+    id: string;
+    name: string;
+    startsAt: string;
+    endsAt: string;
+    locationText: string | null;
+    dgroupName: string | null;
+    proposedBy: string;
+  }[];
+  /** Volunteer requests waiting, by event. */
+  volunteers: { eventId: string; eventName: string; waiting: number }[];
+}
 /** A saved team for an event, put on any dates in one go. */
 export interface VolunteerTeam {
   id: string;
@@ -547,6 +561,10 @@ export interface Dgroup extends DgroupSummary {
 export interface EventSummary {
   id: string;
   name: string;
+  /** What people see it as: a regular service, a conference, a D-group's own event and so on. */
+  kind: 'event' | 'conference' | 'retreat' | 'service' | 'other' | 'dgroup';
+  /** D-group events wait for approval before anyone is invited. */
+  approval: 'approved' | 'pending' | 'declined';
   branchId: string;
   branchName: string;
   branchKind: BranchKind;
@@ -566,6 +584,10 @@ export interface ChurchEvent {
   id: string;
   eventCode: string;
   name: string;
+  /** What people see it as: a regular service, a conference, a D-group's own event and so on. */
+  kind: 'event' | 'conference' | 'retreat' | 'service' | 'other' | 'dgroup';
+  /** D-group events wait for approval before anyone is invited. */
+  approval: 'approved' | 'pending' | 'declined';
   description: string | null;
   locationText: string | null;
   startsAt: string;

@@ -84,43 +84,59 @@ export function EventList({
   const last = list.hasNextPage ? events.filter((e) => !e.recurring).at(-1)?.startsAt : undefined;
   const shown = single.filter((x) => !last || (past ? x.at >= last : x.at <= last));
   const dates = [...new Set(shown.map((x) => dateOf(x.at)))];
+  const coming = (
+    <>
+      <h2>{when === 'past' ? 'Past events' : 'Coming events'}</h2>
+      {!shown.length && <p>{q ? 'No event matches your search.' : empty}</p>}
+      <ul className="day-list">
+        {dates.map((date) => {
+          const own = shown.filter((x) => dateOf(x.at) === date);
+          return (
+            <li key={date}>
+              <DateTile iso={own[0]!.at} />
+              <div>
+                <h3>{longDate(own[0]!.at)}</h3>
+                {own.map((x) => (
+                  <Fragment key={x.id}>{x.row}</Fragment>
+                ))}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {list.hasNextPage && (
+        <button disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+          Show more
+        </button>
+      )}
+    </>
+  );
+  const services = weekly.length > 0 && (
+    <>
+      <h2>Regular services</h2>
+      <div className="service-list">
+        {weekly.map((e) => (
+          <Row key={e.id} event={e} open={open === e.id} />
+        ))}
+      </div>
+    </>
+  );
   return (
     <div className={open ? 'events-lists' : 'events-lists wide'}>
-      <section>
-        {above}
-        <h2>{when === 'past' ? 'Past events' : 'Coming events'}</h2>
-        {!shown.length && <p>{q ? 'No event matches your search.' : empty}</p>}
-        <ul className="day-list">
-          {dates.map((date) => {
-            const own = shown.filter((x) => dateOf(x.at) === date);
-            return (
-              <li key={date}>
-                <DateTile iso={own[0]!.at} />
-                <div>
-                  <h3>{longDate(own[0]!.at)}</h3>
-                  {own.map((x) => (
-                    <Fragment key={x.id}>{x.row}</Fragment>
-                  ))}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        {list.hasNextPage && (
-          <button disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-            Show more
-          </button>
-        )}
-      </section>
-      {weekly.length > 0 && (
-        <section>
-          <h2>Regular services</h2>
-          <div className="service-list">
-            {weekly.map((e) => (
-              <Row key={e.id} event={e} open={open === e.id} />
-            ))}
-          </div>
-        </section>
+      {above ? (
+        // The calendar on its own at the left; what is coming, then the services, at the right.
+        <>
+          <section className="at-a-glance">{above}</section>
+          <section>
+            {coming}
+            {services}
+          </section>
+        </>
+      ) : (
+        <>
+          <section>{coming}</section>
+          {services && <section>{services}</section>}
+        </>
       )}
     </div>
   );

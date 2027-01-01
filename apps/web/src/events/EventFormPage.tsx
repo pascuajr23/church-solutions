@@ -21,34 +21,45 @@ export function EventFormPage() {
   return (
     <>
       {kinds.length > 1 && (
-        <nav className="tabs" aria-label="What to make">
+        <fieldset className="kind-picker">
+          <legend>What kind of event?</legend>
           {kinds.map((k) => (
-            <Link
-              key={k.key}
-              className={k === kind ? 'active' : undefined}
-              to={`/events/new?${k.key}`}
-              replace
-              aria-current={k === kind ? 'page' : undefined}
-            >
+            <label key={k.key}>
+              <input
+                type="radio"
+                name="kind"
+                checked={k === kind}
+                onChange={() => void navigate(`/events/new?${k.key}`, { replace: true })}
+              />
               {k.label}
-            </Link>
+            </label>
           ))}
-        </nav>
+        </fieldset>
       )}
       {kind.key === 'recurring' ? (
         <WeeklyForm />
       ) : kind.key === 'glc' ? (
         <ClassForm onClose={(made) => void navigate(made ? `/events/glc/${made}` : '/events')} />
       ) : (
-        <EventForm />
+        <EventForm key={kind.key} kind={kind.kind} title={kind.title} />
       )}
     </>
   );
 }
+/** One form for every kind: the picker only changes which fields show. */
 const KINDS = [
-  { key: 'once', label: 'One-time event', needs: 'event.manage' },
-  { key: 'recurring', label: 'Regular service', needs: 'event.manage' },
+  { key: 'once', label: 'One-time', needs: 'event.manage', kind: 'event', title: 'New event' },
+  { key: 'recurring', label: 'Recurring service', needs: 'event.manage' },
   { key: 'glc', label: 'GLC class', needs: 'glc.manage' },
+  { key: 'retreat', label: 'Retreat', needs: 'event.manage', kind: 'retreat', title: 'New retreat' },
+  {
+    key: 'conference',
+    label: 'Conference',
+    needs: 'event.manage',
+    kind: 'conference',
+    title: 'New conference',
+  },
+  { key: 'other', label: 'Other', needs: 'event.manage', kind: 'other', title: 'New event' },
 ] as const;
 const EditEvent = ({ id }: { id: string }) => (
   <Loaded of={useApi<ChurchEvent>('getEvent', { id })}>
@@ -212,7 +223,15 @@ interface Session {
 }
 const nextDay = (value: string) => value && addDays(value.slice(0, 10), 1) + value.slice(10);
 
-function EventForm({ event }: { event?: ChurchEvent }) {
+function EventForm({
+  event,
+  kind,
+  title = 'New event',
+}: {
+  event?: ChurchEvent;
+  kind?: 'event' | 'conference' | 'retreat' | 'other';
+  title?: string;
+}) {
   const navigate = useNavigate();
   const can = useCan();
   const audience = useAudience(event);
@@ -279,6 +298,7 @@ function EventForm({ event }: { event?: ChurchEvent }) {
       regClosesAt: fromInput(closes || firstStart),
       capacity: text('capacity') ? Number(text('capacity')) : null,
       branchId: audience.branchId || undefined,
+      kind,
       ...(can('event.checkin_window') && {
         checkinOpensMinutesBefore: Math.round(Number(text('opensHours')) * 60),
         checkinClosesMinutesAfter: Math.round(Number(text('closesHours')) * 60),
@@ -290,7 +310,7 @@ function EventForm({ event }: { event?: ChurchEvent }) {
   return (
     <form onSubmit={submit}>
       <FormLayout
-        title={event ? 'Edit event' : 'New event'}
+        title={event ? 'Edit event' : title}
         place={<PlaceField event={event} branchId={audience.branchId} slots={slots} error={error} />}
         end={
           <>
