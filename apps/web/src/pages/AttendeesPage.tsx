@@ -1,12 +1,21 @@
-import type { Attendee, AttendeeDetail, Candidate, IssuedId, MyMinistry, Page } from '@church/api-contract';
+import type {
+  Attendee,
+  AttendeeDetail,
+  Candidate,
+  DgroupSummary,
+  IssuedId,
+  MinistrySummary,
+  MyMinistry,
+  Page,
+} from '@church/api-contract';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
-import { type ApiError, call, useAction, useApi } from '../api';
+import { type ApiError, call, queryClient, useAction, useApi } from '../api';
 import { CardWithActions } from '../components/IdCard';
 import { NewAttendeeForm } from '../components/NewAttendeeForm';
 import { Split } from '../components/Split';
-import { Bone, ErrorBanner, Headline, Placeholder, useShown } from '../components/ui';
+import { Bone, Dialog, ErrorBanner, Headline, Placeholder, useShown } from '../components/ui';
 import { shortDate } from '../lib';
 import { useCan, useSettings } from '../session';
 import { AttendeePage } from './AttendeePage';
@@ -100,6 +109,8 @@ function PeopleList({ openId }: { openId?: string }) {
   });
   const shown = useShown(list);
   const navigate = useNavigate();
+  // Several at once: tick people, then act on all of them.
+  const [picked, setPicked] = useState<Map<string, Attendee> | null>(null);
   const first = list.data?.[0]?.id;
   // With room for both panes, there is no list-only view: the first person opens beside it.
   useEffect(() => {
@@ -112,6 +123,11 @@ function PeopleList({ openId }: { openId?: string }) {
         <Headline>Our people</Headline>
         {can('attendee.create') && (
           <div className="actions">
+            {can('attendee.write') && (
+              <button aria-pressed={!!picked} onClick={() => setPicked(picked ? null : new Map())}>
+                {picked ? 'Done' : 'Select'}
+              </button>
+            )}
             <Link className="button" to="/attendees/import">
               Import
             </Link>
@@ -138,6 +154,13 @@ function PeopleList({ openId }: { openId?: string }) {
             <option value="volunteers">Volunteers</option>
             <option value="staff">With a sign-in</option>
             <option value="glc-done">Finished a GLC course</option>
+            <optgroup label="Details to fix">
+              <option value="no-sex">Male or female not recorded</option>
+              <option value="no-birth">Birth date not recorded</option>
+              <option value="no-phone">No phone to reach them</option>
+              <option value="no-guardian">Children without a guardian</option>
+              <option value="duplicates">Possible duplicates to merge</option>
+            </optgroup>
             <optgroup label="D-groups">
               <option value="leaders">D-group leaders</option>
               <option value="leaders-late">Leaders without a recent meeting</option>
@@ -199,7 +222,24 @@ function PeopleList({ openId }: { openId?: string }) {
         {(shown ? list.data : undefined)
           ?.map((a) => rowOf(a, dgroups))
           .map((p) => (
-            <li key={p.id}>
+            <li key={p.id} className={picked ? 'picking' : undefined}>
+              {picked && (
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${p.name}`}
+                  checked={picked.has(p.id)}
+                  onChange={(e) => {
+                    const next = new Map(picked);
+                    if (e.target.checked)
+                      next.set(
+                        p.id,
+                        list.data!.find((a) => a.id === p.id)!,
+                      );
+                    else next.delete(p.id);
+                    setPicked(next);
+                  }}
+                />
+              )}
               <Link
                 to={`/attendees/${p.id}`}
                 state={dgroups ? { tab: 'D-group' } : undefined}
@@ -222,15 +262,46 @@ function PeopleList({ openId }: { openId?: string }) {
                   </span>
                 ))}
               </Link>
+              {show === 'no-sex' && can('attendee.write') && (
+                <SetSex id={p.id} onDone={() => void list.refetch()} />
+              )}
             </li>
           ))}
       </ul>
+      {picked && picked.size > 0 && (
+        <BulkBar people={[...picked.values()]} onDone={() => (setPicked(new Map()), void list.refetch())} />
+      )}
       {list.hasNextPage && (
         <button disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
           Show more
         </button>
       )}
     </>
+  );
+}
+
+/** One tap each, so older records can be filled in while going down the list. */
+function SetSex({ id, onDone }: { id: string; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const set = async (sex: 'male' | 'female') => {
+    setBusy(true);
+    try {
+      await call('setSex', { params: { id }, body: { sex } });
+      void queryClient.invalidateQueries({ queryKey: ['getAttendee'] });
+      onDone();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="set-sex">
+      <button disabled={busy} onClick={() => void set('male')}>
+        Male
+      </button>
+      <button disabled={busy} onClick={() => void set('female')}>
+        Female
+      </button>
+    </span>
   );
 }
 
@@ -306,6 +377,106 @@ function NewPerson() {
         onCreated={setIssued}
         onExisting={(c) => void navigate(c.id ? `/attendees/${c.id}` : '/attendees')}
       />
+    </div>
+  );
+}
+
+type Bulk = 'dgroup' | 'ministry' | 'inactive';
+/** One action for everyone ticked. Each person is still checked against what the user may do for them. */
+function BulkBar({ people, onDone }: { people: Attendee[]; onDone: () => void }) {
+  const [open, setOpen] = useState<Bulk | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string[]>([]);
+  const dgroups = useApi<DgroupSummary[]>('listDgroups').data;
+  const ministries = useApi<MinistrySummary[]>('listMinistries').data;
+  const run = async (form: FormData) => {
+    const to = String(form.get('to') ?? '');
+    setBusy(true);
+    const missed: string[] = [];
+    for (const a of people) {
+      try {
+        if (open === 'dgroup')
+          await call('addDgroupMember', { params: { id: to }, body: { attendeeId: a.id, move: true } });
+        else if (open === 'ministry')
+          await call('setMinistryMember', { params: { id: to }, body: { attendeeId: a.id, roles: [] } });
+        else await call('setAttendeeStatus', { params: { id: a.id }, body: { status: 'inactive' } });
+      } catch (e) {
+        missed.push(`${a.firstName} ${a.lastName}: ${(e as Error).message}`);
+      }
+    }
+    setBusy(false);
+    setFailed(missed);
+    void queryClient.invalidateQueries();
+    if (!missed.length) setOpen(null);
+    onDone();
+  };
+  const download = () => {
+    const cell = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const rows = [
+      ['Church ID', 'First name', 'Last name'],
+      ...people.map((a) => [a.churchId, a.firstName, a.lastName]),
+    ];
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(
+      new Blob([rows.map((r) => r.map(cell).join(',')).join('\n')], { type: 'text/csv' }),
+    );
+    link.download = 'people.csv';
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+  const choices = open === 'dgroup' ? dgroups?.filter((g) => g.canEdit) : ministries;
+  return (
+    <div className="bulk-bar" role="region" aria-label="Selected people">
+      <strong>{people.length} selected</strong>
+      <button onClick={() => setOpen('dgroup')}>Add to D-group</button>
+      <button onClick={() => setOpen('ministry')}>Add to ministry</button>
+      <button onClick={download}>Download list</button>
+      <button className="danger" onClick={() => setOpen('inactive')}>
+        Mark inactive
+      </button>
+      {open && (
+        <Dialog
+          title={
+            open === 'inactive'
+              ? `Mark ${people.length} inactive?`
+              : `Add ${people.length} to ${open === 'dgroup' ? 'a D-group' : 'a ministry'}`
+          }
+          confirm={open === 'inactive' ? 'Mark inactive' : 'Add them'}
+          danger={open === 'inactive'}
+          busy={busy}
+          onConfirm={(form) => void run(form)}
+          onClose={() => (setOpen(null), setFailed([]))}
+        >
+          {open === 'inactive' ? (
+            <p>They stay on record and can be made active again from their page.</p>
+          ) : (
+            <label>
+              <span className="label-text">{open === 'dgroup' ? 'D-group' : 'Ministry'}</span>
+              <select name="to" required>
+                {choices?.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {'branchName' in c ? `, ${c.branchName}` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {open === 'dgroup' && (
+            <p className="hint">Anyone already in another D-group is moved to this one.</p>
+          )}
+          {failed.length > 0 && (
+            <div className="banner bad" role="alert">
+              <p>Not done for:</p>
+              <ul>
+                {failed.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Dialog>
+      )}
     </div>
   );
 }

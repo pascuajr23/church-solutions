@@ -34,7 +34,7 @@ test('register once, reuse the ID, check in, and get an accurate report', async 
     await minister.client.post(`/events/${second.id}/check-ins`, { method: 'qr', credential: issued.token }),
   );
   assert.equal(done.status, 'CHECKED_IN');
-  assert.deepEqual(Object.keys(done).sort(), ['checkedInAt', 'displayName', 'status']);
+  assert.deepEqual(Object.keys(done).sort(), ['attendanceId', 'checkedInAt', 'displayName', 'status']);
   const again = await minister.client.post(`/events/${second.id}/check-ins`, {
     method: 'barcode',
     credential: issued.churchId,
@@ -107,6 +107,18 @@ test('register once, reuse the ID, check in, and get an accurate report', async 
     await minister.client.get(`/events/${second.id}/reports/summary?session=${dates[0].sessionId}`),
   );
   assert.equal(one.firstTimers.female, 1);
+  // Ages add up to everyone, and trends count her as a first-timer in her week.
+  assert.equal(sum.ageGroups.length, 6);
+  assert.equal(
+    sum.ageGroups.reduce((n: number, g: { total: number }) => n + g.total, 0),
+    sum.attended.total,
+  );
+  const trends = ok(await w.admin.get('/analytics?months=1'));
+  assert.ok(trends.weekly.reduce((n: number, x: { firstTimers: number }) => n + x.firstTimers, 0) >= 1);
+  assert.ok(
+    trends.ageGroups.reduce((n: number, g: { total: number }) => n + g.total, 0) >= sum.attended.total,
+  );
+  expectError(await w.admin.get('/analytics?lifeStage=nope'), 'VALIDATION_FAILED');
 });
 
 test('duplicate people are offered a match instead of a second record', async () => {
@@ -404,7 +416,7 @@ test('erasing a person removes their details everywhere but keeps event totals',
   const cleaned = await saved();
   assert.match(
     cleaned,
-    new RegExp(`\n${issued.churchId},person,Removed,[^,]*,No,,Yes,[^,]+,staff override,\r\n`),
+    new RegExp(`\n${issued.churchId},person,Removed,,[^,]*,[^,]*,No,,Yes,[^,]+,staff override,\r\n`),
   );
   assert.equal(
     cleaned.replace(new RegExp(`${issued.churchId}[^\r]*`), () => line),

@@ -1,5 +1,7 @@
 import './events.css';
 import { Link, Navigate, useSearchParams } from 'react-router';
+import type { LifeStage } from '@church/api-contract';
+import { useApi } from '../api';
 import { Headline } from '../components/ui';
 import { MyGlc } from '../glc/MyGlc';
 import { Family, JoinAnswers, Missing, MyCare, Notices } from '../pages/MyThings';
@@ -30,7 +32,9 @@ export function EventsPage() {
   if (asked === 'past') return <Navigate to="/account#past" replace />;
   const view: View = asked in VIEWS ? (asked as View) : (WAS[asked] ?? 'upcoming');
   const q = params.get('q') ?? '';
-  const show = (next: View) => setParams({ view: next, ...(q && { q }) });
+  const stage = params.get('stage') ?? '';
+  const show = (next: View) => setParams({ view: next, ...(q && { q }), ...(stage && { stage }) });
+  const stages = useApi<LifeStage[]>('listLifeStages').data;
   return (
     <div className="events-page">
       <div className="title-row">
@@ -51,7 +55,40 @@ export function EventsPage() {
           ))}
         </div>
         {view === 'upcoming' && all && (
-          <EventSearch q={q} onChange={(q) => setParams({ view, ...(q && { q }) }, { replace: true })} />
+          <>
+            <EventSearch
+              q={q}
+              onChange={(q) =>
+                setParams({ view, ...(q && { q }), ...(stage && { stage }) }, { replace: true })
+              }
+            />
+            {!!stages?.length && (
+              <label className="stage-filter">
+                <span className="label-text">Life stage</span>
+                <select
+                  value={stage}
+                  onChange={(e) =>
+                    setParams(
+                      { view, ...(q && { q }), ...(e.target.value && { stage: e.target.value }) },
+                      { replace: true },
+                    )
+                  }
+                >
+                  <option value="">Every event</option>
+                  {stages.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {stage && (
+              <Link className="button" to={`/life-stages/${stage}`}>
+                About this life stage
+              </Link>
+            )}
+          </>
         )}
       </div>
       {view === 'volunteer' ? (
@@ -69,7 +106,8 @@ export function EventsPage() {
         <EventList
           when="upcoming"
           q={q}
-          above={q ? undefined : <EventCalendar />}
+          lifeStage={stage || undefined}
+          above={q ? undefined : <EventCalendar lifeStage={stage || undefined} />}
           empty={
             can('event.manage')
               ? 'No coming events. Create one to get its registration link and QR code.'

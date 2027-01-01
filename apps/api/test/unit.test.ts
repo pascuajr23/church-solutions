@@ -63,7 +63,10 @@ test('sealed values cannot be altered or opened with another key', () => {
   const sealed = seal('key', 'hello');
   assert.equal(unseal('key', sealed), 'hello');
   assert.equal(unseal('other', sealed), null);
-  assert.equal(unseal('key', 'A' + sealed.slice(1) + 'A'), null);
+  // Flip one bit of the ciphertext; swapping a character could leave it unchanged.
+  const raw = Buffer.from(sealed, 'base64url');
+  raw[raw.length - 1] ^= 1;
+  assert.equal(unseal('key', raw.toString('base64url')), null);
   assert.equal(unseal('key', 'x'), null);
 });
 

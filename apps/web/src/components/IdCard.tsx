@@ -268,3 +268,48 @@ function ShareCard({ card }: { card: Card }) {
     </div>
   );
 }
+
+/**
+ * Just after signing up. On a laptop or tablet: the card on the left, and on the right a separate box with the code
+ * that opens the digital ID on their phone, so the two QR codes are not mixed up. On a phone: the card, with a button
+ * that shows that code for passing the ID to another phone.
+ */
+export function NewIdPanels({ card, churchName }: { card: Card; churchName: string }) {
+  const [sharing, setSharing] = useState(false);
+  const link = `${location.origin}/id#${card.token}`;
+  return (
+    <div className="new-id-wrap">
+      <div className="new-id">
+        <div className="new-id-card">
+          <p className="new-id-label">Your church ID: show this at check-in</p>
+          <IdCard card={card} churchName={churchName} />
+          <div className="actions no-print">
+            <button className="primary" onClick={() => void savePicture(card, churchName)}>
+              {t.saveId}
+            </button>
+            <button className="new-id-phone-only" onClick={() => setSharing(true)}>
+              Show QR for another phone
+            </button>
+          </div>
+        </div>
+        <aside className="new-id-digital no-print" aria-label="Get your digital ID">
+          <h2>Get your digital ID</h2>
+          <p>Scan this with your phone's camera. Your ID opens there, with a button to download it.</p>
+          <QrImage text={link} label="Opens your digital ID on your phone" size={220} />
+          <p className="hint">This code is only for getting your ID. It does not check you in.</p>
+        </aside>
+        {sharing && (
+          <Dialog
+            title="Get this ID on another phone"
+            confirm="Done"
+            onConfirm={() => setSharing(false)}
+            onClose={() => setSharing(false)}
+          >
+            <p>Scan with the other phone's camera. The ID opens there, with a button to download it.</p>
+            <QrImage text={link} label="Opens this digital ID on another phone" size={240} />
+          </Dialog>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -15,7 +15,7 @@ import {
 } from '../volunteers/volunteers.service.js';
 
 /** $1: places where the user manages every ministry. $2: the signed-in user, who otherwise manages the ones they head. */
-const SELECT = `SELECT m.id, m.name, m.branch_id, b.name AS branch_name, ARRAY(SELECT name FROM ministry_roles WHERE ministry_id = m.id ORDER BY position) AS roles,
+const SELECT = `SELECT m.id, m.name, m.branch_id, b.name AS branch_name, m.life_stage_id, ARRAY(SELECT name FROM ministry_roles WHERE ministry_id = m.id ORDER BY position) AS roles,
   ARRAY(SELECT a.first_name || ' ' || a.last_name FROM ministry_members mm JOIN attendees a ON a.id = mm.attendee_id
         WHERE mm.ministry_id = m.id AND mm.is_head ORDER BY 1) AS heads,
   (SELECT count(*)::int FROM ministry_members mm WHERE mm.ministry_id = m.id) AS member_count,
@@ -103,7 +103,7 @@ export class MinistriesService {
       });
   }
 
-  save(ctx: Ctx, id: string | null, { name, roles, branchId }: Parsed<'saveMinistry'>) {
+  save(ctx: Ctx, id: string | null, { name, roles, branchId, lifeStageId }: Parsed<'saveMinistry'>) {
     return this.db.tx(async (q) => {
       const ministryId = id ?? uuidv7();
       let before: MinistrySummary | undefined;
@@ -142,6 +142,13 @@ export class MinistriesService {
          SELECT $1, r, n, $3 FROM unnest($2::text[]) WITH ORDINALITY x(r, n)`,
         [ministryId, roles, before?.branchId ?? branchId],
       );
+      if (lifeStageId !== undefined) {
+        if (lifeStageId && !(await q('SELECT 1 FROM life_stages WHERE id = $1', [lifeStageId])).length)
+          throw new AppError('VALIDATION_FAILED', {
+            fields: { lifeStageId: 'Choose a life stage from the list.' },
+          });
+        await q('UPDATE ministries SET life_stage_id = $2 WHERE id = $1', [ministryId, lifeStageId]);
+      }
       await audit(q, ctx, id ? 'ministry.updated' : 'ministry.created', 'ministry', ministryId, {
         before: before && { name: before.name, roles: before.roles },
         after: { name, roles },

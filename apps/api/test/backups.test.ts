@@ -124,3 +124,15 @@ test('test accounts get their own kind of access, a new password each time, and 
   );
   assert.equal(left.length, 0);
 });
+
+test("the weekly restore check's result is shown", async () => {
+  await writeFile(
+    join(dir, 'drill.json'),
+    JSON.stringify({ checkedAt: '2027-01-02T00:00:00Z', file: name, ok: true, people: 12 }),
+  );
+  const drill = ok(await w.admin.get('/backups/drill'));
+  assert.equal(drill.ok, true);
+  assert.equal(drill.people, 12);
+  // The drill file is not a backup to download.
+  assert.ok(!(ok(await w.admin.get('/backups')) as { name: string }[]).some((f) => f.name === 'drill.json'));
+});

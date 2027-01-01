@@ -83,6 +83,23 @@ function Summary({ id, s }: { id: string; s: ReportSummary }) {
           />
         </tbody>
       </table>
+      <h2>By age on the day</h2>
+      <table>
+        <thead>
+          <tr>
+            <th />
+            <th>Male</th>
+            <th>Female</th>
+            <th>Not recorded</th>
+            <th>Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {s.ageGroups.map((g) => (
+            <Row key={g.label} label={g.label} c={g} />
+          ))}
+        </tbody>
+      </table>
       <p className="hint">
         First-timers said it was their first time when they signed up, and had not been checked in anywhere
         before. “Not recorded” are older records without male or female filled in.

@@ -1517,3 +1517,28 @@ test('a family is managed from either side: add a child, refuse a loop, take a l
   assert.equal(family.length, 0);
   expectError(await w.admin.post(`/attendees/${grown.id}/guardian/remove`, {}), 'NOT_FOUND');
 });
+
+test('erasing finds the name, sex and reason in a saved report by column name, wherever they are', async () => {
+  const csv =
+    '\uFEFFChurch ID,Approval reason,Sex,Session,First name,Last name\r\n' +
+    'CH-A,"said ""hi"",\nlate",Female,Morning,Ana,Reyes\r\n' +
+    'CH-B,,Male,Morning,Ben,Cruz\r\n';
+  const { rows } = await w.owner.query('SELECT forget_in_csv($1, $2) AS out', [csv, 'CH-A']);
+  assert.equal(
+    rows[0].out,
+    '\uFEFFChurch ID,Approval reason,Sex,Session,First name,Last name\r\n' +
+      'CH-A,,,Morning,Removed,person\r\n' +
+      'CH-B,,Male,Morning,Ben,Cruz\r\n',
+  );
+});
+
+test('people without male or female recorded can be found and filled in one at a time', async () => {
+  const p = await newPerson();
+  const missing = async () =>
+    ok(await w.admin.get('/attendees?show=no-sex')).items.map((a: { id: string }) => a.id);
+  assert.ok((await missing()).includes(p.id));
+  ok(await w.admin.send('PUT', `/attendees/${p.id}/sex`, { sex: 'female' }));
+  assert.ok(!(await missing()).includes(p.id));
+  assert.equal(ok(await w.admin.get(`/attendees/${p.id}`)).sex, 'female');
+  assert.equal((await w.admin.send('PUT', `/attendees/${p.id}/sex`, { sex: 'other' })).status, 400);
+});

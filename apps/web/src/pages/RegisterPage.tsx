@@ -10,13 +10,14 @@ import type {
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { type ApiError, useAction, useApi } from '../api';
-import { type Card, CardWithActions } from '../components/IdCard';
+import { type Card, NewIdPanels } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
 import { PlacePicker } from '../components/PlacePicker';
 import { readPicture, Scanner } from '../components/Scanner';
 import { Banner, ErrorBanner, Field, Headline, Loaded, Skeleton } from '../components/ui';
 import { When } from '../components/When';
 import { bannerUrl } from '../events/BannerPhoto';
+import { EventNotice, StageLogo } from '../components/LifeStageLogo';
 import { dateTime, readPerson } from '../lib';
 import { useSettings, useSignedIn } from '../session';
 import { t } from '../strings';
@@ -104,6 +105,7 @@ export function RegisterPage() {
       )}
       <div className="public-grid">
         <header className="event-head no-print">
+          {e.lifeStage?.logoVersion && <StageLogo stage={e.lifeStage} size={64} />}
           <p className="tags">
             <span className="pill">{t.availability[e.availability]}</span>
             {e.branchKind === 'church' && <span className="status info">{t.wholeChurch}</span>}
@@ -111,6 +113,7 @@ export function RegisterPage() {
           </p>
           <Headline>{e.name}</Headline>
           <When startsAt={e.startsAt} endsAt={e.endsAt} sessions={e.sessions} place={e.locationText} />
+          <EventNotice notice={e.notice} />
           {step === 'start' && !done && e.description && <p className="description">{e.description}</p>}
         </header>
         <div className={choosing ? undefined : 'panel'}>{body}</div>
@@ -463,15 +466,7 @@ function Done({ result }: { result: PublicRegistration }) {
           <p>{card ? t.doneNew : t.doneReturning}</p>
         </Banner>
       </div>
-      {card ? (
-        <CardWithActions card={card} churchName={churchName}>
-          <Link className="button" to={`/id#${card.token}`}>
-            {t.openId}
-          </Link>
-        </CardWithActions>
-      ) : (
-        <p className="hint">{t.lostQr}</p>
-      )}
+      {card ? <NewIdPanels card={card} churchName={churchName} /> : <p className="hint">{t.lostQr}</p>}
     </section>
   );
 }

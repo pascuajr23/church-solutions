@@ -184,12 +184,15 @@ test('hub and church events are for everyone under them, but only their own staf
   const { id: archive } = ok(await hubAdmin.client.post(`/events/${north.id}/archives`));
   const report = async () => (await hubAdmin.client.get(`/events/${north.id}/archives/${archive}`)).text;
   const before = await report();
-  assert.match(before, /First name,Satellite,Session/);
+  assert.match(before, /First name,Sex,First time,Satellite,Session/);
   const last = ofB.displayName.split(' ')[1];
-  assert.match(before, new RegExp(`${ofB.churchId},${last},Test\\d+,Baguio,`));
+  assert.match(before, new RegExp(`${ofB.churchId},${last},Test\\d+,[^,]*,[^,]*,Baguio,`));
   ok(await w.admin.post(`/attendees/${ofB.id}/erase`, { churchId: ofB.churchId, reason: 'Asked' }));
   const cleaned = await report();
-  assert.match(cleaned, new RegExp(`\n${ofB.churchId},person,Removed,Baguio,.*,Yes,.*,Yes,.*,qr,\r\n`));
+  assert.match(
+    cleaned,
+    new RegExp(`\n${ofB.churchId},person,Removed,,[^,]*,Baguio,.*,Yes,.*,Yes,.*,qr,\r\n`),
+  );
   assert.ok(!cleaned.includes(`${last},`));
   assert.equal(cleaned.split('\r\n').length, before.split('\r\n').length);
   void church;

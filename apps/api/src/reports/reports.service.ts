@@ -5,6 +5,7 @@ import type { Archive, Dashboard, HeadCount, ReportDate, ReportSummary } from '@
 import { z } from 'zod';
 import { audit } from '../lib/audit.js';
 import { CONFIG, type Config } from '../lib/config.js';
+import { ageGroup, byAge } from '../lib/age.js';
 import { toCsv } from '../lib/csv.js';
 import { Db, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -14,6 +15,8 @@ const HEADER = [
   'Church ID',
   'Last name',
   'First name',
+  'Sex',
+  'First time',
   'Session',
   'Registered',
   'Registered at',
@@ -27,6 +30,8 @@ interface ReportRow {
   churchId: string;
   lastName: string;
   firstName: string;
+  sex: 'male' | 'female' | null;
+  firstVisit: boolean | null;
   satellite: string;
   sessionName: string | null;
   startsAt: Date;
@@ -108,7 +113,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     const rows = await this.db.query<ReportRow>(
       `WITH reg AS (SELECT * FROM event_registrations WHERE event_id = $1 AND status = 'registered'),
             att AS (SELECT * FROM attendance_records WHERE event_id = $1 AND status = 'valid')
-       SELECT a.church_id, a.last_name, a.first_name, b.name AS satellite, s.name AS session_name, s.starts_at, r.registered_at, t.checked_in_at, t.method, t.override_reason
+       SELECT a.church_id, a.last_name, a.first_name, a.sex, a.first_visit, b.name AS satellite, s.name AS session_name, s.starts_at, r.registered_at, t.checked_in_at, t.method, t.override_reason
        FROM event_sessions s
        CROSS JOIN (SELECT attendee_id FROM reg UNION SELECT attendee_id FROM att) p
        JOIN attendees a ON a.id = p.attendee_id JOIN branches b ON b.id = a.branch_id
@@ -119,14 +124,16 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       [eventId, sessionId ?? null],
     );
     const local = (d: Date | null) => localTime(d, event.timezone);
-    // The church ID and names stay first and the reason last, because erase_attendee cleans saved reports by position.
+    // erase_attendee finds the Church ID, name, Sex and Approval reason columns by their header, so keep those names.
     const mixed = new Set(rows.map((r) => r.satellite)).size > 1;
     const content = toCsv([
-      mixed ? HEADER.toSpliced(3, 0, 'Satellite') : HEADER,
+      mixed ? HEADER.toSpliced(5, 0, 'Satellite') : HEADER,
       ...rows.map((r) => [
         r.churchId,
         r.lastName,
         r.firstName,
+        r.sex ? { male: 'Male', female: 'Female' }[r.sex] : '',
+        r.firstVisit == null ? '' : r.firstVisit ? 'Yes' : 'No',
         ...(mixed ? [r.satellite] : []),
         [local(r.startsAt), r.sessionName].filter(Boolean).join(' '), // two days can both have a Morning
         r.registeredAt ? 'Yes' : 'No',
@@ -230,8 +237,16 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
        FROM c`,
       [eventId, sessionId ?? null],
     );
+    const groups = await this.db.query<HeadCount & { g: number }>(
+      `WITH p AS (SELECT attendee_id, min(checked_in_at) AS first_in FROM attendance_records
+                  WHERE event_id = $1 AND status = 'valid' AND ($2::uuid IS NULL OR session_id = $2) GROUP BY 1)
+       SELECT ${ageGroup('a.birth_date', 'p.first_in')} AS g, ${count('true', '')}
+       FROM p JOIN attendees a ON a.id = p.attendee_id GROUP BY 1`,
+      [eventId, sessionId ?? null],
+    );
     return {
       eventName: event.name,
+      ageGroups: byAge(groups),
       session: session
         ? {
             name: session.name,

@@ -1,4 +1,7 @@
+import { createHmac } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
+import { CONFIG, type Config } from '../lib/config.js';
+import { safeEqual } from '../lib/crypto.js';
 import type {
   CheckOutResult,
   IssuedId,
@@ -40,7 +43,35 @@ export class AttendanceService {
     @Inject(Db) private readonly db: Db,
     @Inject(AttendeesService) private readonly attendees: AttendeesService,
     @Inject(RegistrationsService) private readonly registrations: RegistrationsService,
+    @Inject(CONFIG) private readonly config: Config,
   ) {}
+
+  /** The door's code for today: it changes at midnight, so a photo of it stops working the next day. */
+  phoneCode(eventId: string, day = new Date()) {
+    const date = day.toLocaleDateString('sv-SE', { timeZone: 'Asia/Manila' });
+    return createHmac('sha256', this.config.appSecret)
+      .update(`phone:${eventId}:${date}`)
+      .digest('base64url')
+      .slice(0, 16);
+  }
+
+  async phoneLink(eventId: string) {
+    const [on] = await this.db.query('SELECT 1 FROM events WHERE id = $1 AND phone_checkin', [eventId]);
+    if (!on) throw new AppError('NOT_FOUND');
+    return { path: `/here/${eventId}?c=${this.phoneCode(eventId)}` };
+  }
+
+  /** Someone signed in scans the door's QR code: they are checked in as themselves. */
+  async byPhone(ctx: Ctx, eventId: string, code: string): Promise<CheckInResult> {
+    if (!ctx.actor.attendeeId) throw new AppError('ACCOUNT_NOT_LINKED');
+    const [on] = await this.db.query('SELECT 1 FROM events WHERE id = $1 AND phone_checkin', [eventId]);
+    if (!on || !safeEqual(code, this.phoneCode(eventId))) throw new AppError('NOT_FOUND');
+    return this.checkIn(ctx, eventId, {
+      method: 'qr',
+      attendeeId: ctx.actor.attendeeId,
+      stationLabel: 'Own phone',
+    });
+  }
 
   /** FOR SHARE: many stations can check in at once, but not while the event is being cancelled. */
   private async openSession(q: Query, eventId: string, sessionId: string | undefined, ignoreWindow: boolean) {
@@ -285,7 +316,7 @@ export class AttendanceService {
         await audit(q, ctx, 'attendance.by_name_allowed', 'attendance', record.id, {
           after: { approvedBy: approved.userId, approver: approved.name },
         });
-      return { status: 'CHECKED_IN', displayName, checkedInAt };
+      return { status: 'CHECKED_IN', attendanceId: record.id, displayName, checkedInAt };
     });
   }
 
@@ -482,6 +513,29 @@ export class AttendanceService {
        WHERE t.event_id = $1 ORDER BY t.checked_in_at DESC`,
       [eventId],
     );
+  }
+
+  /** A slip at the scanner: whoever checked them in may take it back for 2 minutes. */
+  undo(ctx: Ctx, eventId: string, id: string) {
+    return this.db.tx(async (q) => {
+      const [row] = await q<{ attendeeId: string; recent: boolean }>(
+        `SELECT attendee_id, checked_in_at > now() - interval '2 minutes' AS recent FROM attendance_records
+         WHERE id = $1 AND event_id = $2 AND status = 'valid' AND checked_in_by = $3 FOR UPDATE`,
+        [id, eventId, ctx.actor.id],
+      );
+      if (!row) throw new AppError('NOT_FOUND');
+      if (!row.recent) throw new AppError('UNDO_TOO_LATE');
+      await q(
+        `UPDATE attendance_records SET status = 'voided', void_reason = 'Undone at the scanner', voided_by = $2, voided_at = now() WHERE id = $1`,
+        [id, ctx.actor.id],
+      );
+      // The child's drop-off made with it goes too, so nobody waits to be picked up.
+      await q(
+        `DELETE FROM kid_checkins WHERE event_id = $1 AND child_id = $2 AND picked_at IS NULL AND dropped_at > now() - interval '3 minutes'`,
+        [eventId, row.attendeeId],
+      );
+      await audit(q, ctx, 'attendance.undone', 'attendance', id);
+    });
   }
 
   void(ctx: Ctx, eventId: string, id: string, reason: string) {

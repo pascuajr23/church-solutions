@@ -147,13 +147,13 @@ function Serving({ mine }: { mine: MyVolunteering }) {
                   {a.request?.status !== 'pending' && Date.parse(a.startsAt) > Date.now() && (
                     <button
                       className="link"
-                      aria-label={`Ask for a change: ${slotLabel(a)}`}
+                      aria-label={`Can't make it, or want a change: ${slotLabel(a)}`}
                       onClick={() => {
                         setDone('');
                         setChanging(a);
                       }}
                     >
-                      Ask for a change
+                      Can't make it?
                     </button>
                   )}
                   {Date.parse(a.startsAt) > Date.now() && (
@@ -320,12 +320,13 @@ function ChangeDialog({
     onClose();
   });
   // Held by session and role, because the list can change while the dialog is open.
-  const [wanted, setWanted] = useState('');
+  // Most people open this because they cannot come, so that is chosen to start with.
+  const [wanted, setWanted] = useState('leave');
   const key = (s: OpenSlot) => `${s.sessionId} ${s.role}`;
   const to = choices.find((c) => key(c) === wanted);
   return (
     <Dialog
-      title="Ask for a change"
+      title="Can't make it?"
       confirm="Send request"
       busy={ask.isPending}
       error={ask.error}
@@ -346,7 +347,7 @@ function ChangeDialog({
     >
       <p>You serve as {slotLabel(assignment)}. This stays until the ministry head approves your request.</p>
       <div className="field">
-        <label htmlFor="change-to">What would you like instead?</label>
+        <label htmlFor="change-to">What do you need?</label>
         <select
           id="change-to"
           name="to"
@@ -362,7 +363,7 @@ function ChangeDialog({
               {slotLabel(c)}
             </option>
           ))}
-          <option value="leave">Step down, I cannot serve</option>
+          <option value="leave">I can't make it: free my slot</option>
         </select>
         {!choices.length && <span className="hint">No other slot is open at this event.</span>}
       </div>
@@ -442,7 +443,7 @@ function SwapForm({ sessionId, onClose }: { sessionId: string; onClose: () => vo
             <ErrorBanner error={offer.error} />
           </form>
         ) : (
-          <p className="hint">Nobody else who does this role is free then. Ask for a change instead.</p>
+          <p className="hint">Nobody else who does this role is free then. Use “Can't make it?” instead.</p>
         )
       }
     </Loaded>

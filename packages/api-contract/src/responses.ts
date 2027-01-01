@@ -239,6 +239,21 @@ export interface DgroupMeeting {
   attendeeIds: string[];
   recordedBy: string | null;
 }
+export interface BackupDrill {
+  checkedAt: string;
+  file: string;
+  ok: boolean;
+  /** People found in the restored copy. */
+  people: number | null;
+}
+export interface RecentError {
+  at: string;
+  where: 'server' | 'screen';
+  what: string;
+  page: string | null;
+  requestId: string | null;
+  user: string | null;
+}
 export interface BackupFile {
   name: string;
   bytes: number;
@@ -462,6 +477,19 @@ export interface MyVolunteering {
   ministries: (MyMinistry & { /** Requests waiting for them as the head. */ pending: number })[];
   availability: { weekdays: number[]; away: { from: string; to: string }[] };
 }
+/** NXTGEN, Elevate, B1G and so on: church-wide, each with its own logo. */
+export interface LifeStageRef {
+  id: string;
+  name: string;
+  /** Changes with every new logo, and null without one. */
+  logoVersion: string | null;
+}
+export interface LifeStage extends LifeStageRef {
+  /** The signed-in person heads a ministry of this life stage, so their new events take it. */
+  mine: boolean;
+  /** Ministries and events that use it. */
+  used: number;
+}
 export interface MinistrySummary {
   id: string;
   name: string;
@@ -474,6 +502,7 @@ export interface MinistrySummary {
   canEdit: boolean;
   /** Requests waiting for an answer. Always 0 without canEdit. */
   pending: number;
+  lifeStageId: string | null;
 }
 export interface Ministry extends MinistrySummary {
   members: {
@@ -634,6 +663,8 @@ export interface ChurchEvent {
   checkin: boolean;
   /** Children are checked in, and checked out only to an authorized adult. */
   checkout: boolean;
+  /** People may check themselves in with their own phone, from the QR code at the door. */
+  phoneCheckin: boolean;
   /** In time order. For recurring events: the last 30 days and the weeks already planned ahead. */
   sessions: EventSession[];
   /** Empty unless recurring. */
@@ -657,6 +688,11 @@ export interface ChurchEvent {
   checkedInCount: number;
   /** Changes with every new banner photo, and null without one. */
   bannerVersion: string | null;
+  /** The life stage it is for, with its logo. */
+  lifeStage: LifeStageRef | null;
+  /** A short note for everyone, with when it was last changed. */
+  notice: string | null;
+  noticeAt: string | null;
   /** The signed-in user manages this event. */
   assigned: boolean;
   branchKind: BranchKind;
@@ -702,6 +738,8 @@ export interface MyRegistrations {
     id: string;
     name: string;
     description: string | null;
+    /** A short note for everyone, such as a change of time. */
+    notice: string | null;
     locationText: string | null;
     startsAt: string;
     endsAt: string;
@@ -763,6 +801,11 @@ export interface PublicEvent {
   sessions: Pick<EventSession, 'name' | 'startsAt' | 'endsAt'>[];
   regOpensAt: string;
   bannerVersion: string | null;
+  /** The life stage it is for, with its logo. */
+  lifeStage: LifeStageRef | null;
+  /** A short note for everyone, with when it was last changed. */
+  notice: string | null;
+  noticeAt: string | null;
   availability: Availability;
 }
 export interface PublicRegistration {
@@ -829,6 +872,8 @@ export interface ReportSummary {
   /** Said it was their first time when they signed up, and this was the first time they were checked in. */
   firstTimers: HeadCount;
   volunteers: number;
+  /** Everyone checked in, by their age on the day, youngest first. */
+  ageGroups: AgeGroupCount[];
 }
 export interface CheckOutResult {
   displayName: string;
@@ -837,6 +882,8 @@ export interface CheckOutResult {
 }
 export interface CheckInResult {
   status: 'CHECKED_IN';
+  /** For taking it back right away with undoCheckIn. */
+  attendanceId: string;
   displayName: string;
   checkedInAt: string;
 }
@@ -982,8 +1029,12 @@ export interface Analytics {
   growth: { came: number; inDgroup: number; glc: number; serving: number; leading: number };
   /** Came at least 3 weeks in the 11 before, but not in the last 3. */
   drifting: number;
-  /** Monday of each week, YYYY-MM-DD. */
-  weekly: { week: string; attendance: number; kids: number }[];
+  /** Monday of each week, YYYY-MM-DD. First-timers and volunteers are people, counted once a week. */
+  weekly: { week: string; attendance: number; kids: number; firstTimers: number; volunteers: number }[];
+  /** People who checked in during the period, by their age then, youngest first. */
+  ageGroups: AgeGroupCount[];
+  /** The life stage the check-in figures were narrowed to, or null for every event. */
+  lifeStageId: string | null;
   /** YYYY-MM. */
   monthly: { month: string; newPeople: number; dgroupJoined: number; glcCompleted: number }[];
   satellites: {
@@ -991,10 +1042,12 @@ export interface Analytics {
     people: number;
     newPeople: number;
     attendance: number;
+    firstTimers: number;
     dgroupMembers: number;
     glcCompleted: number;
   }[];
 }
+export type AgeGroupCount = HeadCount & { label: string };
 /** RFC 7807 problem details. */
 export interface Problem {
   type: string;

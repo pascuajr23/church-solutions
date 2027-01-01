@@ -33,9 +33,10 @@ export class NxtgenService {
       }
       const rows = await q(
         // Check-out happens at the same scanner, so it needs check-in on.
-        `UPDATE events SET registration = $2, checkin = $3 OR $4, checkout = $4, version = version + 1, updated_at = now()
+        `UPDATE events SET registration = $2, checkin = $3 OR $4, checkout = $4,
+           phone_checkin = COALESCE($5, phone_checkin) AND ($3 OR $4), version = version + 1, updated_at = now()
          WHERE id = $1 AND NOT (recurring AND $2) RETURNING id`,
-        [eventId, body.registration, body.checkin, body.checkout],
+        [eventId, body.registration, body.checkin, body.checkout, body.phoneCheckin ?? null],
       );
       if (!rows.length)
         throw new AppError('VALIDATION_FAILED', {

@@ -71,7 +71,7 @@ test('one person checks in once per session of the same event', async () => {
   assert.equal(ok(await w.admin.get(`/events/${id}/registrations`)).items.length, 2);
   const { text } = await w.admin.get(`/events/${id}/reports/attendance.csv`);
   const lines = (churchId: string) => text.split('\r\n').filter((l) => l.includes(churchId));
-  assert.match(text, /First name,Session,Registered/);
+  assert.match(text, /First name,Sex,First time,Session,Registered/);
   assert.match(
     lines(p.churchId).join(),
     /\d{4}-\d\d-\d\d \d\d:\d\d:\d\d Morning,Yes,.*,Yes,.*Evening,Yes,.*,Yes,/,

@@ -156,6 +156,11 @@ export const schemas = {
   }),
   eraseAttendee: z.object({ churchId: text(40), reason }),
   mergeAttendee: z.object({ duplicateId: z.uuid() }),
+  lifeStage: z.object({ name: text(60) }),
+  setSex: z.object({ sex: z.enum(['male', 'female']) }),
+  clientError: z.object({ message: z.string().trim().max(300), page: z.string().trim().max(200) }),
+  setStatus: z.object({ status: z.enum(['active', 'inactive']) }),
+
   updateAttendee: person.extend({
     status: z.enum(['active', 'inactive']),
     branchId: z.uuid(),
@@ -179,6 +184,12 @@ export const schemas = {
       kind: z.enum(['event', 'conference', 'retreat', 'other']).optional(),
       /** What each person pays, for conferences and retreats. Null: free. */
       fee: z.number().min(0).max(1_000_000).nullable().optional(),
+      /** The life stage it is for, such as NXTGEN or B1G; its logo shows on sign-up and self check-in. Omitted: unchanged, or on a new event the creator's own. */
+      lifeStageId: z.uuid().nullable().optional(),
+      /** Start from this event: its roles needed and banner come along. */
+      copyFrom: z.uuid().optional(),
+      /** A short note everyone sees on the event, such as a change of time. Omitted: unchanged. */
+      notice: z.string().trim().max(500).nullable().optional(),
       version: z.number().int().optional(),
     })
     .refine((e) => e.sessions.some((s) => e.regClosesAt <= s.endsAt), {
@@ -209,6 +220,13 @@ export const schemas = {
     locationId: z.uuid().nullish(),
     weeklyTimes: z.array(weeklyTime).min(1).max(20),
     branchId: z.uuid().optional(),
+    /** The life stage it is for, such as NXTGEN or B1G; its logo shows on sign-up and self check-in. Omitted: unchanged, or on a new event the creator's own. */
+    lifeStageId: z.uuid().nullable().optional(),
+    /** Start from this event: its roles needed and banner come along. */
+    copyFrom: z.uuid().optional(),
+    /** A short note everyone sees on the event, such as a change of time. Omitted: unchanged. */
+    notice: z.string().trim().max(500).nullable().optional(),
+
     version: z.number().int().optional(),
   }),
   changeServiceDate: z.discriminatedUnion('change', [
@@ -405,6 +423,10 @@ export const schemas = {
     /** Needed for a new ministry, and ignored afterwards. */
     branchId: z.uuid().optional(),
     name: text(80),
+    /** The life stage it serves, so its head's events take that life stage. Omitted: unchanged. */
+    lifeStageId: z.uuid().nullable().optional(),
+    /** Start from this event: its roles needed and banner come along. */
+    copyFrom: z.uuid().optional(),
     roles: z
       .array(text(80))
       .min(1, 'Add at least one role')
@@ -508,7 +530,14 @@ export const schemas = {
   /** The ID of the adult at the NxtGen desk, scanned or typed. */
   nxtgenLookup: z.object({ credential }),
   /** Registration is for one-off events only. Check-out is for children, at a desk of its own. */
-  eventOptions: z.object({ registration: z.boolean(), checkin: z.boolean(), checkout: z.boolean() }),
+  eventOptions: z.object({
+    registration: z.boolean(),
+    checkin: z.boolean(),
+    checkout: z.boolean(),
+    /** People check themselves in by scanning the door's QR code with their own phone. */
+    phoneCheckin: z.boolean().optional(),
+  }),
+  phoneCheckIn: z.object({ code: z.string().max(40) }),
   nxtgenDropOff: z.object({
     credential,
     /** Left out: the session held now. */

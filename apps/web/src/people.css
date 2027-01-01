@@ -218,7 +218,7 @@
   min-height: 64px;
   padding: 0.5rem 1rem;
   text-decoration: none;
-  background: #fff;
+  background: var(--card);
   border: 2px solid transparent;
   border-radius: 20px;
 }
@@ -400,7 +400,7 @@
 }
 .who-came .tick:hover,
 .who-came .tick:has(:checked) {
-  background: #fff;
+  background: var(--card);
 }
 .who-came .tick:has(:checked) {
   font-weight: 600;
@@ -507,7 +507,7 @@ progress::-moz-progress-bar {
   gap: 0.5rem 1rem;
   align-items: end;
   padding: 1rem;
-  background: #fff;
+  background: var(--card);
   border-radius: 18px;
 }
 .session-rows :is(.topic, .date) {
@@ -630,4 +630,34 @@ progress::-moz-progress-bar {
 }
 .family .inline-form {
   margin-top: 1rem;
+}
+
+.people-list li.picking {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.people-list li.picking > input {
+  width: 1.3rem;
+  height: 1.3rem;
+  flex: none;
+}
+.people-list li.picking > a {
+  flex: 1;
+}
+.bulk-bar {
+  position: sticky;
+  bottom: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: var(--lift);
+}
+.bulk-bar strong {
+  margin-inline-end: auto;
 }

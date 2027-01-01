@@ -41,6 +41,8 @@ import { JoinsController } from './joins/joins.controller.js';
 import { JoinsService } from './joins/joins.service.js';
 import { PortalController } from './portal/portal.controller.js';
 import { PortalService } from './portal/portal.service.js';
+import { LifeStagesController } from './lifestages/lifestages.controller.js';
+import { LifeStagesService } from './lifestages/lifestages.service.js';
 import { RoomsController } from './rooms/rooms.controller.js';
 import { RoomsService } from './rooms/rooms.service.js';
 import { PublicController } from './public/public.controller.js';
@@ -73,6 +75,7 @@ class AppModule {
         PortalController,
         NxtgenController,
         RoomsController,
+        LifeStagesController,
         AnalyticsController,
       ],
       providers: [
@@ -97,6 +100,7 @@ class AppModule {
         PortalService,
         NxtgenService,
         RoomsService,
+        LifeStagesService,
         AnalyticsService,
         { provide: APP_GUARD, useClass: AccessGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },
@@ -174,6 +178,9 @@ export async function createApp(config: Config): Promise<NestExpressApplication>
   // Everything else keeps the small default limit. Nest skips its own parser when it finds one by name, so this is wrapped.
   const photo = express.json({ limit: '1500kb' });
   app.use('/api/v1/events/:id/banner', (req: AppRequest, res: Response, next: NextFunction) =>
+    photo(req, res, next),
+  );
+  app.use('/api/v1/life-stages/:id/logo', (req: AppRequest, res: Response, next: NextFunction) =>
     photo(req, res, next),
   );
   app.use('/api/v1/events/:id/reminders', (req: AppRequest, res: Response, next: NextFunction) =>

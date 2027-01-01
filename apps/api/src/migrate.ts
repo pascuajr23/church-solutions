@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,18 +19,31 @@ export async function migrate(ownerUrl: string, appPassword: string) {
     await client.query(
       'CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())',
     );
-    const applied = new Set(
-      (await client.query('SELECT name FROM schema_migrations')).rows.map((r) => r.name),
+    await client.query('ALTER TABLE schema_migrations ADD COLUMN IF NOT EXISTS checksum text');
+    const applied = new Map<string, string | null>(
+      (await client.query('SELECT name, checksum FROM schema_migrations')).rows.map((r) => [
+        r.name,
+        r.checksum,
+      ]),
     );
     // Compiled to dist/src, so the SQL files are two levels up.
     const dir = join(fileURLToPath(import.meta.url), '../../../migrations');
     for (const name of (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort()) {
-      if (applied.has(name)) continue;
       const sql = await readFile(join(dir, name), 'utf8');
+      const sum = createHash('sha256').update(sql).digest('hex');
+      if (applied.has(name)) {
+        const was = applied.get(name);
+        // Rows from before checksums take the file as it is now.
+        if (was == null)
+          await client.query('UPDATE schema_migrations SET checksum = $2 WHERE name = $1', [name, sum]);
+        else if (was !== sum)
+          throw new Error(`${name} was changed after it was applied. Put the change in a new migration.`);
+        continue;
+      }
       await client.query('BEGIN');
       try {
         await client.query(sql);
-        await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [name]);
+        await client.query('INSERT INTO schema_migrations (name, checksum) VALUES ($1, $2)', [name, sum]);
         await client.query('COMMIT');
       } catch (e) {
         await client.query('ROLLBACK');

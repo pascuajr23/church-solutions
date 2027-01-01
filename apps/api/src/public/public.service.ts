@@ -11,6 +11,7 @@ import { AttendeesService, type Match, QR_PREFIX } from '../attendees/attendees.
 import { availability, type OpenEvent, RegistrationsService } from '../events/registrations.service.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query } from '../lib/db.js';
+import { LIFE_STAGE } from '../lifestages/lifestages.service.js';
 import { AppError } from '../lib/errors.js';
 import { isMinor, mask } from '../lib/people.js';
 import { rateLimit } from '../lib/rate-limit.js';
@@ -113,6 +114,7 @@ export class PublicService {
     const [row] = await this.db.query<OpenEvent & Omit<PublicEvent, 'availability' | 'regOpensAt'>>(
       `SELECT e.id, event_code, e.name, description, location_text, starts_at, ends_at, timezone, reg_opens_at, reg_closes_at, capacity, status, branch_id,
          b.name AS branch_name, b.kind AS branch_kind, (SELECT extract(epoch FROM updated_at)::text FROM event_banners WHERE event_id = e.id) AS banner_version,
+         ${LIFE_STAGE}, e.notice, e.notice_at,
          (SELECT json_agg(json_build_object('name', s.name, 'startsAt', s.starts_at, 'endsAt', s.ends_at) ORDER BY s.starts_at, s.id)
           FROM event_sessions s WHERE s.event_id = e.id) AS sessions,
          (SELECT count(*)::int FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered') AS registered_count
@@ -134,6 +136,9 @@ export class PublicService {
       sessions,
       regOpensAt,
       bannerVersion,
+      lifeStage,
+      notice,
+      noticeAt,
     } = row;
     return {
       eventCode,
@@ -149,6 +154,9 @@ export class PublicService {
       sessions,
       regOpensAt: regOpensAt.toISOString(),
       bannerVersion,
+      lifeStage,
+      notice,
+      noticeAt: noticeAt && new Date(noticeAt).toISOString(),
       availability: availability(row),
     };
   }

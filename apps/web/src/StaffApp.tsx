@@ -20,6 +20,8 @@ import { AccountPage } from './pages/AccountPage';
 import { AttendeesPage } from './pages/AttendeesPage';
 import { Layout } from './pages/Layout';
 import { LoginPage, SetPasswordPage } from './pages/LoginPages';
+import { HerePage } from './events/PhoneCheckIn';
+import { LifeStagePage } from './events/LifeStagePage';
 import { RequireLogin } from './session';
 
 const NotFound = () => (
@@ -77,6 +79,8 @@ export default function StaffApp() {
         }
       >
         <Route path="/checkout/:id" element={<ToScanner />} />
+        <Route path="/here/:id" element={<HerePage />} />
+        <Route path="/life-stages/:id" element={<LifeStagePage />} />
         <Route path="/account" element={<AccountPage />} />
         <Route path="/bookings" element={<BookingsPage />} />
         <Route path="/care" element={<CarePage />} />

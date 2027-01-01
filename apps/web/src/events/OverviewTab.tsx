@@ -14,6 +14,7 @@ import { EventGuide } from './EventGuide';
 import { weeklyParts } from './dates';
 import { EventActions } from './EventActions';
 import { ServiceDates } from './ServiceDates';
+import { EventNotice } from '../components/LifeStageLogo';
 import { mayAt } from './shared';
 import { Totals } from './Totals';
 
@@ -29,6 +30,7 @@ export function OverviewTab({ event }: { event: ChurchEvent }) {
       {event.bannerVersion && (
         <img className="banner-photo event-photo" src={bannerUrl(event)} alt="" loading="lazy" />
       )}
+      <EventNotice notice={event.notice} />
       {may('report.view') && <Totals event={event} />}
       <div className="overview">
         <div>
@@ -176,41 +178,44 @@ function JoinCard({ event }: { event: ChurchEvent }) {
 
 function Weekly({ event, manages }: { event: ChurchEvent; manages: boolean }) {
   return (
-    <div className="overview">
-      <div>
-        <section className="panel">
-          <h2>When and where</h2>
-          <ul className="weekly-times">
-            {event.weeklyTimes.map((w) => {
-              const [day, time] = weeklyParts(w);
-              return (
-                <li key={w.id}>
-                  <strong>{w.name ?? day}</strong>
-                  {w.name && <span>{day}</span>}
-                  <span>{time}</span>
-                </li>
-              );
-            })}
-          </ul>
-          {event.locationText && (
-            <p className="when-place">
-              <MapPin />
-              <span>{event.locationText}</span>
+    <>
+      <EventNotice notice={event.notice} />
+      <div className="overview">
+        <div>
+          <section className="panel">
+            <h2>When and where</h2>
+            <ul className="weekly-times">
+              {event.weeklyTimes.map((w) => {
+                const [day, time] = weeklyParts(w);
+                return (
+                  <li key={w.id}>
+                    <strong>{w.name ?? day}</strong>
+                    {w.name && <span>{day}</span>}
+                    <span>{time}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            {event.locationText && (
+              <p className="when-place">
+                <MapPin />
+                <span>{event.locationText}</span>
+              </p>
+            )}
+            <p className="hint">
+              {event.checkout
+                ? 'Nobody registers. Children are checked in and out on each date.'
+                : event.checkin
+                  ? 'Nobody registers. People are checked in on each date.'
+                  : 'Nobody registers or checks in.'}{' '}
+              Volunteers are assigned to each date.
             </p>
-          )}
-          <p className="hint">
-            {event.checkout
-              ? 'Nobody registers. Children are checked in and out on each date.'
-              : event.checkin
-                ? 'Nobody registers. People are checked in on each date.'
-                : 'Nobody registers or checks in.'}{' '}
-            Volunteers are assigned to each date.
-          </p>
-        </section>
-        <About event={event} manages={manages} />
+          </section>
+          <About event={event} manages={manages} />
+        </div>
+        {event.status === 'published' && <ServiceDates event={event} editable={manages} />}
       </div>
-      {event.status === 'published' && <ServiceDates event={event} editable={manages} />}
-    </div>
+    </>
   );
 }
 

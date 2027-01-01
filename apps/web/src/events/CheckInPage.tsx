@@ -7,6 +7,10 @@ import { CameraIcon, SearchIcon } from '../components/icons';
 import { Scanner } from '../components/Scanner';
 import { Dialog, Loaded, Reason } from '../components/ui';
 import { dateOf, dateTime, fieldText, time } from '../lib';
+import { readQueue, saveScan, useSendSaved } from './offline';
+import { useStation } from './station';
+import { Countdown } from '../components/Countdown';
+import { PhoneQrButton } from './PhoneCheckIn';
 import { mayAt, SessionTabs } from './shared';
 
 type Scan = Body<'checkIn'>;
@@ -18,6 +22,8 @@ interface Result {
   attendeeId?: string;
   sessionId?: string;
   retry?: { scan: Scan; key: string };
+  /** Just checked in here: the attendance to take back if it was a slip. */
+  undo?: string;
   /** Still in: they leave only with an adult allowed to take them. */
   leave?: { childId: string; name: string };
   /** Scanned again at the same event: they may be leaving, or coming back. */
@@ -32,16 +38,9 @@ interface Override {
 const STATION = 'stationLabel';
 const readStation = () => localStorage.getItem(STATION) ?? '';
 
-/** Scans made while the venue had no signal, kept on this device until they are sent. */
-interface Waiting {
-  eventId: string;
-  scan: Scan;
-  key: string;
-  at: string;
-}
-const QUEUE = 'checkinQueue';
-const readQueue = (): Waiting[] => JSON.parse(localStorage.getItem(QUEUE) ?? '[]') as Waiting[];
-const writeQueue = (list: Waiting[]) => localStorage.setItem(QUEUE, JSON.stringify(list));
+/** How long a result stays before the scanner is ready again; decisions (bad, leaving) wait for a tap. */
+const waitFor = (r: Result) => (r.leaveEvent ? 6000 : r.undo ? 6000 : r.tone === 'good' ? 1500 : 2500);
+
 function refusal(e: ApiError, scan: Scan, key: string): Result {
   const { displayName: name, checkedInAt, checkedOutAt, attendeeId, inRoom } = e.problem;
   // A child scanned again while still inside is leaving: the next scan is the adult taking them.
@@ -52,6 +51,14 @@ function refusal(e: ApiError, scan: Scan, key: string): Result {
       name,
       leave: { childId: attendeeId, name: name ?? 'them' },
     };
+  // The same card twice in a row is a double scan, not someone leaving.
+  if (
+    e.code === 'DUPLICATE_CHECKIN' &&
+    checkedInAt &&
+    !checkedOutAt &&
+    Date.now() - Date.parse(checkedInAt) < 120_000
+  )
+    return { tone: 'warn', title: 'Already checked in', name, detail: `Checked in ${dateTime(checkedInAt)}` };
   if (e.code === 'DUPLICATE_CHECKIN')
     return {
       tone: 'warn',
@@ -182,7 +189,10 @@ function Kiosk({ event }: { event: ChurchEvent }) {
       working.current = true;
       setBusy(true);
       try {
-        const done = await call<{ displayName: string; checkedInAt: string }, 'checkIn'>('checkIn', {
+        const done = await call<
+          { attendanceId: string; displayName: string; checkedInAt: string },
+          'checkIn'
+        >('checkIn', {
           params: { id: event.id },
           body: { ...scan, stationLabel: readStation() || undefined },
           idempotencyKey: key,
@@ -192,6 +202,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
           title: 'Checked in',
           name: done.displayName,
           detail: time(done.checkedInAt),
+          undo: done.attendanceId,
         });
 
         void queryClient.invalidateQueries({ queryKey: ['getEvent'] });
@@ -199,7 +210,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         const error = e instanceof ApiError ? e : new ApiError({});
         if (error.code === 'NETWORK' && scan.method !== 'manual') {
           // No signal: keep the scan with the same key, so sending it twice later still checks in once.
-          writeQueue([...readQueue(), { eventId: event.id, scan, key, at: new Date().toISOString() }]);
+          saveScan(event.id, scan, key);
           setWaiting((n) => n + 1);
           setResult({
             tone: 'good',
@@ -227,6 +238,20 @@ function Kiosk({ event }: { event: ChurchEvent }) {
     [event.id, sessionId],
   );
 
+  const undo = async (r: Result) => {
+    setBusy(true);
+    try {
+      await call('undoCheckIn', { params: { id: event.id, attendanceId: r.undo! } });
+      setResult({ tone: 'warn', title: 'Check-in undone', name: r.name, detail: 'Scan the right card.' });
+      void queryClient.invalidateQueries({ queryKey: ['getEvent'] });
+    } catch (e) {
+      const error = e instanceof ApiError ? e : new ApiError({});
+      setResult({ tone: 'bad', title: 'Not undone', name: r.name, detail: error.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const leaveOrReturn = async (r: Result) => {
     const { attendeeId, out } = r.leaveEvent!;
     setBusy(true);
@@ -242,46 +267,11 @@ function Kiosk({ event }: { event: ChurchEvent }) {
     }
   };
 
-  // Sends what was saved offline, oldest first, whenever the connection comes back, and every half minute.
-  useEffect(() => {
-    let sending = false;
-    const flush = async () => {
-      if (sending || !navigator.onLine) return;
-      sending = true;
-      try {
-        for (const w of readQueue().filter((x) => x.eventId === event.id)) {
-          try {
-            await call('checkIn', {
-              params: { id: w.eventId },
-              body: { ...w.scan, stationLabel: readStation() || undefined },
-              idempotencyKey: w.key,
-            });
-          } catch (e) {
-            const error = e instanceof ApiError ? e : new ApiError({});
-            if (error.code === 'NETWORK') break;
-            // Sent, but refused: someone has to look at it, so it is listed instead of lost.
-            if (error.code !== 'DUPLICATE_CHECKIN')
-              setUnsent((list) => [
-                ...list,
-                { name: error.problem.displayName ?? w.scan.credential ?? '', title: error.message },
-              ]);
-          }
-          writeQueue(readQueue().filter((x) => x.key !== w.key));
-          setWaiting((n) => Math.max(0, n - 1));
-        }
-        void queryClient.invalidateQueries({ queryKey: ['getEvent'] });
-      } finally {
-        sending = false;
-      }
-    };
-    void flush();
-    addEventListener('online', flush);
-    const timer = setInterval(flush, 30_000);
-    return () => {
-      removeEventListener('online', flush);
-      clearInterval(timer);
-    };
-  }, [event.id]);
+  useStation(!result && !busy);
+  useSendSaved(event.id, () => readStation() || undefined, {
+    sent: () => setWaiting((n) => Math.max(0, n - 1)),
+    refused: (name, title) => setUnsent((list) => [...list, { name, title }]),
+  });
 
   // A USB scanner types fast and ends with Enter. Caught here too, so it works while the camera is showing.
   useEffect(() => {
@@ -295,7 +285,8 @@ function Kiosk({ event }: { event: ChurchEvent }) {
       if (e.key === 'Enter' && typed.length >= 6) {
         const credential = typed.trim();
         typed = '';
-        if (!result && !asking)
+        if (result?.undo) setResult(null);
+        if ((!result || result.undo) && !asking)
           void (approving
             ? approve(credential)
             : leaving
@@ -311,10 +302,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
   useEffect(() => {
     if (!result || result.tone === 'bad' || result.leave) return;
     // Time to tap Check out when someone is scanned again, then the station is ready for the next person.
-    const timer = setTimeout(
-      () => setResult(null),
-      result.leaveEvent ? 6000 : result.tone === 'good' ? 1500 : 2500,
-    );
+    const timer = setTimeout(() => setResult(null), waitFor(result));
     return () => clearTimeout(timer);
   }, [result]);
 
@@ -333,6 +321,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
             </p>
           )}
         </div>
+        {event.phoneCheckin && <PhoneQrButton eventId={event.id} />}
         <Link className="button close-scanner" to={`/events/${event.id}`}>
           Close
         </Link>
@@ -508,6 +497,9 @@ function Kiosk({ event }: { event: ChurchEvent }) {
             <p className="result-title">{result.title}</p>
             {result.name && <p className="result-name">{result.name}</p>}
             {result.detail && <p>{result.detail}</p>}
+            {result.tone !== 'bad' && !result.leave && (
+              <Countdown key={result.undo ?? result.title} ms={waitFor(result)} />
+            )}
             <div className="actions">
               {result.retry && (
                 <button
@@ -540,6 +532,16 @@ function Kiosk({ event }: { event: ChurchEvent }) {
                 >
                   {result.leaveEvent.out ? 'Check back in' : 'Check out'}
                 </button>
+              )}
+              {result.undo && (
+                <>
+                  <button disabled={busy} onClick={() => void undo(result)}>
+                    Undo
+                  </button>
+                  <button className="primary" autoFocus onClick={() => setResult(null)}>
+                    Next person
+                  </button>
+                </>
               )}
               {(result.tone === 'bad' || result.leaveEvent) && (
                 <button onClick={() => setResult(null)}>Next person</button>

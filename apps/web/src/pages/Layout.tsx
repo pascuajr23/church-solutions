@@ -8,6 +8,9 @@ import { UserIcon } from '../components/icons';
 import { inTree, PlacePicker } from '../components/PlacePicker';
 import { Popover } from '../components/Popover';
 import { maySatellite, maySystem } from '../admin/access';
+import { QuickSearch } from '../components/QuickSearch';
+import { useSyncExternalStore } from 'react';
+import { currentTheme, onThemeChange, toggleTheme } from '../theme';
 import { topPlaces, useCan, useHere, useMe, useSettings } from '../session';
 
 const KINDS = { church: 'Whole church', hub: 'Hub', satellite: null };
@@ -47,6 +50,7 @@ export function Layout() {
             </NavLink>
           )}
         </nav>
+        <QuickSearch />
         <AccountMenu heads={!!heads} />
       </header>
       <main>
@@ -128,6 +132,9 @@ function AccountMenu({ heads }: { heads: boolean }) {
                 </li>
               ))}
             <li>
+              <ThemeSwitch />
+            </li>
+            <li>
               <button className="sign-out" disabled={logout.isPending} onClick={() => logout.mutate({})}>
                 Sign out
               </button>
@@ -140,3 +147,22 @@ function AccountMenu({ heads }: { heads: boolean }) {
 }
 /** Their own record opens only when they may read people at their home satellite. */
 const atHome = (me: ReturnType<typeof useMe>) => me.places.some((p) => p.id === me.home.id);
+
+/** In the account menu; T on any screen does the same. */
+function ThemeSwitch() {
+  const theme = useSyncExternalStore(onThemeChange, currentTheme);
+  return (
+    <button
+      className="theme-switch"
+      role="switch"
+      aria-checked={theme === 'dark'}
+      onClick={(e) => toggleTheme({ x: e.clientX, y: e.clientY })}
+    >
+      <span>Dark theme</span>
+      <span className="theme-keys">
+        <kbd aria-label="shortcut T">T</kbd>
+        <span className="track" aria-hidden="true" />
+      </span>
+    </button>
+  );
+}

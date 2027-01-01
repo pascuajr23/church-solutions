@@ -16,6 +16,8 @@ import { eventAccess } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { Db, PAGE_SIZE, type Query, toPage, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
+import { imageType } from '../lib/image.js';
+import { LIFE_STAGE, ownLifeStage } from '../lifestages/lifestages.service.js';
 import type { Ctx } from '../lib/route.js';
 
 const DEFAULT_OPENS = 1440;
@@ -44,7 +46,7 @@ export const servesAt = (attendee: string) => `e.id IN (
 
 const SELECT = `SELECT e.id, event_code, e.name, e.kind, e.approval, e.fee::float AS fee, description, location_text, location_id, starts_at, ends_at, timezone, reg_opens_at, reg_closes_at, capacity, status,
     e.branch_id, b.name AS branch_name, b.kind AS branch_kind, checkin_opens_minutes_before, checkin_closes_minutes_after, version,
-    ${REGISTERED}, ${WEEKLY_TIMES}, ${BANNER}, recurring, e.registration, e.checkin, e.checkout,
+    ${REGISTERED}, ${WEEKLY_TIMES}, ${BANNER}, ${LIFE_STAGE}, e.notice, ${iso('e.notice_at')} AS notice_at, recurring, e.registration, e.checkin, e.checkout, e.phone_checkin,
     (SELECT count(DISTINCT attendee_id)::int FROM attendance_records t WHERE t.event_id = e.id AND t.status = 'valid') AS checked_in_count,
     (SELECT count(DISTINCT v.attendee_id)::int FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id
      WHERE s.event_id = e.id AND (NOT e.recurring OR s.ends_at > now())) AS volunteer_count,
@@ -61,12 +63,8 @@ const SELECT = `SELECT e.id, event_code, e.name, e.kind, e.approval, e.fee::floa
     (SELECT full_name FROM users WHERE id = e.created_by) AS managed_by, ${servesAt('$2')} AS serving
   FROM events e JOIN branches b ON b.id = e.branch_id`;
 
-function imageType(b: Buffer) {
-  if (b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg';
-  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]))) return 'image/png';
-  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
-  return null;
-}
+/** A filter id from the address bar: anything else means no filter. */
+const uuidOrNull = (v?: string) => (v && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
 
 @Injectable()
 export class EventsService implements OnModuleInit, OnModuleDestroy {
@@ -137,7 +135,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** At the places where they may view events, and what is held for them: their own satellite's, everything above it, and where they serve. */
-  async list(ctx: Ctx, filter: { when?: string; q?: string; cursor?: string; scope?: string }) {
+  async list(
+    ctx: Ctx,
+    filter: { when?: string; q?: string; cursor?: string; scope?: string; lifeStage?: string },
+  ) {
     const { access, id, attendeeId } = ctx.actor;
     const past = filter.when === 'past';
     const manages = `(e.branch_id = ANY($1) AND (e.branch_id = ANY($2) OR e.id IN (SELECT event_id FROM event_staff WHERE user_id = $3)))`;
@@ -151,6 +152,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
                AND ${past ? 'NOT' : ''} (CASE WHEN e.recurring THEN e.status = 'published' ELSE e.ends_at > now() END)
                AND ($7 = '' OR position(lower($7) IN lower(e.name)) > 0)
                AND ($8::uuid IS NULL OR (e.starts_at, e.id) ${past ? '<' : '>'} (SELECT starts_at, id FROM events WHERE id = $8))
+               AND ($9::uuid IS NULL OR e.life_stage_id = $9)
              ORDER BY e.starts_at ${past ? 'DESC' : ''}, e.id ${past ? 'DESC' : ''} LIMIT ${PAGE_SIZE + 1}) e
        JOIN branches b ON b.id = e.branch_id ORDER BY e.starts_at ${past ? 'DESC' : ''}, e.id ${past ? 'DESC' : ''}`,
       [
@@ -162,12 +164,13 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         attendeeId,
         filter.q?.trim().slice(0, 100) ?? '',
         /^[0-9a-f-]{36}$/i.test(filter.cursor ?? '') ? filter.cursor : null,
+        uuidOrNull(filter.lifeStage),
       ],
     );
     return toPage(rows);
   }
 
-  calendar(ctx: Ctx, from = '', to = '') {
+  calendar(ctx: Ctx, from = '', to = '', lifeStage?: string) {
     const [start, end] = [Date.parse(from), Date.parse(to)];
     if (!(start < end) || end - start > 100 * 86_400_000) throw new AppError('VALIDATION_FAILED');
     const { access, id, attendeeId } = ctx.actor;
@@ -175,7 +178,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       `SELECT NULL::uuid AS glc_class_id, e.id AS event_id, e.name AS event_name, s.id AS session_id, s.name AS session_name, COALESCE(l.name, e.location_text) AS location_text, s.starts_at, s.ends_at,
          e.status, e.recurring, EXISTS (SELECT 1 FROM session_volunteers v WHERE v.session_id = s.id AND v.attendee_id = $5) AS serving
        FROM event_sessions s JOIN events e ON e.id = s.event_id LEFT JOIN locations l ON l.id = e.location_id
-       WHERE s.starts_at < $2 AND s.ends_at > $1 AND (
+       WHERE s.starts_at < $2 AND s.ends_at > $1 AND ($9::uuid IS NULL OR e.life_stage_id = $9) AND (
            (e.status IN ('published', 'closed', 'archived') AND (e.branch_id = ANY($6) OR ${servesAt('$5')}
              OR e.id IN (SELECT event_id FROM event_registrations WHERE attendee_id = $5 AND status = 'registered')))
            OR (e.status = 'draft' AND e.branch_id = ANY($6) AND e.branch_id = ANY($7)
@@ -183,7 +186,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
        UNION ALL
        SELECT c.id, NULL, c.name, s.id, s.topic, COALESCE(c.location_text, l.name), s.starts_at, s.ends_at, 'published', false, false
        FROM glc_sessions s JOIN glc_classes c ON c.id = s.class_id LEFT JOIN locations l ON l.id = c.location_id
-       WHERE s.starts_at < $2 AND s.ends_at > $1 AND c.status <> 'cancelled' AND (c.branch_id = ANY($8) OR c.teacher_id = $5
+       WHERE s.starts_at < $2 AND s.ends_at > $1 AND c.status <> 'cancelled' AND $9::uuid IS NULL AND (c.branch_id = ANY($8) OR c.teacher_id = $5
          OR EXISTS (SELECT 1 FROM glc_enrollments n WHERE n.class_id = c.id AND n.attendee_id = $5 AND n.status <> 'dropped'))
        ORDER BY starts_at, event_name, session_id`,
       [
@@ -195,6 +198,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         access.around,
         access.units('event.read'),
         access.units('glc.manage'),
+        uuidOrNull(lifeStage),
       ],
     );
   }
@@ -392,6 +396,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       if (!rows.length) throw new AppError('NOT_FOUND');
       if (body.kind) await q('UPDATE events SET kind = $2 WHERE id = $1', [id, body.kind]);
       if (body.fee !== undefined) await q('UPDATE events SET fee = $2 WHERE id = $1', [id, body.fee]);
+      await this.setStageAndNotice(q, ctx, id, branchId, body, true);
+      if (body.copyFrom) await this.copyExtras(q, ctx, body.copyFrom, id);
       await this.setLocation(q, id, body.locationId);
       await this.saveSessions(q, ctx, id, body.sessions);
       await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2)', [id, ctx.actor.id]);
@@ -609,6 +615,46 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Omitted means unchanged. A new event without one takes the life stage of a ministry its maker heads. */
+  /** Roles needed for the whole event and the banner photo, from an event the copier can see. */
+  private async copyExtras(q: Query, ctx: Ctx, from: string, id: string) {
+    if (!(await eventAccess(q, ctx.actor, from))) return;
+    await q(
+      `INSERT INTO volunteer_needs (event_id, role, needed)
+       SELECT $2, role, needed FROM volunteer_needs WHERE event_id = $1 AND session_id IS NULL ON CONFLICT DO NOTHING`,
+      [from, id],
+    );
+    await q(
+      `INSERT INTO event_banners (event_id, image, type) SELECT $2, image, type FROM event_banners WHERE event_id = $1`,
+      [from, id],
+    );
+  }
+
+  private async setStageAndNotice(
+    q: Query,
+    ctx: Ctx,
+    id: string,
+    branchId: string,
+    body: { lifeStageId?: string | null; notice?: string | null },
+    created: boolean,
+  ) {
+    let stage = body.lifeStageId;
+    if (stage === undefined && created) stage = await ownLifeStage(q, ctx.actor.attendeeId, branchId);
+    if (stage !== undefined) {
+      if (stage && !(await q('SELECT 1 FROM life_stages WHERE id = $1', [stage])).length)
+        throw new AppError('VALIDATION_FAILED', {
+          fields: { lifeStageId: 'Choose a life stage from the list.' },
+        });
+      await q('UPDATE events SET life_stage_id = $2 WHERE id = $1', [id, stage]);
+    }
+    if (body.notice !== undefined)
+      await q(
+        `UPDATE events SET notice = $2, notice_at = CASE WHEN $2::text IS NULL THEN NULL WHEN notice IS DISTINCT FROM $2 THEN now() ELSE notice_at END
+         WHERE id = $1`,
+        [id, body.notice || null],
+      );
+  }
+
   createRecurring(ctx: Ctx, body: Parsed<'saveRecurringEvent'>) {
     const branchId = body.branchId ?? ctx.actor.homeBranchId;
     this.assertPlace(ctx, branchId);
@@ -623,6 +669,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         [id, this.newCode(), ctx.actor.id, body.name, body.description, body.locationText, branchId],
       );
       if (!rows.length) throw new AppError('NOT_FOUND');
+      await this.setStageAndNotice(q, ctx, id, branchId, body, true);
+      if (body.copyFrom) await this.copyExtras(q, ctx, body.copyFrom, id);
       await this.setLocation(q, id, body.locationId);
       await this.saveWeeklyTimes(q, id, body.weeklyTimes);
       await this.planAhead(q, [id]);
@@ -656,6 +704,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
            version = version + 1, updated_at = now() WHERE id = $1`,
         [id, body.name, body.description, body.locationText, branchId],
       );
+      await this.setStageAndNotice(q, ctx, id, branchId, body, false);
       await this.setLocation(q, id, body.locationId);
       await this.saveWeeklyTimes(q, id, body.weeklyTimes);
       await this.planAhead(q, [id]);
@@ -906,6 +955,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       await this.setLocation(q, id, body.locationId);
       if (body.kind) await q('UPDATE events SET kind = $2 WHERE id = $1', [id, body.kind]);
       if (body.fee !== undefined) await q('UPDATE events SET fee = $2 WHERE id = $1', [id, body.fee]);
+      await this.setStageAndNotice(q, ctx, id, branchId, body, false);
       await audit(q, ctx, 'event.updated', 'event', id, { before, after: body });
     });
   }

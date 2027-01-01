@@ -1,12 +1,12 @@
-import { open, readdir, stat } from 'node:fs/promises';
+import { open, readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Body, Controller, Inject, StreamableFile } from '@nestjs/common';
-import type { BackupFile, Parsed } from '@church/api-contract';
+import type { BackupDrill, BackupFile, Parsed, RecentError } from '@church/api-contract';
 import { AuthService } from '../auth/auth.service.js';
 import { audit } from '../lib/audit.js';
 import { CONFIG, type Config } from '../lib/config.js';
 import { Db } from '../lib/db.js';
-import { AppError } from '../lib/errors.js';
+import { AppError, keepError, recentErrors } from '../lib/errors.js';
 import { Context, type Ctx, Route } from '../lib/route.js';
 
 const BACKUP = /^(church|daily)-[\d-]+\.dump$/;
@@ -18,6 +18,32 @@ export class BackupsController {
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
+
+  @Route('backupDrill')
+  async drill(): Promise<BackupDrill | null> {
+    if (!this.config.backupDir) return null;
+    return readFile(join(this.config.backupDir, 'drill.json'), 'utf8')
+      .then((text) => JSON.parse(text) as BackupDrill)
+      .catch(() => null);
+  }
+
+  @Route('listErrors')
+  errors(): RecentError[] {
+    return recentErrors;
+  }
+
+  @Route('reportClientError')
+  report(@Context() ctx: Ctx, @Body() body: Parsed<'clientError'>) {
+    keepError({
+      at: new Date().toISOString(),
+      where: 'screen',
+      what: body.message,
+      page: body.page,
+      requestId: null,
+      user: ctx.actor.fullName ?? null,
+    });
+    return {};
+  }
 
   @Route('listBackups')
   async list(): Promise<BackupFile[]> {

@@ -40,14 +40,14 @@ export const useBranches = () => useApi<Branch[]>('listBranches');
 
 export function RequireLogin({ children }: { children: ReactNode }) {
   const me = useSignedIn();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   // A place from an earlier sign-in, or a role that was taken away, would leave every list empty.
   const stale = !!me.data && !!chosenPlace() && !me.data.places.some((p) => p.id === chosenPlace());
   useEffect(() => {
     if (stale) choosePlace('');
   }, [stale]);
   if (me.error?.code === 'UNAUTHENTICATED')
-    return <Navigate to="/login" replace state={{ from: pathname }} />;
+    return <Navigate to="/login" replace state={{ from: pathname + search }} />;
   if (!me.data || stale)
     return (
       <main className="narrow">

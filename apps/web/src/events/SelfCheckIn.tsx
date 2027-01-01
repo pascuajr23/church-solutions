@@ -3,12 +3,16 @@ import type { ChurchEvent } from '@church/api-contract';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ApiError, call, queryClient, useApi } from '../api';
-import { type Card, IdCard, QrImage } from '../components/IdCard';
+import { type Card, NewIdPanels } from '../components/IdCard';
 import { CameraIcon, UserPlusIcon } from '../components/icons';
 import { Scanner } from '../components/Scanner';
 import { Banner, Dialog, Loaded } from '../components/ui';
-import { dateTime } from '../lib';
+import { dateTime, time } from '../lib';
 import { timeRange } from '../components/When';
+import { EventNotice, StageLogo } from '../components/LifeStageLogo';
+import { Countdown } from '../components/Countdown';
+import { saveScan, useSendSaved } from './offline';
+import { useStation } from './station';
 import { NewPerson } from '../pages/RegisterPage';
 import { useSettings } from '../session';
 
@@ -24,6 +28,8 @@ type Step =
       name?: string;
       detail?: string;
       leave?: Leave;
+      /** Just checked in: the attendance to take back if it was the wrong card. */
+      undo?: string;
     }
   | { kind: 'welcome'; card: Card };
 interface Leave {
@@ -32,6 +38,14 @@ interface Leave {
 }
 
 /** A tablet or laptop people check themselves in at: tap, scan the card at the screen's own camera, done. */
+const UNSENT = 'selfCheckInUnsent';
+interface Unsent {
+  name: string;
+  title: string;
+  at: string;
+}
+const readUnsent = (): Unsent[] => JSON.parse(localStorage.getItem(UNSENT) ?? '[]') as Unsent[];
+
 export function SelfCheckInPage() {
   const { id = '' } = useParams();
   return <Loaded of={useApi<ChurchEvent>('getEvent', { id })}>{(event) => <Station event={event} />}</Loaded>;
@@ -50,15 +64,62 @@ function Station({ event }: { event: ChurchEvent }) {
   const scanned = async (credential: string, isQr: boolean) => {
     if (busy) return;
     setBusy(true);
+    const scan = { method: isQr ? ('qr' as const) : ('barcode' as const), credential, sessionId: session.id };
+    const key = crypto.randomUUID();
     try {
-      const done = await call<{ displayName: string }, 'checkIn'>('checkIn', {
+      const done = await call<{ attendanceId: string; displayName: string }, 'checkIn'>('checkIn', {
         params: { id: event.id },
-        body: { method: isQr ? 'qr' : 'barcode', credential, sessionId: session.id },
-        idempotencyKey: crypto.randomUUID(),
+        body: scan,
+        idempotencyKey: key,
       });
-      setStep({ kind: 'said', tone: 'good', title: 'Welcome! You are checked in', name: done.displayName });
+      setStep({
+        kind: 'said',
+        tone: 'good',
+        title: 'Welcome! You are checked in',
+        name: done.displayName,
+        undo: done.attendanceId,
+      });
     } catch (e) {
-      setStep(refused(e instanceof ApiError ? e : new ApiError({})));
+      const error = e instanceof ApiError ? e : new ApiError({});
+      if (error.code === 'NETWORK') {
+        saveScan(event.id, scan, key);
+        setStep({
+          kind: 'said',
+          tone: 'good',
+          title: 'Thank you! Your scan is saved',
+          detail: 'The internet is down for a moment. You are checked in as soon as it is back.',
+        });
+      } else setStep(refused(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  // A saved scan refused once the signal is back (say, not registered) is kept here until staff deal with it.
+  const [unsent, setUnsent] = useState<Unsent[]>(readUnsent);
+  const [showUnsent, setShowUnsent] = useState(false);
+  useSendSaved(event.id, () => 'Self check-in', {
+    sent: () => undefined,
+    refused: (name, title) =>
+      setUnsent((list) => {
+        const next = [...list, { name, title, at: new Date().toISOString() }];
+        localStorage.setItem(UNSENT, JSON.stringify(next));
+        return next;
+      }),
+  });
+  useStation(step.kind === 'idle');
+
+  const undo = async (attendanceId: string, name?: string) => {
+    setBusy(true);
+    try {
+      await call('undoCheckIn', { params: { id: event.id, attendanceId } });
+      setStep({ kind: 'said', tone: 'warn', title: 'Check-in undone', name, detail: 'Scan your own card.' });
+    } catch (e) {
+      setStep({
+        kind: 'said',
+        tone: 'bad',
+        title: 'Please see a staff member',
+        detail: (e as Error).message,
+      });
     } finally {
       setBusy(false);
     }
@@ -113,7 +174,7 @@ function Station({ event }: { event: ChurchEvent }) {
 
   // The camera is off unless someone is scanning, and the screen goes back to the start by itself.
   useEffect(() => {
-    const wait = { scan: 30_000, said: step.kind === 'said' && step.leave ? 8000 : 4000, welcome: 60_000 }[
+    const wait = { scan: 30_000, said: saidFor(step), welcome: 60_000 }[
       step.kind as 'scan' | 'said' | 'welcome'
     ];
     if (!wait) return;
@@ -124,7 +185,7 @@ function Station({ event }: { event: ChurchEvent }) {
   return (
     <main className="kiosk self-checkin">
       <header className="self-brand">
-        <img className="logo" src="/logo.png" alt="" width={40} height={40} />
+        <StageLogo stage={event.lifeStage} size={event.lifeStage?.logoVersion ? 56 : 40} />
         <span>{churchName}</span>
       </header>
 
@@ -135,6 +196,7 @@ function Station({ event }: { event: ChurchEvent }) {
           <p className="self-when">
             {[session.name, timeRange(session.startsAt, session.endsAt)].filter(Boolean).join(' · ')}
           </p>
+          <EventNotice notice={event.notice} />
           <button className="primary self-go" onClick={() => setStep({ kind: 'scan' })}>
             <CameraIcon />
             Scan my ID card
@@ -203,21 +265,9 @@ function Station({ event }: { event: ChurchEvent }) {
         <div className="self-welcome">
           <Banner tone="good">
             <strong>Welcome, {step.card.displayName}! You are checked in</strong>
-            <p>
-              This is your church ID. Scan the code marked for your phone with your phone's camera to keep it.
-            </p>
+            <p>This is your church ID. To keep it on your phone, use the box on the right.</p>
           </Banner>
-          <div className="self-keep">
-            <IdCard card={step.card} churchName={churchName} />
-            <figure className="self-phone">
-              <QrImage
-                text={`${location.origin}/id#${step.card.token}`}
-                label="Open your ID on your phone"
-                size={220}
-              />
-              <figcaption>Scan with your phone to keep your ID</figcaption>
-            </figure>
-          </div>
+          <NewIdPanels card={step.card} churchName={churchName} />
           <button className="primary big" onClick={() => setStep({ kind: 'idle' })}>
             Done
           </button>
@@ -233,6 +283,11 @@ function Station({ event }: { event: ChurchEvent }) {
           {step.name && <p className="result-name">{step.name}</p>}
           {step.detail && <p>{step.detail}</p>}
           <div className="actions">
+            {step.undo && (
+              <button className="big" disabled={busy} onClick={() => void undo(step.undo!, step.name)}>
+                Undo, wrong card
+              </button>
+            )}
             {step.leave && (
               <button
                 className="primary big"
@@ -246,10 +301,37 @@ function Station({ event }: { event: ChurchEvent }) {
               {step.leave ? 'Cancel' : 'Next person'}
             </button>
           </div>
+          <Countdown key={step.undo ?? step.title} ms={saidFor(step)} />
           <p className="on-keyboard self-next">Space bar: scan the next card</p>
         </div>
       )}
 
+      {unsent.length > 0 && (
+        <button className="self-unsent" onClick={() => setShowUnsent(true)}>
+          Staff: {unsent.length === 1 ? '1 saved scan needs' : `${unsent.length} saved scans need`} a look
+        </button>
+      )}
+      {showUnsent && (
+        <Dialog
+          title="Saved while offline, but not checked in"
+          confirm="I have dealt with these"
+          onConfirm={() => {
+            localStorage.removeItem(UNSENT);
+            setUnsent([]);
+            setShowUnsent(false);
+          }}
+          onClose={() => setShowUnsent(false)}
+        >
+          <p>These were scanned while the internet was down. When they were sent, they were refused.</p>
+          <ul className="dots">
+            {unsent.map((u, i) => (
+              <li key={i}>
+                <strong>{u.name}</strong>: {u.title} <span className="hint">({time(u.at)})</span>
+              </li>
+            ))}
+          </ul>
+        </Dialog>
+      )}
       <button className="link quiet self-exit" onClick={() => setLeaving(true)}>
         Staff: close self check-in
       </button>
@@ -273,8 +355,25 @@ function Station({ event }: { event: ChurchEvent }) {
 }
 
 /** Plain words for the person at the screen, who is not staff: anything unusual sends them to a person. */
+/** How long a result stays: longer when there is a choice to make. */
+const saidFor = (step: Step) => (step.kind === 'said' && (step.leave || step.undo) ? 8000 : 4000);
+
 function refused(e: ApiError): Step {
   const { displayName: name, checkedInAt, checkedOutAt, attendeeId, inRoom } = e.problem;
+  // The same card twice in a row is a double scan, not someone leaving.
+  if (
+    e.code === 'DUPLICATE_CHECKIN' &&
+    checkedInAt &&
+    !checkedOutAt &&
+    Date.now() - Date.parse(checkedInAt) < 120_000
+  )
+    return {
+      kind: 'said',
+      tone: 'warn',
+      title: 'You are already checked in',
+      name,
+      detail: `Since ${dateTime(checkedInAt)}`,
+    };
   if (e.code === 'DUPLICATE_CHECKIN' && inRoom)
     return {
       kind: 'said',

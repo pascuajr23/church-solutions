@@ -1,6 +1,7 @@
 import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException } from '@nestjs/common';
 import { ERRORS, type ErrorCode, type Problem } from '@church/api-contract';
 import type { Response } from 'express';
+import type { RecentError } from '@church/api-contract';
 import type { AppRequest } from './route.js';
 
 export class AppError extends Error {
@@ -27,6 +28,7 @@ const CONSTRAINTS: Record<string, ErrorCode> = {
   no_branch_loop: 'BRANCH_LOOP',
   one_dgroup: 'ALREADY_IN_DGROUP',
   one_ministry_name: 'MINISTRY_EXISTS',
+  one_life_stage_name: 'LIFE_STAGE_EXISTS',
   one_ministry_role: 'ROLE_TAKEN',
   one_team_name: 'CONFLICT',
   volunteer_needs_dgroup: 'NOT_IN_DGROUP',
@@ -40,6 +42,13 @@ function toAppError(e: unknown): AppError {
   if (status && status >= 400 && status < 500) return new AppError('VALIDATION_FAILED');
   const constraint = (e as { constraint?: string })?.constraint;
   return new AppError((constraint && CONSTRAINTS[constraint]) || 'INTERNAL');
+}
+
+/** shortcut: kept in memory, so a restart empties it; move to a table if errors must outlive restarts. */
+export const recentErrors: RecentError[] = [];
+export function keepError(e: RecentError) {
+  recentErrors.unshift(e);
+  recentErrors.length = Math.min(recentErrors.length, 100);
 }
 
 @Catch()
@@ -59,6 +68,16 @@ export class ProblemFilter implements ExceptionFilter {
               .slice(0, 6)
           : [];
       const pgCode = (e as { code?: string })?.code;
+      keepError({
+        at: new Date().toISOString(),
+        where: 'server',
+        what: [(e as Error)?.name, pgCode && `database ${pgCode}`, at?.[0]?.trim()]
+          .filter(Boolean)
+          .join(' · '),
+        page: `${req.method} ${req.route?.path ?? req.path}`,
+        requestId: req.requestId ?? null,
+        user: null,
+      });
       console.error(
         JSON.stringify({
           level: 'error',

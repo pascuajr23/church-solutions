@@ -34,10 +34,13 @@ export function EventList({
   q: term,
   open,
   above,
+  lifeStage,
   empty = 'No coming events.',
 }: {
   when: When;
   q: string;
+  /** Only events of this life stage. */
+  lifeStage?: string;
   /** Shown at the top of the first column, such as the calendar. */
   above?: ReactNode;
   /** The event that is open next to this list. */
@@ -48,8 +51,8 @@ export function EventList({
   const past = when === 'past';
   const q = useDeferredValue(term.trim());
   const list = useInfiniteQuery<Page<EventSummary>, ApiError, EventSummary[], string[], string | undefined>({
-    queryKey: ['listEvents', when, q],
-    queryFn: ({ pageParam }) => call('listEvents', { query: { when, q, cursor: pageParam } }),
+    queryKey: ['listEvents', when, q, lifeStage ?? ''],
+    queryFn: ({ pageParam }) => call('listEvents', { query: { when, q, lifeStage, cursor: pageParam } }),
     initialPageParam: undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     select: (data) => data.pages.flatMap((p) => p.items),

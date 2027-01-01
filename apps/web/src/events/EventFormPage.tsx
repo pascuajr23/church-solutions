@@ -1,5 +1,5 @@
 import './events.css';
-import { type ChurchEvent, REPEATS, type Repeats } from '@church/api-contract';
+import { type ChurchEvent, type LifeStage, REPEATS, type Repeats } from '@church/api-contract';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { type ApiError, chosenPlace, useAction, useApi } from '../api';
@@ -15,6 +15,8 @@ export function EventFormPage() {
   const can = useCan();
   const navigate = useNavigate();
   if (id) return <EditEvent id={id} />;
+  const copy = query.get('copy');
+  if (copy) return <EditEvent id={copy} copy />;
   const kinds = KINDS.filter((k) => can(k.needs));
   const kind = kinds.find((k) => query.has(k.key)) ?? kinds[0];
   if (!kind) return <p>You may not make events.</p>;
@@ -61,13 +63,19 @@ const KINDS = [
   },
   { key: 'other', label: 'Other', needs: 'event.manage', kind: 'other', title: 'New event' },
 ] as const;
-const EditEvent = ({ id }: { id: string }) => (
+const EditEvent = ({ id, copy }: { id: string; copy?: boolean }) => (
   <Loaded of={useApi<ChurchEvent>('getEvent', { id })}>
     {(event) =>
       event.recurring ? (
-        <WeeklyForm key={event.version} event={event} />
+        <WeeklyForm key={event.version} event={event} copy={copy} />
       ) : (
-        <EventForm key={event.version} event={event} />
+        <EventForm
+          key={event.version}
+          event={event}
+          copy={copy}
+          kind={event.kind === 'service' || event.kind === 'dgroup' ? 'event' : event.kind}
+          title={copy ? `Copy of ${event.name}` : undefined}
+        />
       )
     }
   </Loaded>
@@ -121,13 +129,37 @@ function useAudience(event?: ChurchEvent) {
   return { branchId, setBranchId, places };
 }
 
+/** New events start with the life stage of a ministry the person heads; anyone editing may change it. */
+function StageField({ current }: { current?: string }) {
+  const stages = useApi<LifeStage[]>('listLifeStages');
+  if (!stages.data?.length) return null;
+  const chosen = current ?? stages.data.find((s) => s.mine)?.id ?? '';
+  return (
+    <div className="field">
+      <label htmlFor="lifeStageId">Life stage</label>
+      <select id="lifeStageId" name="lifeStageId" defaultValue={chosen} key={chosen}>
+        <option value="">None: the church logo</option>
+        {stages.data.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name}
+          </option>
+        ))}
+      </select>
+      <span className="hint">Its logo shows on the sign-up page and at self check-in.</span>
+    </div>
+  );
+}
+
 function BasicFields({
   event,
+  copy,
   weekly,
   audience: { branchId, setBranchId, places },
   error,
 }: {
   event?: ChurchEvent;
+  /** A copy starts without the old event's notice. */
+  copy?: boolean;
   weekly?: boolean;
   audience: ReturnType<typeof useAudience>;
   error: ApiError | null;
@@ -159,6 +191,22 @@ function BasicFields({
           defaultValue={event?.description ?? ''}
         />
         {!weekly && <span className="hint">Shown on the public registration page.</span>}
+      </div>
+      <StageField current={event?.lifeStage?.id} />
+      <div className="field">
+        <label htmlFor="notice">Notice for everyone</label>
+        <textarea
+          id="notice"
+          name="notice"
+          rows={2}
+          maxLength={500}
+          defaultValue={copy ? '' : (event?.notice ?? '')}
+          aria-describedby="notice-note"
+        />
+        <span id="notice-note" className="hint">
+          Optional. A short note such as a change of time or venue, shown at the top of the event for
+          everyone. Leave it empty to remove it.
+        </span>
       </div>
       {places.length > 1 && (
         <div className="field">
@@ -224,29 +272,33 @@ interface Session {
 const nextDay = (value: string) => value && addDays(value.slice(0, 10), 1) + value.slice(10);
 
 function EventForm({
-  event,
+  event: from,
+  copy,
   kind,
   title = 'New event',
 }: {
+  /** Edited, or with copy, the one a new event starts from. */
   event?: ChurchEvent;
+  copy?: boolean;
   kind?: 'event' | 'conference' | 'retreat' | 'other';
   title?: string;
 }) {
+  const event = copy ? undefined : from;
   const navigate = useNavigate();
   const can = useCan();
-  const audience = useAudience(event);
-  const nextKey = useRef(event?.sessions.length ?? 1);
+  const audience = useAudience(from);
+  const nextKey = useRef(from?.sessions.length ?? 1);
   const [rows, setRows] = useState<Session[]>(
     () =>
-      event?.sessions.map((s, key) => ({
+      from?.sessions.map((s, key) => ({
         key,
-        id: s.id,
+        id: copy ? undefined : s.id,
         name: s.name ?? '',
         startsAt: toInput(s.startsAt),
         endsAt: toInput(s.endsAt),
       })) ?? [{ key: 0, name: '', startsAt: '', endsAt: '' }],
   );
-  const [closes, setCloses] = useState(event?.regClosesAt ? toInput(event.regClosesAt) : '');
+  const [closes, setCloses] = useState(from?.regClosesAt ? toInput(from.regClosesAt) : '');
   const create = useAction<'createEvent', { id: string }>(
     'createEvent',
     ({ id }) => void navigate(`/events/${id}`),
@@ -299,6 +351,9 @@ function EventForm({
       capacity: text('capacity') ? Number(text('capacity')) : null,
       ...(form.has('fee') && { fee: text('fee') ? Number(text('fee')) : null }),
       branchId: audience.branchId || undefined,
+      lifeStageId: text('lifeStageId') || null,
+      notice: text('notice') || null,
+      ...(copy && from && { copyFrom: from.id }),
       kind,
       ...(can('event.checkin_window') && {
         checkinOpensMinutesBefore: Math.round(Number(text('opensHours')) * 60),
@@ -312,7 +367,7 @@ function EventForm({
     <form onSubmit={submit}>
       <FormLayout
         title={event ? 'Edit event' : title}
-        place={<PlaceField event={event} branchId={audience.branchId} slots={slots} error={error} />}
+        place={<PlaceField event={from} branchId={audience.branchId} slots={slots} error={error} />}
         end={
           <>
             <section className="panel">
@@ -323,7 +378,7 @@ function EventForm({
                   name="regOpensAt"
                   type="datetime-local"
                   defaultValue={toInput(
-                    event?.regOpensAt ?? new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString(),
+                    from?.regOpensAt ?? new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString(),
                   )}
                   required
                   error={error}
@@ -349,18 +404,18 @@ function EventForm({
                 type="number"
                 min={1}
                 max={100000}
-                defaultValue={event?.capacity ?? ''}
+                defaultValue={from?.capacity ?? ''}
                 hint="Leave empty for no limit. A location with a set number of seats limits it by itself."
                 error={error}
               />
-              {(kind === 'conference' || kind === 'retreat' || event?.fee != null) && (
+              {(kind === 'conference' || kind === 'retreat' || from?.fee != null) && (
                 <Field
                   label="Fee for each person"
                   name="fee"
                   type="number"
                   min={0}
                   step="0.01"
-                  defaultValue={event?.fee ?? ''}
+                  defaultValue={from?.fee ?? ''}
                   hint="Leave empty if it is free. Payments are recorded on the Registrations tab."
                   error={error}
                 />
@@ -377,7 +432,7 @@ function EventForm({
                     min={0}
                     max={720}
                     step="any"
-                    defaultValue={(event?.checkinOpensMinutesBefore ?? 1440) / 60}
+                    defaultValue={(from?.checkinOpensMinutesBefore ?? 1440) / 60}
                     required
                     error={error}
                   />
@@ -388,7 +443,7 @@ function EventForm({
                     min={0}
                     max={720}
                     step="any"
-                    defaultValue={(event?.checkinClosesMinutesAfter ?? 120) / 60}
+                    defaultValue={(from?.checkinClosesMinutesAfter ?? 120) / 60}
                     required
                     error={error}
                   />
@@ -407,7 +462,7 @@ function EventForm({
           </>
         }
       >
-        <BasicFields event={event} audience={audience} error={error} />
+        <BasicFields event={from} copy={!!copy} audience={audience} error={error} />
         <section className="panel">
           <h2>When</h2>
           <p className="hint">
@@ -485,9 +540,10 @@ function EventForm({
   );
 }
 
-function WeeklyForm({ event }: { event?: ChurchEvent }) {
+function WeeklyForm({ event: from, copy }: { event?: ChurchEvent; copy?: boolean }) {
+  const event = copy ? undefined : from;
   const navigate = useNavigate();
-  const audience = useAudience(event);
+  const audience = useAudience(from);
   const { rows, add, remove } = useRows<{
     id?: string;
     name?: string | null;
@@ -496,7 +552,7 @@ function WeeklyForm({ event }: { event?: ChurchEvent }) {
     endTime?: string;
     repeats?: Repeats;
     firstDate?: string | null;
-  }>(event?.weeklyTimes ?? [{}]);
+  }>(from?.weeklyTimes.map((w) => (copy ? { ...w, id: undefined } : w)) ?? [{}]);
   const { form, slots, refresh } = useSlots(rows, (text, i) =>
     weeklySlots(
       Number(text(`weeklyTimes.${i}.weekday`)),
@@ -523,6 +579,9 @@ function WeeklyForm({ event }: { event?: ChurchEvent }) {
       locationText: text('locationText'),
       locationId: text('locationId') || null,
       branchId: audience.branchId || undefined,
+      lifeStageId: text('lifeStageId') || null,
+      notice: text('notice') || null,
+      ...(copy && from && { copyFrom: from.id }),
       weeklyTimes: rows.map((row, i) => ({
         id: row.id,
         name: text(`weeklyTimes.${i}.name`),
@@ -540,7 +599,7 @@ function WeeklyForm({ event }: { event?: ChurchEvent }) {
     <form ref={form} onSubmit={submit} onChange={refresh}>
       <FormLayout
         title={event ? 'Edit regular service' : 'New regular service'}
-        place={<PlaceField event={event} branchId={audience.branchId} slots={slots} error={error} />}
+        place={<PlaceField event={from} branchId={audience.branchId} slots={slots} error={error} />}
         end={
           <>
             <ErrorBanner error={error} />
@@ -555,7 +614,7 @@ function WeeklyForm({ event }: { event?: ChurchEvent }) {
           </>
         }
       >
-        <BasicFields event={event} weekly audience={audience} error={error} />
+        <BasicFields event={from} copy={!!copy} weekly audience={audience} error={error} />
         <section className="panel">
           <h2>When</h2>
           <p className="hint">

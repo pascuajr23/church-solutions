@@ -194,3 +194,81 @@ test('asking to join a ministry waits for its head, and a pastor there may answe
   ok(await again.client.post(`/my/join-requests/${mine.id}/cancel`));
   assert.deepEqual(ok(await again.client.get('/my/join-requests')), []);
 });
+
+test("a ministry head's events take its life stage and logo, and anyone who edits the event can change it", async () => {
+  const stages = async (c = w.admin) =>
+    ok(await c.get('/life-stages')) as { id: string; name: string; mine: boolean }[];
+  const nxtgen = (await stages()).find((s) => s.name === 'NXTGEN')!;
+  const b1g = (await stages()).find((s) => s.name === 'B1G')!;
+  const { rows } = await w.owner.query(
+    `SELECT id, life_stage_id FROM ministries WHERE name = 'NXTGEN' AND branch_id = $1`,
+    [w.main.id],
+  );
+  assert.equal(rows[0].life_stage_id, nxtgen.id);
+  const head = await w.staff('Volunteer');
+  await w.owner.query(
+    `INSERT INTO ministry_members (ministry_id, attendee_id, roles, is_head) VALUES ($1, $2, '{}', true)`,
+    [rows[0].id, head.attendeeId],
+  );
+  assert.equal((await stages(head.client)).find((s) => s.id === nxtgen.id)!.mine, true);
+
+  // A small PNG: the logo is told from its bytes.
+  const png = Buffer.from(
+    '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a5c80000000049454e44ae426082',
+    'hex',
+  );
+  assert.equal(
+    (await head.client.send('PUT', `/life-stages/${nxtgen.id}/logo`, { image: png.toString('base64') }))
+      .status,
+    403,
+  );
+  ok(await w.admin.send('PUT', `/life-stages/${nxtgen.id}/logo`, { image: png.toString('base64') }));
+  const logo = await w.anon().get(`/public/life-stages/${nxtgen.id}/logo`);
+  assert.equal(logo.headers.get('content-type'), 'image/png');
+
+  const made = await w.event(head.client, { name: 'Kids fun day' }, true);
+  const event = ok(await head.client.get(`/events/${made.id}`));
+  assert.equal(event.lifeStage.id, nxtgen.id);
+  assert.ok(event.lifeStage.logoVersion);
+  const shown = ok(await w.anon().get(`/public/events/${made.code}`));
+  assert.equal(shown.lifeStage.name, 'NXTGEN');
+
+  // A satellite admin changes it, and adds a notice.
+  ok(
+    await w.admin.send('PATCH', `/events/${made.id}`, {
+      ...(await editable(made.id)),
+      lifeStageId: b1g.id,
+      notice: 'Now at 10 AM',
+    }),
+  );
+  const changed = ok(await w.admin.get(`/events/${made.id}`));
+  assert.equal(changed.lifeStage.id, b1g.id);
+  assert.equal(changed.notice, 'Now at 10 AM');
+  assert.ok(changed.noticeAt);
+  // Left out, both stay as they are.
+  ok(await w.admin.send('PATCH', `/events/${made.id}`, await editable(made.id)));
+  assert.equal(ok(await w.admin.get(`/events/${made.id}`)).lifeStage.id, b1g.id);
+
+  ok(await w.admin.post(`/life-stages/${b1g.id}/delete`));
+  assert.equal(ok(await w.admin.get(`/events/${made.id}`)).lifeStage, null);
+});
+
+/** What the event form sends back, without the new fields. */
+async function editable(id: string) {
+  const e = ok(await w.admin.get(`/events/${id}`));
+  return {
+    name: e.name,
+    description: e.description,
+    locationText: e.locationText,
+    sessions: e.sessions.map((s: any) => ({
+      id: s.id,
+      name: s.name,
+      startsAt: s.startsAt,
+      endsAt: s.endsAt,
+    })),
+    regOpensAt: e.regOpensAt,
+    regClosesAt: e.regClosesAt,
+    capacity: e.capacity,
+    version: e.version,
+  };
+}

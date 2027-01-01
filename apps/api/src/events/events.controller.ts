@@ -109,8 +109,13 @@ export class EventsController {
   }
 
   @Route('eventCalendar')
-  calendar(@Context() ctx: Ctx, @Query('from') from?: string, @Query('to') to?: string) {
-    return this.events.calendar(ctx, from, to);
+  calendar(
+    @Context() ctx: Ctx,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('lifeStage') lifeStage?: string,
+  ) {
+    return this.events.calendar(ctx, from, to, lifeStage);
   }
 
   @Route('setEventBanner')

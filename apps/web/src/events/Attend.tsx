@@ -4,6 +4,7 @@ import { useAction, useApi } from '../api';
 import { Banner, ErrorBanner, Loaded } from '../components/ui';
 import { When } from '../components/When';
 import { dateTime } from '../lib';
+import { EventNotice } from '../components/LifeStageLogo';
 import { t } from '../strings';
 
 type Event = MyRegistrations['events'][number];
@@ -26,6 +27,7 @@ export const Attend = ({ elsewhere }: { elsewhere?: string }) => (
             <section key={e.id} className="panel">
               <h2>{e.name}</h2>
               <When startsAt={e.startsAt} endsAt={e.endsAt} place={e.locationText} />
+              <EventNotice notice={e.notice} />
               {e.description && <p className="prose">{e.description}</p>}
               <Join event={e} people={people} />
             </section>

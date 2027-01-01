@@ -15,7 +15,7 @@ const label = (e: CalendarEntry) =>
     .filter(Boolean)
     .join(' · ');
 
-export function EventCalendar() {
+export function EventCalendar({ lifeStage }: { lifeStage?: string }) {
   const [month, setMonth] = useState(thisMonth);
   const can = useCan();
   const first = `${month}-01`;
@@ -26,6 +26,7 @@ export function EventCalendar() {
   const entries = useApi<CalendarEntry[]>('eventCalendar', undefined, {
     from: fromInput(`${start}T00:00`),
     to: fromInput(`${addDays(days.at(-1)!, 1)}T00:00`),
+    lifeStage,
   });
   const today = dateOf(new Date().toISOString());
   // The full details of the event under the pointer or focus, in one card outside the grid so nothing clips it.

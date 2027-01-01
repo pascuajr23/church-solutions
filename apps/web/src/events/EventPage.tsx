@@ -116,6 +116,11 @@ function Details({ event }: { event: ChurchEvent }) {
           {may('event.manage') && (
             <>
               <EditLink event={event} />
+              {event.kind !== 'dgroup' && (
+                <Link className="button" to={`/events/new?copy=${event.id}`}>
+                  Copy
+                </Link>
+              )}
               <EventActions event={event} only={['publish']} />
             </>
           )}

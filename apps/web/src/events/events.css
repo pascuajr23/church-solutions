@@ -116,7 +116,7 @@
   padding: 1rem 1rem;
   text-decoration: none;
   overflow-wrap: anywhere;
-  background: #fff;
+  background: var(--card);
   border: 2px solid transparent;
   border-radius: 20px;
   box-shadow: var(--lift);
@@ -291,7 +291,7 @@
   background: var(--butter);
 }
 .people .waiting .status {
-  background: #fff;
+  background: var(--card);
 }
 .people .waiting td:first-child {
   padding-left: 1rem;
@@ -325,7 +325,7 @@
 }
 .role-list > li {
   padding: 1rem 1.5rem;
-  background: #fff;
+  background: var(--card);
   border-radius: 20px;
   box-shadow: var(--lift);
 }
@@ -380,7 +380,7 @@
 }
 .requests .request-list li {
   padding: 1rem 1rem;
-  background: #fff;
+  background: var(--card);
   border-radius: 18px;
 }
 .request-list li > div:first-child {
@@ -425,7 +425,7 @@
   max-height: 18rem;
   padding: 0.5rem 1rem;
   overflow-y: auto;
-  background: #fff;
+  background: var(--card);
   border-radius: 16px;
 }
 
@@ -795,7 +795,7 @@ form:has(> .event-form) {
   display: grid;
   gap: 0.25rem;
   padding: 0.75rem 1rem;
-  background: #fff;
+  background: var(--card);
   border-radius: 14px;
   box-shadow: 0 8px 28px rgb(0 0 0 / 0.16);
   font-size: 0.9rem;
@@ -815,7 +815,7 @@ form:has(> .event-form) {
   gap: 1.5rem;
   max-width: 52rem;
   padding: 2rem;
-  background: #fff;
+  background: var(--card);
   border-radius: 20px;
 }
 .report header h1 {
@@ -878,7 +878,7 @@ form:has(> .event-form) {
   align-items: baseline;
   padding: 0.75rem 1rem;
   border-radius: var(--radius, 12px);
-  background: var(--surface-2, #f3f1ec);
+  background: var(--surface-2, var(--stone-deep));
 }
 .event-guide .guide-mine span:first-of-type {
   font-size: 1.15rem;

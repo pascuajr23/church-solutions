@@ -147,7 +147,7 @@ export class RegistrationsService {
     const rows = await this.db.query<
       OpenEvent & Omit<MyRegistrations['events'][number], 'availability' | 'left'>
     >(
-      `SELECT e.id, name, description, location_text, starts_at, ends_at, reg_opens_at, reg_closes_at, capacity, status,
+      `SELECT e.id, name, description, e.notice, location_text, starts_at, ends_at, reg_opens_at, reg_closes_at, capacity, status,
          (SELECT count(*)::int FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered') AS registered_count,
          ARRAY(SELECT attendee_id FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'registered' AND r.attendee_id = ANY($1)) AS registered
        FROM events e WHERE status IN ('published', 'closed') AND registration AND ends_at > now()
@@ -160,6 +160,7 @@ export class RegistrationsService {
       id: e.id,
       name: e.name,
       description: e.description,
+      notice: e.notice,
       locationText: e.locationText,
       startsAt: e.startsAt,
       endsAt: e.endsAt,

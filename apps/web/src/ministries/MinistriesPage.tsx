@@ -1,4 +1,4 @@
-import type { MinistrySummary } from '@church/api-contract';
+import type { LifeStage, MinistrySummary } from '@church/api-contract';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAction, useApi } from '../api';
@@ -84,6 +84,7 @@ export function MinistryDialog({
     onCreated?.(id);
   });
   const update = useAction('updateMinistry', onClose);
+  const stages = useApi<LifeStage[]>('listLifeStages');
   const { error, isPending } = ministry ? update : create;
   const problem = error?.problem.fields?.roles;
   const save = (form: FormData) => {
@@ -93,6 +94,7 @@ export function MinistryDialog({
         .split('\n')
         .map((r) => r.trim())
         .filter(Boolean),
+      ...(form.has('lifeStageId') && { lifeStageId: fieldText(form, 'lifeStageId') || null }),
     };
     if (ministry) update.mutate({ params: { id: ministry.id }, body });
     else create.mutate({ body: { ...body, branchId: placeId } });
@@ -107,6 +109,20 @@ export function MinistryDialog({
       onConfirm={save}
     >
       <Field label="Name" name="name" defaultValue={ministry?.name} required maxLength={80} error={error} />
+      {stages.data && stages.data.length > 0 && (
+        <div className="field">
+          <label htmlFor="ministry-stage">Life stage</label>
+          <select id="ministry-stage" name="lifeStageId" defaultValue={ministry?.lifeStageId ?? ''}>
+            <option value="">None</option>
+            {stages.data.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+          <span className="hint">Events its heads make start with this life stage and its logo.</span>
+        </div>
+      )}
       <div className="field">
         <label htmlFor="ministry-roles">Roles, one on each line</label>
         <textarea

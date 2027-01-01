@@ -81,6 +81,15 @@ const SHOW: Record<string, string> = {
   staff: `EXISTS (SELECT 1 FROM users u WHERE u.attendee_id = a.id AND u.status = 'active')`,
   volunteers: `(EXISTS (SELECT 1 FROM ministry_members m WHERE m.attendee_id = a.id) OR EXISTS (SELECT 1 FROM session_volunteers v WHERE v.attendee_id = a.id))`,
   // Leaders are in one too, also at the top of the tree.
+  'no-sex': `a.status = 'active' AND a.sex IS NULL`,
+  // Details to fix: each opens the person, where it is put right.
+  'no-birth': `a.status = 'active' AND a.birth_date IS NULL`,
+  'no-phone': `a.status = 'active' AND a.phone IS NULL AND a.guardian_phone IS NULL AND a.guardian_attendee_id IS NULL`,
+  'no-guardian': `a.status = 'active' AND a.guardian_attendee_id IS NULL
+    AND a.birth_date > current_date - make_interval(years => (SELECT pickup_min_age FROM settings))`,
+  duplicates: `a.status = 'active' AND EXISTS (SELECT 1 FROM attendees b WHERE b.id <> a.id AND b.status = 'active' AND (
+    (lower(b.first_name) = lower(a.first_name) AND lower(b.last_name) = lower(a.last_name) AND b.birth_date IS NOT DISTINCT FROM a.birth_date)
+    OR b.phone_normalized = a.phone_normalized AND lower(b.first_name) = lower(a.first_name)))`,
   'no-dgroup': `a.status = 'active' AND NOT EXISTS (SELECT 1 FROM dgroup_members m WHERE m.attendee_id = a.id) AND NOT EXISTS (SELECT 1 FROM dgroups g WHERE g.leader_attendee_id = a.id)`,
   'at-dgroup': `a.status = 'active' AND NOT ${dgroupLate('a')}`,
   'dgroup-late': `a.status = 'active' AND ${dgroupLate('a')}`,
@@ -384,6 +393,42 @@ export class AttendeesService {
           [id, guardian.name, guardian.phone, ctx.actor.id],
         );
       await audit(q, ctx, 'attendee.updated', 'attendee', id, { before, after: body });
+    });
+  }
+
+  setSex(ctx: Ctx, id: string, sex: 'male' | 'female') {
+    return this.db.tx(async (q) => {
+      const [row] = await q<{ sex: string | null }>(
+        `SELECT sex FROM attendees WHERE id = $1 AND status <> 'erased' FOR UPDATE`,
+        [id],
+      );
+      if (!row) throw new AppError('NOT_FOUND');
+      await q('UPDATE attendees SET sex = $2, updated_at = now(), updated_by = $3 WHERE id = $1', [
+        id,
+        sex,
+        ctx.actor.id,
+      ]);
+      await audit(q, ctx, 'attendee.updated', 'attendee', id, { before: { sex: row.sex }, after: { sex } });
+    });
+  }
+
+  setStatus(ctx: Ctx, id: string, status: 'active' | 'inactive') {
+    return this.db.tx(async (q) => {
+      const [row] = await q<{ status: string }>(
+        `SELECT status FROM attendees WHERE id = $1 AND status IN ('active', 'inactive') FOR UPDATE`,
+        [id],
+      );
+      if (!row) throw new AppError('NOT_FOUND');
+      if (row.status === status) return;
+      await q('UPDATE attendees SET status = $2, updated_at = now(), updated_by = $3 WHERE id = $1', [
+        id,
+        status,
+        ctx.actor.id,
+      ]);
+      await audit(q, ctx, 'attendee.updated', 'attendee', id, {
+        before: { status: row.status },
+        after: { status },
+      });
     });
   }
 

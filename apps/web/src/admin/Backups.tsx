@@ -1,4 +1,4 @@
-import type { BackupFile } from '@church/api-contract';
+import type { BackupDrill, BackupFile } from '@church/api-contract';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { type ApiError, download, useApi } from '../api';
@@ -19,6 +19,7 @@ export function Backups() {
       setChosen(null);
     },
   });
+  const drill = useApi<BackupDrill | null>('backupDrill').data;
   return (
     <>
       <div>
@@ -28,6 +29,14 @@ export function Backups() {
           To restore one, put the file on the server and follow “Restore a backup” in the operations guide.
         </p>
       </div>
+      {drill === null && <p className="hint">No restore check has run yet. It runs once a week.</p>}
+      {drill && (
+        <Banner tone={drill.ok ? 'good' : 'bad'}>
+          {drill.ok
+            ? `Restore check passed ${dateTime(drill.checkedAt)}: the newest backup was put back in a test copy and held ${drill.people} people.`
+            : `Restore check failed ${dateTime(drill.checkedAt)}: the newest backup could not be put back. Tell whoever runs the server.`}
+        </Banner>
+      )}
       {get.isSuccess && (
         <Banner tone="good">
           The backup was downloaded. It holds everyone's details, so keep it somewhere safe.

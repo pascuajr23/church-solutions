@@ -13,12 +13,18 @@ const OPTIONS = [
     'Guardian check-out',
     'For any event with children: they leave only after the scanner reads their guardian or an adult they authorized',
   ],
+  ['phoneCheckin', 'Phone check-in', 'People may also scan a QR code at the door with their own phone'],
 ] as const;
 
 /** What an event needs. Weekly services have no registration. */
 export function EventOptions({ event }: { event: ChurchEvent }) {
   const save = useAction('setEventOptions');
-  const current = { registration: event.registration, checkin: event.checkin, checkout: event.checkout };
+  const current = {
+    registration: event.registration,
+    checkin: event.checkin,
+    checkout: event.checkout,
+    phoneCheckin: event.phoneCheckin,
+  };
   return (
     <fieldset className="event-options no-print">
       <legend>This event needs</legend>
@@ -36,8 +42,9 @@ export function EventOptions({ event }: { event: ChurchEvent }) {
                 body: {
                   ...current,
                   [key]: e.target.checked,
-                  ...(key === 'checkout' && e.target.checked && { checkin: true }),
-                  ...(key === 'checkin' && !e.target.checked && { checkout: false }),
+                  ...((key === 'checkout' || key === 'phoneCheckin') &&
+                    e.target.checked && { checkin: true }),
+                  ...(key === 'checkin' && !e.target.checked && { checkout: false, phoneCheckin: false }),
                 },
               })
             }

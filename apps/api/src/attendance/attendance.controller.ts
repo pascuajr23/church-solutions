@@ -73,6 +73,22 @@ export class AttendanceController {
     return this.attendance.list(id);
   }
 
+  @Route('phoneCheckInCode')
+  phoneCode(@Param('id') id: string) {
+    return this.attendance.phoneLink(id);
+  }
+
+  @Route('phoneCheckIn')
+  byPhone(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'phoneCheckIn'>) {
+    return this.attendance.byPhone(ctx, id, body.code);
+  }
+
+  @Route('undoCheckIn')
+  async undo(@Context() ctx: Ctx, @Param('id') id: string, @Param('attendanceId') attendanceId: string) {
+    await this.attendance.undo(ctx, id, attendanceId);
+    return {};
+  }
+
   @Route('voidAttendance')
   async void(
     @Context() ctx: Ctx,

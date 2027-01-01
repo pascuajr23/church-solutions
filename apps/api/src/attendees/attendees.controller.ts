@@ -74,6 +74,18 @@ export class AttendeesController {
     return {};
   }
 
+  @Route('setSex')
+  async setSex(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'setSex'>) {
+    await this.attendees.setSex(ctx, id, body.sex);
+    return {};
+  }
+
+  @Route('setAttendeeStatus')
+  async setStatus(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'setStatus'>) {
+    await this.attendees.setStatus(ctx, id, body.status);
+    return {};
+  }
+
   @Route('rotateQr')
   rotate(@Context() ctx: Ctx, @Param('id') id: string) {
     return this.attendees.rotateQr(ctx, id);
