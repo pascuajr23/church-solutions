@@ -151,12 +151,58 @@
   list-style: none;
   font-size: 0.9rem;
 }
-/* Beside an open person: one short line each, so the key stays in reach without crowding the names. */
-.split.has-open .stages {
+/* Beside an open person the pane is for names: the tools shrink to two short rows and a one-line key. */
+.stages .short {
+  display: none;
+}
+.split.has-open .split-list {
+  gap: 0.75rem;
+}
+.split.has-open .people .title-row,
+.people .split.has-open .title-row {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.people .split.has-open .title-row .button {
+  min-height: 36px;
+  padding: 0 0.75rem;
+  font-size: 0.85rem;
+}
+.people .split.has-open .filters {
   display: grid;
-  gap: 0.25rem;
-  font-size: 0.8rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.people .split.has-open .filters .label-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.people .split.has-open .stages {
+  gap: 0.25rem 0.75rem;
+  font-size: 0.75rem;
   color: var(--muted);
+}
+.people .split.has-open .stages .dot {
+  width: 8px;
+  height: 8px;
+}
+.people .split.has-open .stages .long {
+  display: none;
+}
+.people .split.has-open .stages .short {
+  display: inline;
+}
+.people .split.has-open .people-list a {
+  min-height: 44px;
+  padding: 0.25rem 0.75rem;
+  border-radius: 12px;
+}
+.people .split.has-open .people-list {
+  gap: 0.25rem;
 }
 .stages li {
   display: flex;

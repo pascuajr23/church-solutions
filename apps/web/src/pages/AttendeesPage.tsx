@@ -24,6 +24,8 @@ interface Row {
   /** The colour of the dot before the name: where they are in church life, at a glance. */
   stage: keyof typeof STAGES;
 }
+/** The key beside an open person, where there is room for a word each. */
+const SHORT = { none: 'No D-group', dgroup: 'D-group', serving: 'Active', inactive: 'Inactive' };
 const STAGES = {
   none: 'Not in a D-group yet',
   dgroup: 'In a D-group, not volunteering',
@@ -125,11 +127,11 @@ function PeopleList({ openId }: { openId?: string }) {
       </div>
       <div className="filters">
         <label className="search">
-          Search by name, phone or Church ID
-          <input type="search" value={term} onChange={(e) => setTerm(e.target.value)} />
+          <span className="label-text">Search by name, phone or Church ID</span>
+          <input type="search" placeholder="Search" value={term} onChange={(e) => setTerm(e.target.value)} />
         </label>
         <label>
-          Show
+          <span className="label-text">Show</span>
           <select value={show} onChange={(e) => setShow(e.target.value)}>
             <option value="">Everyone</option>
             <option value="volunteers">Volunteers</option>
@@ -153,7 +155,8 @@ function PeopleList({ openId }: { openId?: string }) {
         {Object.entries(STAGES).map(([key, text]) => (
           <li key={key}>
             <span className={`dot ${key}`} aria-hidden="true" />
-            {text}
+            <span className="long">{text}</span>
+            <span className="short">{SHORT[key as keyof typeof STAGES]}</span>
           </li>
         ))}
       </ul>
