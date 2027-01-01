@@ -37,6 +37,9 @@ const person = z.object({
   phone: phoneSchema.nullish().or(z.literal('').transform(() => null)),
   email: email.nullish().or(z.literal('').transform(() => null)),
   guardian: guardian.nullish(),
+  sex: z.enum(['male', 'female']).nullish(),
+  /** Asked when they sign up: their first time at this church. */
+  firstVisit: z.boolean().nullish(),
 });
 
 /** How someone presents themselves: scanned QR text, or a typed or barcode-scanned Church ID. */

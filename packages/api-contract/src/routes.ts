@@ -1125,10 +1125,25 @@ export const routes = {
     access: 'report.view',
     eventScoped: true,
   },
+  reportDates: {
+    method: 'GET',
+    path: '/events/:id/reports/dates',
+    summary: 'The dates that have anyone checked in or serving, newest first',
+    access: 'report.view',
+    eventScoped: true,
+  },
+  reportSummary: {
+    method: 'GET',
+    path: '/events/:id/reports/summary',
+    summary:
+      'Head counts for one date (?session=) or the whole event: male, female, first-timers, volunteers',
+    access: 'report.view',
+    eventScoped: true,
+  },
   attendanceCsv: {
     method: 'GET',
     path: '/events/:id/reports/attendance.csv',
-    summary: 'Download the current attendance report',
+    summary: 'Download the current attendance report, or one date of it (?session=)',
     access: 'report.export',
     eventScoped: true,
   },
@@ -1136,7 +1151,7 @@ export const routes = {
     method: 'GET',
     path: '/events/:id/reports/volunteers.csv',
     summary:
-      'Download who serves at every session, or in the Monday to Sunday week that holds ?week=2027-01-31',
+      'Download who serves at every session, one date (?session=), or the Monday to Sunday week that holds ?week=2027-01-31',
     access: 'report.export',
     eventScoped: true,
   },

@@ -2545,45 +2545,168 @@ button.link.quiet {
   }
 }
 
-/* Self check-in: big, calm, one thing at a time, for whoever walks up. */
+/* Self check-in: one calm screen, centred, for whoever walks up. */
 .self-checkin {
-  text-align: center;
+  min-height: 100dvh;
+  max-width: none;
+  grid-template-rows: auto 1fr auto;
   justify-items: center;
+  text-align: center;
+  gap: 1rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  background: radial-gradient(120% 80% at 50% 0%, #fff 0%, transparent 60%), var(--bg, #f4f2ed);
 }
-.self-checkin header {
+.self-brand {
+  display: flex;
+  align-items: center;
   justify-content: center;
+  gap: 0.6rem;
+  font-weight: 600;
+  color: var(--muted, #666);
 }
 .self-start,
 .self-scan,
 .self-welcome {
+  align-self: center;
   display: grid;
   gap: 1rem;
   justify-items: center;
   width: 100%;
-  max-width: 30rem;
+  max-width: 32rem;
 }
-.self-start .big {
+.self-start {
+  padding: clamp(1.75rem, 5vw, 3rem) clamp(1.25rem, 4vw, 2.5rem);
+  background: #fff;
+  border-radius: 32px;
+  box-shadow: var(--lift);
+  animation: arrive 260ms ease-out;
+}
+.self-hello {
+  margin: 0;
+  font-size: 1.1rem;
+  color: var(--muted, #666);
+}
+.self-start h1 {
+  margin: -0.5rem 0 0;
+  font-size: clamp(2.25rem, 6vw, 3.5rem);
+  line-height: 1.05;
+}
+.self-when {
+  margin: 0 0 1rem;
+  color: var(--muted, #666);
+}
+.self-go,
+.self-new-btn {
   width: 100%;
-  min-height: 72px;
-  font-size: 1.25rem;
+  min-height: 76px;
+  font-size: 1.3rem;
+  justify-content: center;
+  gap: 0.6rem;
 }
-.self-start .big svg {
-  width: 1.5rem;
-  height: 1.5rem;
+.self-go svg,
+.self-new-btn svg {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+.self-or {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  color: var(--muted, #888);
+  font-size: 0.9rem;
+}
+.self-or::before,
+.self-or::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line, #ddd);
+}
+.self-new-btn {
+  min-height: 60px;
+  font-size: 1.1rem;
+}
+/* Keyboard hints only where there is a keyboard and a mouse: a laptop, not a tablet. */
+.on-keyboard {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .on-keyboard {
+    display: inline;
+  }
+  p.on-keyboard {
+    display: block;
+  }
 }
 .self-say {
   font-family: var(--display);
-  font-size: 1.5rem;
+  font-size: clamp(1.4rem, 4vw, 2rem);
   margin: 0;
 }
+.self-scan .scanner {
+  max-width: min(30rem, calc(100dvh - 16rem));
+}
+.self-next {
+  margin: 0;
+  opacity: 0.8;
+  font-size: 1rem;
+}
 .self-new {
+  align-self: start;
   width: 100%;
-  max-width: 36rem;
+  max-width: 44rem;
   text-align: start;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  background: #fff;
+  border-radius: 32px;
+  box-shadow: var(--lift);
+  animation: arrive 260ms ease-out;
+  /* Room below, so the last fields can scroll up above a tablet's keyboard. */
+  margin-bottom: 40dvh;
+}
+.self-new form {
+  display: grid;
+  gap: 1.1rem;
+}
+.self-new-head h2 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: clamp(1.6rem, 4vw, 2.2rem);
+}
+.self-new-head p {
+  margin: 0;
+}
+.self-new input:not([type='checkbox'], [type='radio']),
+.self-new select {
+  min-height: 56px;
+  font-size: 1.1rem;
+}
+.self-new .notice {
+  max-height: 9rem;
+  overflow: auto;
+  padding: 0.75rem 1rem;
+  border-radius: 16px;
+  background: var(--bg, #f4f2ed);
+  font-size: 0.95rem;
+}
+.self-new fieldset:not(.choices) {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.self-new button.primary.big {
+  width: 100%;
+  min-height: 64px;
+  font-size: 1.2rem;
+}
+@media (min-width: 900px) {
+  .self-new .pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+  }
 }
 .self-result {
   width: 100%;
-  max-width: 30rem;
 }
 .self-keep {
   display: flex;
@@ -2597,7 +2720,8 @@ button.link.quiet {
   height: 180px;
 }
 .self-exit {
-  margin-top: 3rem;
+  align-self: end;
+  opacity: 0.6;
 }
 .self-phone {
   display: grid;
@@ -2608,4 +2732,49 @@ button.link.quiet {
   border: 2px dashed var(--line, #ccc);
   border-radius: 20px;
   font-weight: 600;
+}
+
+/* A short either-or question, as two big pills: easy to tap on a tablet. */
+fieldset.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: none;
+}
+fieldset.choices legend {
+  width: 100%;
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+fieldset.choices label {
+  flex: 1 1 10rem;
+  position: relative;
+}
+fieldset.choices input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+}
+fieldset.choices span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 1rem;
+  border: 1px solid var(--line, #ccc);
+  border-radius: 999px;
+  background: #fff;
+  cursor: pointer;
+}
+fieldset.choices input:checked + span {
+  border-color: var(--ink, #111);
+  background: var(--ink, #111);
+  color: #fff;
+}
+fieldset.choices input:focus-visible + span {
+  outline: 3px solid var(--focus, #7aa7ff);
+  outline-offset: 2px;
 }

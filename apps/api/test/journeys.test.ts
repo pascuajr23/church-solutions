@@ -75,7 +75,7 @@ test('register once, reuse the ID, check in, and get an accurate report', async 
   assert.equal(profile.history.length, 2);
 
   // A first-timer at a self check-in station signs up there and is checked in at once, with their new ID.
-  const walkIn = { ...person(), consent: true };
+  const walkIn = { ...person(), consent: true, sex: 'female', firstVisit: true };
   const walker = ok(await minister.client.post(`/events/${second.id}/self-check-in/new`, walkIn));
   assert.equal(walker.status, 'CHECKED_IN');
   assert.ok(walker.issued.token.startsWith('CHV1:'));
@@ -91,6 +91,22 @@ test('register once, reuse the ID, check in, and get an accurate report', async 
     await minister.client.post(`/events/${second.id}/self-check-in/new`, walkIn),
     'DUPLICATE_ATTENDEE_CANDIDATES',
   );
+
+  // Head counts: she said it was her first time and was never checked in before; the earlier person left it blank.
+  const sum = ok(await minister.client.get(`/events/${second.id}/reports/summary`));
+  assert.equal(sum.attended.female, 1);
+  assert.equal(sum.firstTimers.total, 1);
+  assert.equal(sum.firstTimers.female, 1);
+  assert.equal(sum.attended.unknown, sum.attended.total - 1);
+  const dates = ok(await minister.client.get(`/events/${second.id}/reports/dates`));
+  assert.ok(
+    dates.length >= 1 &&
+      dates.every((d: { attended: number; volunteers: number }) => d.attended + d.volunteers > 0),
+  );
+  const one = ok(
+    await minister.client.get(`/events/${second.id}/reports/summary?session=${dates[0].sessionId}`),
+  );
+  assert.equal(one.firstTimers.female, 1);
 });
 
 test('duplicate people are offered a match instead of a second record', async () => {

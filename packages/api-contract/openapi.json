@@ -1422,6 +1422,26 @@
                       }
                     ]
                   },
+                  "sex": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "male",
+                          "female"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "firstVisit": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
                   "consent": {
                     "type": "boolean",
                     "const": true
@@ -1734,6 +1754,26 @@
                       {
                         "type": "null"
                       }
+                    ]
+                  },
+                  "sex": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "male",
+                          "female"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "firstVisit": {
+                    "type": [
+                      "boolean",
+                      "null"
                     ]
                   },
                   "status": {
@@ -7512,6 +7552,26 @@
                       }
                     ]
                   },
+                  "sex": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "male",
+                          "female"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "firstVisit": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
                   "consent": {
                     "type": "boolean",
                     "const": true
@@ -8054,10 +8114,74 @@
         }
       }
     },
+    "/api/v1/events/{id}/reports/dates": {
+      "get": {
+        "operationId": "reportDates",
+        "summary": "The dates that have anyone checked in or serving, newest first",
+        "x-permission": "report.view",
+        "x-event-scoped": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/events/{id}/reports/summary": {
+      "get": {
+        "operationId": "reportSummary",
+        "summary": "Head counts for one date (?session=) or the whole event: male, female, first-timers, volunteers",
+        "x-permission": "report.view",
+        "x-event-scoped": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
     "/api/v1/events/{id}/reports/attendance.csv": {
       "get": {
         "operationId": "attendanceCsv",
-        "summary": "Download the current attendance report",
+        "summary": "Download the current attendance report, or one date of it (?session=)",
         "x-permission": "report.export",
         "x-event-scoped": true,
         "parameters": [
@@ -8089,7 +8213,7 @@
     "/api/v1/events/{id}/reports/volunteers.csv": {
       "get": {
         "operationId": "volunteersCsv",
-        "summary": "Download who serves at every session, or in the Monday to Sunday week that holds ?week=2027-01-31",
+        "summary": "Download who serves at every session, one date (?session=), or the Monday to Sunday week that holds ?week=2027-01-31",
         "x-permission": "report.export",
         "x-event-scoped": true,
         "parameters": [
@@ -9637,6 +9761,26 @@
                       {
                         "type": "null"
                       }
+                    ]
+                  },
+                  "sex": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "male",
+                          "female"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "firstVisit": {
+                    "type": [
+                      "boolean",
+                      "null"
                     ]
                   },
                   "consent": {

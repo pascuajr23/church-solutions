@@ -2,6 +2,7 @@ import type { Attendee } from '@church/api-contract';
 import { useState } from 'react';
 import type { ApiError } from '../api';
 import { isMinor } from '../lib';
+import { useSettings } from '../session';
 import { t } from '../strings';
 import { Field } from './ui';
 
@@ -15,6 +16,7 @@ export function PersonFields({
   phoneRequired?: boolean;
 }) {
   const [birthDate, setBirthDate] = useState(person?.birthDate ?? '');
+  const { churchName } = useSettings();
   return (
     <>
       <div className="pair">
@@ -49,6 +51,37 @@ export function PersonFields({
         autoComplete="bday"
         error={error}
       />
+      <fieldset className="choices">
+        <legend>Sex</legend>
+        {(
+          [
+            ['male', 'Male'],
+            ['female', 'Female'],
+          ] as const
+        ).map(([value, label]) => (
+          <label key={value}>
+            <input type="radio" name="sex" value={value} defaultChecked={person?.sex === value} required />
+            <span>{label}</span>
+          </label>
+        ))}
+      </fieldset>
+      {/* Asked once, when the record is made: the head count of first-timers depends on it. */}
+      {!person && (
+        <fieldset className="choices">
+          <legend>First time at {churchName}?</legend>
+          {(
+            [
+              ['yes', 'Yes, first time'],
+              ['no', 'No, I have been before'],
+            ] as const
+          ).map(([value, label]) => (
+            <label key={value}>
+              <input type="radio" name="firstVisit" value={value} required />
+              <span>{label}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <Field
         label={phoneRequired ? t.phone : `${t.phone} (optional)`}
         name="phone"

@@ -12,7 +12,7 @@ import type {
   VolunteerTeam,
 } from '@church/api-contract';
 import { type FormEvent, useState } from 'react';
-import { useAction, useApi } from '../api';
+import { urlFor, useAction, useApi } from '../api';
 import { CardWithActions } from '../components/IdCard';
 import { ReprintButton } from '../components/ReprintCard';
 import { Banner, ErrorBanner, Field, Loaded, Status } from '../components/ui';
@@ -141,6 +141,15 @@ export function VolunteersTab({ event }: { event: ChurchEvent }) {
               {timeRange(session.startsAt, session.endsAt)}
             </p>
           </div>
+          {mayAt(event)('report.export') && (
+            <a
+              className="button no-print"
+              href={urlFor('volunteersCsv', params, { session: session.id })}
+              download
+            >
+              Download this date
+            </a>
+          )}
           {editable && (
             <div className="actions no-print">
               <button onClick={() => open({ show: 'teams' })}>Teams</button>

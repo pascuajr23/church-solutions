@@ -87,6 +87,8 @@ export function readPerson(form: FormData) {
     birthDate,
     phone: fieldText(form, 'phone'),
     email: fieldText(form, 'email'),
+    sex: (form.get('sex') as 'male' | 'female' | null) ?? undefined,
+    firstVisit: form.has('firstVisit') ? form.get('firstVisit') === 'yes' : undefined,
     guardian: isMinor(birthDate)
       ? {
           name: fieldText(form, 'guardian.name'),

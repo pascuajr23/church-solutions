@@ -38,7 +38,7 @@ const UUID = /^[0-9a-f-]{36}$/i;
 
 type Person = Pick<
   Parsed<'createAttendee'>,
-  'firstName' | 'lastName' | 'birthDate' | 'phone' | 'email' | 'guardian'
+  'firstName' | 'lastName' | 'birthDate' | 'phone' | 'email' | 'guardian' | 'sex' | 'firstVisit'
 >;
 export interface Match {
   id: string;
@@ -56,7 +56,7 @@ type Row = Omit<Attendee, 'age' | 'isMinor' | 'guardian'> & {
   guardianVerifiedAt: string | null;
   guardianRecord: Guardian['record'];
 };
-const COLUMNS = `a.id, a.church_id, a.first_name, a.last_name, a.status, a.birth_date, a.phone, a.email, a.branch_id, b.name AS branch_name,
+const COLUMNS = `a.id, a.church_id, a.first_name, a.last_name, a.status, a.birth_date, a.sex, a.phone, a.email, a.branch_id, b.name AS branch_name,
   a.guardian_name, a.guardian_phone, a.guardian_consent_at, a.guardian_consent_by, a.guardian_verified_at, a.consent_recorded_at, a.created_at,
   (SELECT json_build_object('id', g.id, 'name', g.first_name || ' ' || g.last_name, 'churchId', g.church_id)
    FROM attendees g WHERE g.id = a.guardian_attendee_id) AS guardian_record,
@@ -260,13 +260,13 @@ export class AttendeesService {
     const [row] = await q<{ churchId: string }>(
       `INSERT INTO attendees (id, id_prefix, id_body, first_name, last_name, birth_date, phone, phone_normalized, email, branch_id,
          guardian_name, guardian_phone, guardian_consent_at, guardian_consent_by, guardian_verified_at, guardian_verified_by,
-         consent_recorded_at, consent_version, created_by, updated_by)
+         consent_recorded_at, consent_version, created_by, updated_by, sex, first_visit)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
          CASE WHEN $11::text IS NULL THEN NULL ELSE now() END,
          CASE WHEN $11::text IS NULL THEN NULL WHEN $13::uuid IS NULL THEN 'self_declared' ELSE 'staff' END,
          CASE WHEN $11::text IS NULL OR $13::uuid IS NULL THEN NULL ELSE now() END,
          CASE WHEN $11::text IS NULL THEN NULL ELSE $13::uuid END,
-         now(), (SELECT notice_version FROM settings), $13, $13)
+         now(), (SELECT notice_version FROM settings), $13, $13, $14, $15)
        RETURNING church_id`,
       [
         id,
@@ -282,6 +282,8 @@ export class AttendeesService {
         guardian?.name ?? null,
         guardian?.phone ?? null,
         by.userId,
+        p.sex ?? null,
+        p.firstVisit ?? null,
       ],
     );
     return {
@@ -355,7 +357,7 @@ export class AttendeesService {
         guardian?.name === before.guardian?.name && guardian?.phone === before.guardian?.phone;
       await q(
         `UPDATE attendees SET first_name = $2, last_name = $3, birth_date = $4, phone = $5, phone_normalized = $6, email = $7, status = $8,
-           branch_id = $9, updated_at = now(), updated_by = $10 WHERE id = $1`,
+           branch_id = $9, updated_at = now(), updated_by = $10, sex = COALESCE($11, sex) WHERE id = $1`,
         [
           id,
           body.firstName,
@@ -367,6 +369,7 @@ export class AttendeesService {
           body.status,
           body.branchId,
           ctx.actor.id,
+          body.sex ?? null,
         ],
       );
       await q('UPDATE users SET full_name = $2 WHERE attendee_id = $1', [

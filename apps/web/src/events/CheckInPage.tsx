@@ -6,7 +6,7 @@ import { ApiError, call, queryClient, useAction, useApi } from '../api';
 import { CameraIcon, SearchIcon } from '../components/icons';
 import { Scanner } from '../components/Scanner';
 import { Dialog, Loaded, Reason } from '../components/ui';
-import { dateTime, fieldText, time } from '../lib';
+import { dateOf, dateTime, fieldText, time } from '../lib';
 import { mayAt, SessionTabs } from './shared';
 
 type Scan = Body<'checkIn'>;
@@ -126,6 +126,8 @@ function Kiosk({ event }: { event: ChurchEvent }) {
     sessions.find((s) => Date.parse(s.endsAt) > now) ??
     sessions.at(-1)!;
   const sessionId = session.id;
+  // A weekly service has dates far ahead: only the sessions on the same day as this one are offered.
+  const sameDay = sessions.filter((s) => dateOf(s.startsAt) === dateOf(session.startsAt));
 
   const checkOut = async (credential: string) => checkOutTo({ credential });
   const checkOutTo = async (adult: {
@@ -322,8 +324,8 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         <div>
           <h1>{event.name}</h1>
           <p>
-            {session.checkedInCount} checked in{sessions.length > 1 && ' to this session'},{' '}
-            {totals.registeredCount} registered
+            {dateTime(session.startsAt)} · {session.checkedInCount} checked in
+            {sameDay.length > 1 && ' to this session'}, {totals.registeredCount} registered
           </p>
           {waiting > 0 && (
             <p className="pill warn" role="status">
@@ -336,15 +338,17 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         </Link>
       </header>
 
-      <SessionTabs
-        sessions={sessions}
-        value={sessionId}
-        onChange={(id) => {
-          const s = sessions.find((s) => s.id === id)!;
-          setPicked({ id, over: Date.parse(s.endsAt) <= Date.now() });
-        }}
-        note={(s) => `${s.checkedInCount} in`}
-      />
+      {sameDay.length > 1 && (
+        <SessionTabs
+          sessions={sameDay}
+          value={sessionId}
+          onChange={(id) => {
+            const s = sessions.find((s) => s.id === id)!;
+            setPicked({ id, over: Date.parse(s.endsAt) <= Date.now() });
+          }}
+          note={(s) => `${s.checkedInCount} in`}
+        />
+      )}
 
       {byName && (
         <div className="tabs icon-tabs" role="group" aria-label="How to check in">

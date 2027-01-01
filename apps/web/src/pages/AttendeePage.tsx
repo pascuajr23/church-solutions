@@ -72,7 +72,7 @@ function ProfileSkeleton() {
           </div>
         )}
         <dl>
-          {['Birth date', 'Phone', 'Email', 'D-group leader', 'Ministries', 'Roles'].map((label) => (
+          {['Birth date', 'Sex', 'Phone', 'Email', 'D-group leader', 'Ministries', 'Roles'].map((label) => (
             <div key={label}>
               <dt>{label}</dt>
               <dd>
@@ -321,6 +321,10 @@ function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => vo
                 <dd>
                   {person.birthDate ? `${shortDate(person.birthDate)} (age ${person.age})` : 'Not recorded'}
                 </dd>
+              </div>
+              <div>
+                <dt>Sex</dt>
+                <dd>{person.sex ? { male: 'Male', female: 'Female' }[person.sex] : 'Not recorded'}</dd>
               </div>
               <div>
                 <dt>Phone</dt>

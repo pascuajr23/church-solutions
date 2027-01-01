@@ -136,6 +136,7 @@ export interface Attendee extends AttendeeSummary {
   /** Null until someone fills it in, on records made from an account. */
   birthDate: string | null;
   age: number | null;
+  sex: 'male' | 'female' | null;
   phone: string | null;
   email: string | null;
   branchId: string;
@@ -805,6 +806,29 @@ export interface AttendanceRecord {
 export interface SelfCheckInNew extends CheckInResult {
   /** Their new Church ID and QR code, to save on their phone or print. */
   issued: IssuedId;
+}
+export interface ReportDate {
+  sessionId: string;
+  name: string | null;
+  startsAt: string;
+  attended: number;
+  volunteers: number;
+}
+export interface HeadCount {
+  total: number;
+  male: number;
+  female: number;
+  /** Records without it filled in. */
+  unknown: number;
+}
+export interface ReportSummary {
+  eventName: string;
+  /** Null: every date of the event. */
+  session: { name: string | null; startsAt: string; endsAt: string } | null;
+  attended: HeadCount;
+  /** Said it was their first time when they signed up, and this was the first time they were checked in. */
+  firstTimers: HeadCount;
+  volunteers: number;
 }
 export interface CheckOutResult {
   displayName: string;

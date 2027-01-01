@@ -8,6 +8,7 @@ import { CameraIcon, UserPlusIcon } from '../components/icons';
 import { Scanner } from '../components/Scanner';
 import { Banner, Dialog, Loaded } from '../components/ui';
 import { dateTime } from '../lib';
+import { timeRange } from '../components/When';
 import { NewPerson } from '../pages/RegisterPage';
 import { useSettings } from '../session';
 
@@ -94,6 +95,12 @@ function Station({ event }: { event: ChurchEvent }) {
       const t = Date.now();
       if (t - last > 80) typed = '';
       last = t;
+      // Space on a laptop opens the camera, for this person or the next. Not inside a scanner's burst of keys.
+      if (e.key === ' ' && !typed && (step.kind === 'idle' || step.kind === 'said')) {
+        e.preventDefault();
+        return setStep({ kind: 'scan' });
+      }
+      if (e.key === 'Escape' && step.kind === 'scan') return setStep({ kind: 'idle' });
       if (e.key === 'Enter' && typed.length >= 6) {
         const credential = typed.trim();
         typed = '';
@@ -116,23 +123,32 @@ function Station({ event }: { event: ChurchEvent }) {
 
   return (
     <main className="kiosk self-checkin">
-      <header>
-        <div>
-          <h1>{event.name}</h1>
-          {live.sessions.length > 1 && <p>{session.name}</p>}
-        </div>
+      <header className="self-brand">
+        <img className="logo" src="/logo.png" alt="" width={40} height={40} />
+        <span>{churchName}</span>
       </header>
 
       {step.kind === 'idle' && (
         <div className="self-start">
-          <button className="primary big" onClick={() => setStep({ kind: 'scan' })}>
+          <p className="self-hello">Welcome to</p>
+          <h1>{event.name}</h1>
+          <p className="self-when">
+            {[session.name, timeRange(session.startsAt, session.endsAt)].filter(Boolean).join(' · ')}
+          </p>
+          <button className="primary self-go" onClick={() => setStep({ kind: 'scan' })}>
             <CameraIcon />
             Scan my ID card
           </button>
-          <p className="hint">Or scan it at the barcode reader.</p>
-          <button className="big" onClick={() => setStep({ kind: 'new' })}>
+          <p className="hint">
+            <span className="on-keyboard">Space bar or the button opens the camera. </span>
+            Have a barcode reader? Just scan your card, no need to tap.
+          </p>
+          <div className="self-or" aria-hidden="true">
+            <span>or</span>
+          </div>
+          <button className="self-new-btn" onClick={() => setStep({ kind: 'new' })}>
             <UserPlusIcon />
-            New here? Sign up
+            First time here? Sign up
           </button>
         </div>
       )}
@@ -145,20 +161,34 @@ function Station({ event }: { event: ChurchEvent }) {
             unavailable="The camera is not available. Scan your card at the barcode reader, or see a staff member."
             onScan={(text, isQr) => void scanned(text, isQr)}
           />
-          <button onClick={() => setStep({ kind: 'idle' })}>Cancel</button>
+          <button onClick={() => setStep({ kind: 'idle' })}>
+            Cancel<span className="on-keyboard"> (Esc)</span>
+          </button>
         </div>
       )}
 
       {step.kind === 'new' && (
-        <div className="self-new">
+        <div
+          className="self-new"
+          // A tablet's on-screen keyboard covers the bottom half: keep the field being typed in above it.
+          onFocus={(e) => {
+            const field = e.target;
+            if (field.matches('input, select, textarea'))
+              setTimeout(() => field.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300);
+          }}
+        >
           <NewPerson
             code=""
             event={event}
             station={{ eventId: event.id, sessionId: session.id }}
             back={
-              <button type="button" className="link" onClick={() => setStep({ kind: 'idle' })}>
-                ← Back
-              </button>
+              <div className="self-new-head">
+                <button type="button" className="link" onClick={() => setStep({ kind: 'idle' })}>
+                  ← Back
+                </button>
+                <h2>Welcome! Let’s get you signed up</h2>
+                <p className="hint">It takes a minute. You are checked in as soon as you finish.</p>
+              </div>
             }
             onHaveId={() => setStep({ kind: 'scan' })}
             onDone={(r) => {
@@ -213,9 +243,10 @@ function Station({ event }: { event: ChurchEvent }) {
               </button>
             )}
             <button className="big" onClick={() => setStep({ kind: 'idle' })}>
-              {step.leave ? 'Cancel' : 'OK'}
+              {step.leave ? 'Cancel' : 'Next person'}
             </button>
           </div>
+          <p className="on-keyboard self-next">Space bar: scan the next card</p>
         </div>
       )}
 

@@ -1,7 +1,7 @@
 import type { AttendanceRecord, ChurchEvent, CheckInRequest } from '@church/api-contract';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { useAction, useApi } from '../api';
+import { urlFor, useAction, useApi } from '../api';
 import { Dialog, ErrorBanner, Reason, Skeleton, Status } from '../components/ui';
 import { dateTime, fieldText, sessionLabel } from '../lib';
 import { InRooms } from './CheckoutPage';
@@ -70,6 +70,15 @@ export function AttendanceTab({ event }: { event: ChurchEvent }) {
               <option value="declined">Declined</option>
             </select>
           </label>
+        )}
+        {may('report.export') && (
+          <a
+            className="button"
+            href={urlFor('attendanceCsv', params, { session: sessionId || undefined })}
+            download
+          >
+            {sessionId ? 'Download this date' : 'Download all'}
+          </a>
         )}
       </div>
       {waiting.length > 0 && show !== 'declined' && (

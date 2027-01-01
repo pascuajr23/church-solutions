@@ -1,7 +1,7 @@
 import { mkdir, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import type { Archive, Dashboard } from '@church/api-contract';
+import type { Archive, Dashboard, HeadCount, ReportDate, ReportSummary } from '@church/api-contract';
 import { z } from 'zod';
 import { audit } from '../lib/audit.js';
 import { CONFIG, type Config } from '../lib/config.js';
@@ -99,7 +99,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async csv(eventId: string) {
+  async csv(eventId: string, sessionId?: string) {
     const [event] = await this.db.query<{ eventCode: string; timezone: string }>(
       'SELECT event_code, timezone FROM events WHERE id = $1',
       [eventId],
@@ -114,9 +114,9 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
        JOIN attendees a ON a.id = p.attendee_id JOIN branches b ON b.id = a.branch_id
        LEFT JOIN reg r ON r.attendee_id = a.id
        LEFT JOIN att t ON t.attendee_id = a.id AND t.session_id = s.id
-       WHERE s.event_id = $1 AND (r.id IS NOT NULL OR t.id IS NOT NULL)
+       WHERE s.event_id = $1 AND (r.id IS NOT NULL OR t.id IS NOT NULL) AND ($2::uuid IS NULL OR s.id = $2)
        ORDER BY lower(a.last_name), lower(a.first_name), a.id, s.starts_at, s.id`,
-      [eventId],
+      [eventId, sessionId ?? null],
     );
     const local = (d: Date | null) => localTime(d, event.timezone);
     // The church ID and names stay first and the reason last, because erase_attendee cleans saved reports by position.
@@ -145,7 +145,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Sessions without anyone are listed too, so gaps show. */
-  async volunteersCsv(eventId: string, week?: string) {
+  async volunteersCsv(eventId: string, week?: string, sessionId?: string) {
     if (week && !z.iso.date().safeParse(week).success) throw new AppError('VALIDATION_FAILED');
     const [event] = await this.db.query<{ eventCode: string; timezone: string }>(
       'SELECT event_code, timezone FROM events WHERE id = $1',
@@ -164,8 +164,9 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       `SELECT s.starts_at, s.ends_at, s.name AS session_name, v.role, a.church_id, a.last_name, a.first_name
        FROM event_sessions s LEFT JOIN session_volunteers v ON v.session_id = s.id LEFT JOIN attendees a ON a.id = v.attendee_id
        WHERE s.event_id = $1 AND ($2::date IS NULL OR date_trunc('week', s.starts_at AT TIME ZONE $3) = date_trunc('week', $2::date::timestamp))
+         AND ($4::uuid IS NULL OR s.id = $4)
        ORDER BY s.starts_at, s.id, lower(v.role), lower(a.last_name), lower(a.first_name)`,
-      [eventId, week || null, event.timezone],
+      [eventId, week || null, event.timezone, sessionId ?? null],
     );
     return {
       content: toCsv([
@@ -181,6 +182,64 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
         ]),
       ]),
       filename: `${event.eventCode}-volunteers-${week ? `week-of-${week}` : stamp(event.timezone)}.csv`,
+    };
+  }
+
+  /** Only dates where something happened: a recurring service has many empty ones ahead. */
+  reportDates(eventId: string) {
+    return this.db.query<ReportDate>(
+      `SELECT s.id AS session_id, s.name, s.starts_at,
+         (SELECT count(DISTINCT t.attendee_id)::int FROM attendance_records t WHERE t.session_id = s.id AND t.status = 'valid') AS attended,
+         (SELECT count(*)::int FROM session_volunteers v WHERE v.session_id = s.id) AS volunteers
+       FROM event_sessions s WHERE s.event_id = $1 AND (
+         EXISTS (SELECT 1 FROM attendance_records t WHERE t.session_id = s.id AND t.status = 'valid')
+         OR EXISTS (SELECT 1 FROM session_volunteers v WHERE v.session_id = s.id))
+       ORDER BY s.starts_at DESC`,
+      [eventId],
+    );
+  }
+
+  async summary(eventId: string, sessionId?: string): Promise<ReportSummary> {
+    if (sessionId && !z.uuid().safeParse(sessionId).success) throw new AppError('VALIDATION_FAILED');
+    const [event] = await this.db.query<{ name: string }>('SELECT name FROM events WHERE id = $1', [eventId]);
+    if (!event) throw new AppError('NOT_FOUND');
+    const [session] = sessionId
+      ? await this.db.query<{ name: string | null; startsAt: Date; endsAt: Date }>(
+          'SELECT name, starts_at, ends_at FROM event_sessions WHERE id = $1 AND event_id = $2',
+          [sessionId, eventId],
+        )
+      : [];
+    if (sessionId && !session) throw new AppError('NOT_FOUND');
+    // A first-timer said so when signing up, and was never checked in anywhere before this.
+    const count = (where: string, as: string) =>
+      `count(*) FILTER (WHERE ${where})::int AS ${as}total,
+       count(*) FILTER (WHERE ${where} AND a.sex = 'male')::int AS ${as}male,
+       count(*) FILTER (WHERE ${where} AND a.sex = 'female')::int AS ${as}female,
+       count(*) FILTER (WHERE ${where} AND a.sex IS NULL)::int AS ${as}unknown`;
+    const first = `a.first_visit AND NOT EXISTS (SELECT 1 FROM attendance_records e WHERE e.attendee_id = a.id
+       AND e.status = 'valid' AND e.checked_in_at < p.first_in)`;
+    const [row] = await this.db.query<{ attended: HeadCount; firstTimers: HeadCount; volunteers: number }>(
+      `WITH p AS (SELECT attendee_id, min(checked_in_at) AS first_in FROM attendance_records
+                  WHERE event_id = $1 AND status = 'valid' AND ($2::uuid IS NULL OR session_id = $2) GROUP BY 1),
+            c AS (SELECT ${count('true', '')}, ${count(first, 'f_')}
+                  FROM p JOIN attendees a ON a.id = p.attendee_id)
+       SELECT json_build_object('total', total, 'male', male, 'female', female, 'unknown', unknown) AS attended,
+              json_build_object('total', f_total, 'male', f_male, 'female', f_female, 'unknown', f_unknown) AS first_timers,
+              (SELECT count(*)::int FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id
+               WHERE s.event_id = $1 AND ($2::uuid IS NULL OR s.id = $2)) AS volunteers
+       FROM c`,
+      [eventId, sessionId ?? null],
+    );
+    return {
+      eventName: event.name,
+      session: session
+        ? {
+            name: session.name,
+            startsAt: session.startsAt.toISOString(),
+            endsAt: session.endsAt.toISOString(),
+          }
+        : null,
+      ...row!,
     };
   }
 

@@ -1,8 +1,7 @@
-import type { Archive, ChurchEvent } from '@church/api-contract';
-import { useState } from 'react';
+import type { Archive, ChurchEvent, ReportDate } from '@church/api-contract';
 import { urlFor, useAction, useApi } from '../api';
 import { ErrorBanner, Loaded, TableBones } from '../components/ui';
-import { dateOf, dateTime } from '../lib';
+import { dateTime, longDate } from '../lib';
 import { Link } from 'react-router';
 import { ReportTemplates } from './EventReport';
 import { mayAt } from './shared';
@@ -27,53 +26,95 @@ export const ReportsTab = ({ event }: { event: ChurchEvent }) => (
             </Link>
           </section>
         )}
-        <div className="columns">
-          {!event.recurring && <Attendance event={event} />}
-          <VolunteerReport event={event} />
-        </div>
+        <Downloads event={event} />
+        {!event.recurring && <SavedCopies event={event} />}
         {!event.recurring && <ReportTemplates event={event} />}
       </>
     )}
   </>
 );
 
-function VolunteerReport({ event }: { event: ChurchEvent }) {
-  const [week, setWeek] = useState(() => dateOf(new Date().toISOString()));
+/** Only dates where someone checked in or served, newest first, each with its own files. */
+function Downloads({ event }: { event: ChurchEvent }) {
   const params = { id: event.id };
+  const dates = useApi<ReportDate[]>('reportDates', params);
+  const files = (session?: string) => (
+    <div className="actions">
+      <a className="button" href={urlFor('attendanceCsv', params, { session })} download>
+        Attendance
+      </a>
+      <a className="button" href={urlFor('volunteersCsv', params, { session })} download>
+        Volunteers
+      </a>
+      <Link
+        className="button primary"
+        to={`/events/${event.id}/summary${session ? `?session=${session}` : ''}`}
+        target="_blank"
+      >
+        Head count PDF
+      </Link>
+    </div>
+  );
   return (
     <section className="panel">
-      <h2>Volunteers</h2>
-      <p>Who serves at each {event.recurring ? 'date' : 'session'}, past and coming. Opens in Excel.</p>
-      {event.recurring && (
-        <div className="filters">
-          <label>
-            Any day in the week
-            <input type="date" value={week} onChange={(e) => e.target.value && setWeek(e.target.value)} />
-          </label>
-          <a className="button primary" href={urlFor('volunteersCsv', params, { week })} download>
-            Download that week
-          </a>
-        </div>
-      )}
-      <a className="button" href={urlFor('volunteersCsv', params)} download>
-        {event.recurring ? 'Download every date' : 'Download volunteer report'}
-      </a>
+      <h2>Reports by date</h2>
+      <p>
+        Attendance and volunteers open in Excel. The head count is one page of male, female and first-timers,
+        to print or save as a PDF.
+      </p>
+      <Loaded
+        of={dates}
+        skeleton={<TableBones cols={['Date', 'Checked in', 'Volunteers', 'Download']} rows={3} />}
+      >
+        {(list) =>
+          list.length ? (
+            <table className="report-dates">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Checked in</th>
+                  <th>Volunteers</th>
+                  <th>Download</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.length > 1 && (
+                  <tr>
+                    <td data-label="Date">
+                      <strong>Every date</strong>
+                    </td>
+                    <td data-label="Checked in">{list.reduce((n, d) => n + d.attended, 0)}</td>
+                    <td data-label="Volunteers">{list.reduce((n, d) => n + d.volunteers, 0)}</td>
+                    <td data-label="Download">{files()}</td>
+                  </tr>
+                )}
+                {list.map((d) => (
+                  <tr key={d.sessionId}>
+                    <td data-label="Date">
+                      {longDate(d.startsAt)}
+                      {d.name && <span className="hint"> · {d.name}</span>}
+                    </td>
+                    <td data-label="Checked in">{d.attended}</td>
+                    <td data-label="Volunteers">{d.volunteers}</td>
+                    <td data-label="Download">{files(d.sessionId)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p>Nothing yet: dates appear here once someone checks in or is assigned to serve.</p>
+          )
+        }
+      </Loaded>
     </section>
   );
 }
 
-function Attendance({ event }: { event: ChurchEvent }) {
+function SavedCopies({ event }: { event: ChurchEvent }) {
   const params = { id: event.id };
   const save = useAction('createArchive');
   return (
     <>
-      <section className="panel">
-        <h2>Attendance</h2>
-        <p>Everyone who registered or attended, with times. Opens in Excel.</p>
-        <a className="button primary" href={urlFor('attendanceCsv', params)} download>
-          Download attendance report
-        </a>
-      </section>
       <section className="panel">
         <h2>Saved attendance copies</h2>
         <p>A copy is saved by itself after check-in closes. Save another one if you correct records later.</p>
