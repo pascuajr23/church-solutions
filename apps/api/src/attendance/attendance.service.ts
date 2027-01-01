@@ -122,7 +122,12 @@ export class AttendanceService {
           [sessionId, attendeeId],
         );
         if (admitted)
-          throw new AppError('DUPLICATE_CHECKIN', { displayName, checkedInAt: admitted.checkedInAt });
+          throw new AppError('DUPLICATE_CHECKIN', {
+            displayName,
+            checkedInAt: admitted.checkedInAt,
+            attendeeId,
+            inRoom: await this.inRoom(q, eventId, attendeeId),
+          });
         throw new AppError('NOT_REGISTERED', { displayName, attendeeId });
       }
       const record = await this.insert(q, eventId, attendeeId, {
@@ -135,11 +140,42 @@ export class AttendanceService {
         key: key?.slice(0, 100),
       });
       const checkedInAt = record.checkedInAt.toISOString();
-      if (record.repeated) throw new AppError('DUPLICATE_CHECKIN', { displayName, checkedInAt });
+      if (record.repeated)
+        throw new AppError('DUPLICATE_CHECKIN', {
+          displayName,
+          checkedInAt,
+          attendeeId,
+          inRoom: await this.inRoom(q, eventId, attendeeId),
+        });
+      // At an event with check-out, a child checked in here can only leave with an adult allowed to take them.
+      await q(
+        `INSERT INTO kid_checkins (id, event_id, session_id, child_id, room, dropped_by, dropped_staff)
+         SELECT $1, e.id, $3, a.id, COALESCE($5, 'Check-in'), COALESCE($6, a.guardian_attendee_id, a.id), $7
+         FROM events e, attendees a WHERE e.id = $2 AND e.checkout AND a.id = $4
+           AND a.birth_date > current_date - make_interval(years => (SELECT pickup_min_age FROM settings))
+           AND NOT EXISTS (SELECT 1 FROM kid_checkins k WHERE k.event_id = e.id AND k.child_id = a.id AND k.picked_at IS NULL)`,
+        [
+          uuidv7(),
+          eventId,
+          sessionId,
+          attendeeId,
+          body.stationLabel || null,
+          ctx.actor.attendeeId ?? null,
+          ctx.actor.id,
+        ],
+      );
       if (body.overrideReason)
         await audit(q, ctx, 'attendance.override', 'attendance', record.id, { reason: body.overrideReason });
       return { status: 'CHECKED_IN', displayName, checkedInAt };
     });
+  }
+
+  private async inRoom(q: Query, eventId: string, attendeeId: string) {
+    const rows = await q(
+      'SELECT 1 FROM kid_checkins WHERE event_id = $1 AND child_id = $2 AND picked_at IS NULL',
+      [eventId, attendeeId],
+    );
+    return rows.length > 0;
   }
 
   async search(eventId: string, term = '', sessionId = ''): Promise<CheckInMatch[]> {

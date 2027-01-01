@@ -47,6 +47,27 @@ export class PortalController {
     return this.portal.addPickup(ctx, id, body);
   }
 
+  @Route('listPickups')
+  pickups(@Param('id') id: string) {
+    return this.portal.pickups(id);
+  }
+
+  @Route('staffAddPickup')
+  async staffAddPickup(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'addPickup'>) {
+    await this.portal.addPickup(ctx, id, body, true);
+    return this.portal.pickups(id);
+  }
+
+  @Route('staffRemovePickup')
+  async staffRemovePickup(
+    @Context() ctx: Ctx,
+    @Param('id') id: string,
+    @Body() body: Parsed<'removePickup'>,
+  ) {
+    await this.portal.removePickup(ctx, id, body.attendeeId, true);
+    return this.portal.pickups(id);
+  }
+
   @Route('removePickup')
   removePickup(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'removePickup'>) {
     return this.portal.removePickup(ctx, id, body.attendeeId);

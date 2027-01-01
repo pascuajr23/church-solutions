@@ -1,5 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { FamilyChild, MissingMember, MyProfile, Parsed, PortalNotice } from '@church/api-contract';
+import type {
+  FamilyChild,
+  MissingMember,
+  MyProfile,
+  Parsed,
+  Pickup,
+  PortalNotice,
+} from '@church/api-contract';
 import { AttendeesService } from '../attendees/attendees.service.js';
 import { audit } from '../lib/audit.js';
 import { Db } from '../lib/db.js';
@@ -112,6 +119,24 @@ export class PortalService {
     );
   }
 
+  /** Who may take a child, for their record in People. */
+  pickups(childId: string) {
+    return this.db.query<Pickup>(
+      `SELECT a.id AS attendee_id, a.first_name || ' ' || a.last_name AS name, a.church_id, p.relation
+       FROM pickup_people p JOIN attendees a ON a.id = p.attendee_id WHERE p.child_id = $1 ORDER BY p.added_at`,
+      [childId],
+    );
+  }
+
+  private async anyChild(q: Parameters<Parameters<Db['tx']>[0]>[0], childId: string) {
+    const [child] = await q<{ firstName: string }>(
+      `SELECT first_name FROM attendees WHERE id = $1 AND status = 'active'`,
+      [childId],
+    );
+    if (!child) throw new AppError('NOT_FOUND');
+    return child;
+  }
+
   private async ownChild(q: Parameters<Parameters<Db['tx']>[0]>[0], ctx: Ctx, childId: string) {
     const [child] = await q<{ firstName: string }>(
       `SELECT first_name FROM attendees WHERE id = $1 AND guardian_attendee_id = $2 AND status = 'active'`,
@@ -121,12 +146,14 @@ export class PortalService {
     return child;
   }
 
-  async addPickup(ctx: Ctx, childId: string, body: Parsed<'addPickup'>) {
+  /** Staff may name pickups for a child too, for families who do not use the app. The route checks their right to the child's record. */
+  async addPickup(ctx: Ctx, childId: string, body: Parsed<'addPickup'>, staff = false) {
     rateLimit('pickup', ctx.actor.id, 20);
     await this.db.tx(async (q) => {
-      const child = await this.ownChild(q, ctx, childId);
+      const child = staff ? await this.anyChild(q, childId) : await this.ownChild(q, ctx, childId);
       const person = await this.attendees.resolve(q, body.churchId);
-      if (person.id === childId || person.id === ctx.actor.attendeeId) throw new AppError('ID_NOT_FOUND');
+      if (person.id === childId || (!staff && person.id === ctx.actor.attendeeId))
+        throw new AppError('ID_NOT_FOUND');
       // Checked when they are authorized. Changing the setting later does not remove anyone.
       const [{ pickupMinAge }] = await q<{ pickupMinAge: number }>('SELECT pickup_min_age FROM settings');
       if (ageOn(person.birthDate) < pickupMinAge!) throw new AppError('TOO_YOUNG');
@@ -148,9 +175,10 @@ export class PortalService {
     return this.family(ctx);
   }
 
-  async removePickup(ctx: Ctx, childId: string, attendeeId: string) {
+  async removePickup(ctx: Ctx, childId: string, attendeeId: string, staff = false) {
     await this.db.tx(async (q) => {
-      await this.ownChild(q, ctx, childId);
+      if (staff) await this.anyChild(q, childId);
+      else await this.ownChild(q, ctx, childId);
       const gone = await q(
         'DELETE FROM pickup_people WHERE child_id = $1 AND attendee_id = $2 RETURNING child_id',
         [childId, attendeeId],

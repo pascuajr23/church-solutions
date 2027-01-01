@@ -74,7 +74,7 @@ export class SettingsService {
     return this.db
       .tx(async (q) => {
         const [before] = await q<Branch>(
-          'SELECT name, address, contact, dgroup_warning_months, is_active, kind, parent_id FROM branches WHERE id = $1 FOR UPDATE',
+          'SELECT name, code, address, contact, dgroup_warning_months, is_active, kind, parent_id FROM branches WHERE id = $1 FOR UPDATE',
           [id],
         );
         if (!before) throw new AppError('NOT_FOUND');
@@ -83,14 +83,20 @@ export class SettingsService {
           kind: body.kind ?? before.kind,
           parentId: body.parentId ?? before.parentId,
         };
-        const placed =
-          next.isActive !== before.isActive || next.kind !== before.kind || next.parentId !== before.parentId;
+        const moved = next.kind !== before.kind || next.parentId !== before.parentId;
         // The place someone manages is itself placed by whoever manages the one above it.
         if (
-          placed &&
+          moved &&
           (before.kind === 'church' ||
             !access.can('branch.manage', before.parentId) ||
             !access.can('branch.manage', next.parentId))
+        )
+          throw new AppError('FORBIDDEN');
+        // A satellite administrator may take the satellites under theirs out of use, but not their own.
+        if (
+          next.isActive !== before.isActive &&
+          (before.kind === 'church' ||
+            !(access.can('branch.manage', before.parentId) || access.can('branch.settings', before.parentId)))
         )
           throw new AppError('FORBIDDEN');
         if (next.kind === 'hub' && before.kind === 'satellite') {
@@ -102,7 +108,7 @@ export class SettingsService {
             });
         }
         await q(
-          `UPDATE branches SET name = $2, address = $3, contact = $4, dgroup_warning_months = $5, is_active = $6, kind = $7, parent_id = $8 WHERE id = $1`,
+          `UPDATE branches SET name = $2, address = $3, contact = $4, dgroup_warning_months = $5, is_active = $6, kind = $7, parent_id = $8, code = $9 WHERE id = $1`,
           [
             id,
             body.name,
@@ -112,11 +118,34 @@ export class SettingsService {
             next.isActive,
             next.kind,
             next.parentId,
+            body.code ?? before.code,
           ],
         );
         if (next.kind === 'satellite' && before.kind === 'hub')
           await q('SELECT add_default_ministries($1)', [id]);
         await audit(q, ctx, 'branch.updated', 'branch', id, { before, after: body });
+      })
+      .finally(() => this.auth.branchesChanged());
+  }
+
+  /** Only for a place nobody uses yet: people, events, groups or places under it keep it, so take it out of use instead. */
+  async deleteBranch(ctx: Ctx, id: string) {
+    if (!ctx.actor.access.canEverywhere('branch.manage')) throw new AppError('FORBIDDEN');
+    await this.db
+      .tx(async (q) => {
+        const [before] = await q<Branch>('SELECT name, code, kind, parent_id FROM branches WHERE id = $1', [
+          id,
+        ]);
+        if (!before || before.kind === 'church') throw new AppError('NOT_FOUND');
+        try {
+          await q('SELECT delete_branch($1)', [id]);
+        } catch (e) {
+          if ((e as { code?: string }).code !== '23503') throw e;
+          throw new AppError('CONFLICT', {
+            title: `${before.name} still has people, events, groups or places under it. Take it out of use instead.`,
+          });
+        }
+        await audit(q, ctx, 'branch.deleted', 'branch', id, { before });
       })
       .finally(() => this.auth.branchesChanged());
   }

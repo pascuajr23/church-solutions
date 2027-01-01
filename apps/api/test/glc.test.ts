@@ -256,3 +256,30 @@ test('classes show in the calendar of their heads and students only, and finishi
   ok(await head.client.post(`/glc/classes/${id}/status`, { status: 'cancelled' }));
   assert.equal(await seen(head.client), 0);
 });
+
+test('an administrator writes down a course someone finished before the app, and takes it back', async () => {
+  const p = await someone();
+  const glc = async () =>
+    ok(await w.admin.get(`/attendees/${p.id}`)).glc as { status: string; completedAt: string }[];
+  expectError(
+    await outsider.client.send('PUT', `/attendees/${p.id}/glc`, { courseId, finished: true }),
+    'NOT_FOUND',
+  );
+  ok(
+    await w.admin.send('PUT', `/attendees/${p.id}/glc`, {
+      courseId,
+      finished: true,
+      finishedOn: '2024-05-01',
+    }),
+  );
+  const [done] = await glc();
+  assert.equal(done!.status, 'completed');
+  assert.ok(done!.completedAt.startsWith('2024-05-01T04:00'));
+  const found = ok(await w.admin.get('/attendees?show=glc-done')).items.map((a: { id: string }) => a.id);
+  assert.ok(found.includes(p.id));
+  // It is no class anyone runs.
+  const classes = ok(await w.admin.get('/glc/classes?when=past')) as { name: string }[];
+  assert.ok(!classes.some((c) => c.name.includes('before the app')));
+  ok(await w.admin.send('PUT', `/attendees/${p.id}/glc`, { courseId, finished: false }));
+  assert.deepEqual(await glc(), []);
+});

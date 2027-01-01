@@ -646,6 +646,19 @@ dd {
   left: auto;
   right: 0;
 }
+/* The account menu is short, so it shows whole; only long lists such as the satellites scroll. */
+.account .popover ul {
+  max-height: none;
+  overflow: visible;
+}
+.popover li button.sign-out {
+  margin-top: 0.25rem;
+  color: #fff;
+  background: var(--ink);
+}
+.popover li button.sign-out:hover {
+  background: #000;
+}
 .account-who {
   display: grid;
   border-bottom: 1px solid var(--line);
@@ -2179,4 +2192,15 @@ th.num {
 }
 .table-scroll {
   overflow-x: auto;
+}
+
+.share-card {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  max-width: 32rem;
+  padding: 1rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 20px;
 }

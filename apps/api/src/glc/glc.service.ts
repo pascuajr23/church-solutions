@@ -62,11 +62,57 @@ export class GlcService {
     });
   }
 
+  /** Finished before the app, or taken back: the person's other classes stay as they are. */
+  recordFinished(ctx: Ctx, attendeeId: string, body: Parsed<'recordGlc'>) {
+    return this.db.tx(async (q) => {
+      const [person] = await q<{ branchId: string }>(
+        `SELECT branch_id FROM attendees WHERE id = $1 AND status = 'active'`,
+        [attendeeId],
+      );
+      const [course] = await q<{ name: string }>('SELECT name FROM glc_courses WHERE id = $1', [
+        body.courseId,
+      ]);
+      if (!person || !course) throw new AppError('NOT_FOUND');
+      let [record] = await q<{ id: string }>(
+        'SELECT id FROM glc_classes WHERE is_record AND course_id = $1 AND branch_id = $2',
+        [body.courseId, person.branchId],
+      );
+      if (!record && body.finished) {
+        record = { id: uuidv7() };
+        await q(
+          `INSERT INTO glc_classes (id, course_id, branch_id, name, status, is_record, created_by)
+           VALUES ($1, $2, $3, $4, 'finished', true, $5)`,
+          [
+            record.id,
+            body.courseId,
+            person.branchId,
+            `${course.name}, finished before the app`,
+            ctx.actor.id,
+          ],
+        );
+      }
+      if (body.finished)
+        await q(
+          // Noon in Manila, so the day shows the same everywhere.
+          `INSERT INTO glc_enrollments (class_id, attendee_id, status, completed_at)
+           VALUES ($1, $2, 'completed', COALESCE(($3::date + time '12:00') AT TIME ZONE 'Asia/Manila', now()))
+           ON CONFLICT (class_id, attendee_id) DO UPDATE SET status = 'completed', completed_at = EXCLUDED.completed_at`,
+          [record!.id, attendeeId, body.finishedOn ?? null],
+        );
+      else if (record)
+        await q('DELETE FROM glc_enrollments WHERE class_id = $1 AND attendee_id = $2', [
+          record.id,
+          attendeeId,
+        ]);
+      await audit(q, ctx, 'glc.recorded', 'attendee', attendeeId, { after: body });
+    });
+  }
+
   /** A class stays under "now" until someone finishes it, also after its last session. */
   list(ctx: Ctx, when?: string) {
     const past = when === 'past';
     return this.db.query<GlcClassSummary>(
-      `${CLASS} ${FROM} WHERE c.branch_id = ANY($1) AND ${past ? "c.status <> 'open'" : "c.status = 'open'"}
+      `${CLASS} ${FROM} WHERE c.branch_id = ANY($1) AND NOT c.is_record AND ${past ? "c.status <> 'open'" : "c.status = 'open'"}
        ORDER BY ${past ? 's.ends_at DESC' : 'COALESCE(s.next_at, s.ends_at)'}, c.id LIMIT 1000`,
       [ctx.actor.access.units('glc.manage')],
     );

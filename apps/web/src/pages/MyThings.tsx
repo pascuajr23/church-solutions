@@ -6,14 +6,12 @@ import type {
   MissingMember,
   MyProfile,
   PortalNotice,
-  Room,
-  RoomBooking,
 } from '@church/api-contract';
 import { type FormEvent, useState } from 'react';
 import { Link } from 'react-router';
 import { useAction, useApi } from '../api';
-import { Banner, ErrorBanner, Field, Loaded, Status } from '../components/ui';
-import { dateRange, dateTime, fieldText, fromInput, shortDate } from '../lib';
+import { Banner, ErrorBanner, Field, Loaded } from '../components/ui';
+import { dateTime, fieldText, shortDate } from '../lib';
 import '../people.css';
 
 /** The signed-in person's own things, shown with their serving on the events page. */
@@ -188,79 +186,6 @@ function Child({ child }: { child: FamilyChild }) {
   );
 }
 
-export function Bookings() {
-  const rooms = useApi<Room[]>('listRooms');
-  const mine = useApi<RoomBooking[]>('myBookings');
-  const [roomId, setRoomId] = useState('');
-  const request = useAction('requestBooking');
-  const cancel = useAction('cancelBooking');
-  if (!rooms.data?.length) return null;
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const target = e.currentTarget;
-    const form = new FormData(target);
-    request.mutate(
-      {
-        params: { id: roomId || rooms.data![0]!.id },
-        body: {
-          title: fieldText(form, 'title'),
-          startsAt: fromInput(fieldText(form, 'startsAt')),
-          endsAt: fromInput(fieldText(form, 'endsAt')),
-        },
-      },
-      { onSuccess: () => target.reset() },
-    );
-  };
-  return (
-    <section className="panel">
-      <h2>Room bookings</h2>
-      {!!mine.data?.length && (
-        <ul className="bookings">
-          {mine.data.map((b) => (
-            <li key={b.id}>
-              <strong>{b.title}</strong> · {b.roomName} · {dateRange(b.startsAt, b.endsAt)}{' '}
-              <Status value={b.status} />
-              {['requested', 'approved'].includes(b.status) && (
-                <button
-                  className="link"
-                  disabled={cancel.isPending}
-                  onClick={() => cancel.mutate({ params: { id: b.id } })}
-                >
-                  Cancel
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      <form onSubmit={submit}>
-        <div className="field">
-          <label htmlFor="booking-room">Room</label>
-          <select id="booking-room" value={roomId} onChange={(e) => setRoomId(e.target.value)}>
-            {rooms.data.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name} ({r.satelliteName}
-                {r.seats ? `, ${r.seats} seats` : ''})
-              </option>
-            ))}
-          </select>
-        </div>
-        <Field label="What for" name="title" required error={request.error} />
-        <Field label="From" name="startsAt" type="datetime-local" required error={request.error} />
-        <Field label="Until" name="endsAt" type="datetime-local" required error={request.error} />
-        <button className="primary" disabled={request.isPending}>
-          Ask to book
-        </button>
-        {request.isSuccess && (
-          <Banner tone="good">Sent. You will get a notice here when it is decided.</Banner>
-        )}
-        <ErrorBanner error={request.error} />
-      </form>
-    </section>
-  );
-}
-
-/** For D-group leaders: members who have been away, so they can reach out. Hidden when nobody is. */
 export function Missing() {
   const missing = useApi<MissingMember[]>('myMissing');
   if (!missing.data?.length) return null;

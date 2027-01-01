@@ -21,7 +21,16 @@ interface Row {
   name: string;
   hint: string;
   badges: [tone: string, text: string][];
+  /** The colour of the dot before the name: where they are in church life, at a glance. */
+  stage: keyof typeof STAGES;
 }
+const STAGES = {
+  none: 'Not in a D-group yet',
+  dgroup: 'In a D-group, not serving yet',
+  serving: 'In a D-group and serving',
+  serves: 'Serving, not in a D-group',
+  inactive: 'Inactive',
+};
 /** The choices about D-groups, which open that part of a person and show when they last came. */
 const DGROUP = [
   'leaders',
@@ -35,11 +44,21 @@ const DGROUP = [
 function rowOf(a: Attendee, dgroups: boolean): Row {
   const badges: Row['badges'] = [];
   if (a.status !== 'active') badges.push(['bad', a.status === 'erased' ? 'Erased' : 'Inactive']);
-  if (a.ministries.length) badges.push(['plain', 'Volunteer']);
   if (a.isMinor && a.guardian && !a.guardian.verifiedAt) badges.push(['warn', 'Consent to confirm']);
+  const serving = a.ministries.length > 0;
   return {
     id: a.id,
     name: `${a.firstName} ${a.lastName}`,
+    stage:
+      a.status !== 'active'
+        ? 'inactive'
+        : a.dgroup
+          ? serving
+            ? 'serving'
+            : 'dgroup'
+          : serving
+            ? 'serves'
+            : 'none',
     hint: [
       a.churchId,
       a.otherSatellite,
@@ -89,14 +108,14 @@ function PeopleList({ openId }: { openId?: string }) {
       <div className="title-row">
         <Headline>Our people</Headline>
         {can('attendee.create') && (
-          <>
+          <div className="actions">
             <Link className="button" to="/attendees/import">
               Import
             </Link>
             <Link className="button primary" to="/attendees/new">
               Add person
             </Link>
-          </>
+          </div>
         )}
       </div>
       <div className="filters">
@@ -125,6 +144,16 @@ function PeopleList({ openId }: { openId?: string }) {
           </select>
         </label>
       </div>
+      {!openId && (
+        <ul className="stages" aria-label="What the dots mean">
+          {Object.entries(STAGES).map(([key, text]) => (
+            <li key={key}>
+              <span className={`dot ${key}`} aria-hidden="true" />
+              {text}
+            </li>
+          ))}
+        </ul>
+      )}
       <ErrorBanner error={list.error} />
       {list.isPending && <Skeleton lines={7} />}
       {list.data?.length === 0 && (
@@ -144,9 +173,16 @@ function PeopleList({ openId }: { openId?: string }) {
                 state={dgroups ? { tab: 'D-group' } : undefined}
                 aria-current={p.id === openId ? 'page' : undefined}
               >
+                <span
+                  className={`dot ${p.stage}`}
+                  title={STAGES[p.stage]}
+                  aria-label={STAGES[p.stage]}
+                  role="img"
+                />
                 <span className="who">
                   <strong>{p.name}</strong>
-                  <span className="hint">{p.hint}</span>
+                  {/* Beside an open record the list is names only, so it stays easy to scan. */}
+                  {!openId && <span className="hint">{p.hint}</span>}
                 </span>
                 {p.badges.map(([tone, text]) => (
                   <span key={text} className={`status ${tone}`}>

@@ -12,6 +12,42 @@ export class VolunteersController {
     return this.volunteers.list(id);
   }
 
+  @Route('listTeams')
+  teams(@Param('id') id: string) {
+    return this.volunteers.teams(id);
+  }
+
+  @Route('createTeam')
+  createTeam(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'saveTeam'>) {
+    return this.volunteers.saveTeam(ctx, id, null, body);
+  }
+
+  @Route('updateTeam')
+  updateTeam(
+    @Context() ctx: Ctx,
+    @Param('id') id: string,
+    @Param('teamId') teamId: string,
+    @Body() body: Parsed<'saveTeam'>,
+  ) {
+    return this.volunteers.saveTeam(ctx, id, teamId, body);
+  }
+
+  @Route('deleteTeam')
+  async deleteTeam(@Context() ctx: Ctx, @Param('id') id: string, @Param('teamId') teamId: string) {
+    await this.volunteers.deleteTeam(ctx, id, teamId);
+    return {};
+  }
+
+  @Route('applyTeam')
+  applyTeam(
+    @Context() ctx: Ctx,
+    @Param('id') id: string,
+    @Param('teamId') teamId: string,
+    @Body() body: Parsed<'applyTeam'>,
+  ) {
+    return this.volunteers.applyTeam(ctx, id, teamId, body);
+  }
+
   @Route('buildRotation')
   rotation(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'buildRotation'>) {
     return this.volunteers.buildRotation(ctx, id, body);

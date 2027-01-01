@@ -489,3 +489,50 @@ test('registering oneself takes the QR code, not a typed Church ID', async () =>
   assert.equal((await people.resolveScanned(db.query, p.token)).id, p.id);
   await assert.rejects(people.resolveScanned(db.query, p.churchId), { code: 'SCAN_REQUIRED' });
 });
+
+test('ID letters can change without changing IDs given; only an empty place can be deleted, by a system administrator', async () => {
+  const d = await w.place('Delta', 'DDD', 'satellite', a);
+  const someone = await newPerson(d);
+  const details = { name: 'Delta', dgroupWarningMonths: 3 };
+  ok(await w.admin.send('PATCH', `/branches/${d}`, { ...details, code: 'dlt' }));
+  const later = await newPerson(d);
+  assert.ok(someone.churchId.startsWith('DDD-'));
+  assert.ok(later.churchId.startsWith('DLT-'));
+  assert.equal(ok(await w.admin.get(`/attendees/${someone.id}`)).churchId, someone.churchId);
+
+  // A satellite administrator takes places under theirs out of use, but cannot move or delete them.
+  ok(await adminA.client.send('PATCH', `/branches/${d}`, { ...details, isActive: false }));
+  expectError(await adminA.client.send('PATCH', `/branches/${d}`, { ...details, parentId: b }), 'FORBIDDEN');
+  expectError(
+    await adminA.client.send('PATCH', `/branches/${a}`, {
+      name: 'Alpha',
+      dgroupWarningMonths: 3,
+      isActive: false,
+    }),
+    'FORBIDDEN',
+  );
+  expectError(await adminA.client.post(`/branches/${d}/delete`), 'FORBIDDEN');
+  expectError(await hubAdmin.client.post(`/branches/${d}/delete`), 'FORBIDDEN');
+
+  // People keep it; an empty one goes, and its history moves up.
+  expectError(await w.admin.post(`/branches/${d}/delete`), 'CONFLICT');
+  const empty = await w.place('Echo', 'EEE', 'satellite', a);
+  ok(await w.admin.post(`/branches/${empty}/delete`));
+  const { rows } = await w.owner.query('SELECT 1 FROM branches WHERE id = $1', [empty]);
+  assert.equal(rows.length, 0);
+});
+
+test('a person has one email: changing it on their record changes how they sign in, and back', async () => {
+  const staff = await w.staff('Volunteer', { home: a });
+  const q = (sql: string, params: unknown[]) => w.owner.query(sql, params).then((r) => r.rows);
+  const [{ attendee_id: id }] = await q('SELECT attendee_id FROM users WHERE email = $1', [staff.email]);
+  await q('UPDATE attendees SET email = $2 WHERE id = $1', [id, 'New.Address@example.test']);
+  const [user] = await q('SELECT email FROM users WHERE attendee_id = $1', [id]);
+  assert.equal(user.email, 'new.address@example.test');
+  await q('UPDATE users SET email = $2 WHERE attendee_id = $1', [id, 'other@example.test']);
+  const [record] = await q('SELECT email FROM attendees WHERE id = $1', [id]);
+  assert.equal(record.email, 'other@example.test');
+  // Clearing it on the record keeps the sign-in email there.
+  await q('UPDATE attendees SET email = NULL WHERE id = $1', [id]);
+  assert.equal((await q('SELECT email FROM attendees WHERE id = $1', [id]))[0].email, 'other@example.test');
+});

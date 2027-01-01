@@ -110,12 +110,56 @@
 .split.has-open .split-list :is(h1, .headline) {
   font-size: 2.1rem;
 }
-.people .title-row > .button {
+.people .title-row > .actions {
   width: auto;
 }
 .people-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+  /* Every card as tall as the tallest, so the grid reads as one. */
+  grid-auto-rows: 1fr;
+  gap: 0.5rem;
+}
+.split.has-open .people-list {
+  grid-auto-rows: auto;
+}
+.people-list .dot {
+  flex: none;
+}
+.dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--stone-deep);
+}
+.dot.none {
+  background: #e07a1f;
+}
+.dot.dgroup {
+  background: #3b82c4;
+}
+.dot.serving {
+  background: #2f8f5b;
+}
+.dot.serves {
+  background: #8a5cc2;
+}
+.dot.inactive {
+  background: #b9b3a8;
+}
+.stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+.stages li {
+  display: flex;
+  align-items: center;
   gap: 0.5rem;
 }
 .people-list a {

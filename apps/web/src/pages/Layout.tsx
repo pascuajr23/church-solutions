@@ -117,7 +117,7 @@ function AccountMenu({ heads }: { heads: boolean }) {
                 </li>
               ))}
             <li>
-              <button disabled={logout.isPending} onClick={() => logout.mutate({})}>
+              <button className="sign-out" disabled={logout.isPending} onClick={() => logout.mutate({})}>
                 Sign out
               </button>
             </li>

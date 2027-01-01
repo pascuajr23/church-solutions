@@ -7,6 +7,12 @@ import { GlcService } from './glc.service.js';
 export class GlcController {
   constructor(@Inject(GlcService) private readonly glc: GlcService) {}
 
+  @Route('recordGlc')
+  async record(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'recordGlc'>) {
+    await this.glc.recordFinished(ctx, id, body);
+    return {};
+  }
+
   @Route('listGlcCourses')
   courses() {
     return this.glc.courses();

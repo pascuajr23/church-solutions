@@ -175,11 +175,15 @@ export function CardWithActions({
   card,
   churchName,
   children,
+  share = true,
 }: {
   card: Card;
   churchName: string;
   children?: React.ReactNode;
+  /** Staff can hand the card to someone's phone. Off on the page that phone opens. */
+  share?: boolean;
 }) {
+  const [sharing, setSharing] = useState(false);
   return (
     <>
       <IdCard card={card} churchName={churchName} />
@@ -188,8 +192,54 @@ export function CardWithActions({
           {t.saveId}
         </button>
         <button onClick={() => print()}>{t.print}</button>
+        {share && (
+          <button aria-expanded={sharing} onClick={() => setSharing(!sharing)}>
+            Send to their phone
+          </button>
+        )}
         {children}
       </div>
+      {sharing && <ShareCard card={card} />}
     </>
+  );
+}
+
+/**
+ * A QR code they scan with their phone camera, or a link to send them, that opens their card without signing in,
+ * with a button to save it. For parents and others who have no account. The link holds their card, so send it
+ * only to them.
+ */
+function ShareCard({ card }: { card: Card }) {
+  const link = `${location.origin}/id#${card.token}`;
+  const [picture, setPicture] = useState('');
+  const [copied, setCopied] = useState(false);
+  useEffect(() => void QRCode.toDataURL(link, { width: 240, margin: 1 }).then(setPicture), [link]);
+  return (
+    <div className="share-card no-print">
+      <p>
+        Let {card.displayName} scan this with their phone camera. It opens their ID card, which they can save
+        to their phone. The link works like the card itself, so send it only to them.
+      </p>
+      {picture && (
+        <img
+          src={picture}
+          width={240}
+          height={240}
+          alt={`QR code that opens the ID card of ${card.displayName}`}
+        />
+      )}
+      <div className="actions">
+        <button
+          onClick={() =>
+            void navigator.clipboard.writeText(link).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            })
+          }
+        >
+          {copied ? 'Link copied' : 'Copy the link'}
+        </button>
+      </div>
+    </div>
   );
 }

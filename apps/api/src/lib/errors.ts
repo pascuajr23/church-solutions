@@ -28,6 +28,7 @@ const CONSTRAINTS: Record<string, ErrorCode> = {
   one_dgroup: 'ALREADY_IN_DGROUP',
   one_ministry_name: 'MINISTRY_EXISTS',
   one_ministry_role: 'ROLE_TAKEN',
+  one_team_name: 'CONFLICT',
 };
 
 function toAppError(e: unknown): AppError {

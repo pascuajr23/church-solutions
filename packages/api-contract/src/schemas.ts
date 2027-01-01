@@ -114,6 +114,13 @@ export const schemas = {
   }),
   updateBranch: z.object({
     name: text(120),
+    /** New Church IDs only: each ID keeps the prefix it was given. */
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{2,5}$/, 'Use 2 to 5 letters')
+      .optional(),
     address: optionalText(300),
     contact: optionalText(200),
     dgroupWarningMonths: z.number().int().min(1).max(24),
@@ -330,6 +337,17 @@ export const schemas = {
     message: z.string().trim().max(500).optional(),
   }),
   decideJoin: z.object({ approve: z.boolean() }),
+  saveTeam: z.object({
+    name: text(80),
+    members: z.array(z.object({ attendeeId: z.uuid(), role: text(80) })).max(200),
+  }),
+  recordGlc: z.object({
+    courseId: z.uuid(),
+    finished: z.boolean(),
+    /** When they finished, if known. */
+    finishedOn: z.iso.date().nullish(),
+  }),
+  applyTeam: z.object({ sessionIds: z.array(z.uuid()).min(1).max(200) }),
   buildRotation: z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }),
   answerServing: z.object({ accept: z.boolean() }),
   offerSwap: z.object({ attendeeId: z.uuid() }),

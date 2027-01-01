@@ -33,10 +33,13 @@ export function EventList({
   when,
   q: term,
   open,
+  above,
   empty = 'No coming events.',
 }: {
   when: When;
   q: string;
+  /** Shown at the top of the first column, such as the calendar. */
+  above?: ReactNode;
   /** The event that is open next to this list. */
   open?: string;
   empty?: string;
@@ -84,6 +87,7 @@ export function EventList({
   return (
     <div className={open ? 'events-lists' : 'events-lists wide'}>
       <section>
+        {above}
         <h2>{when === 'past' ? 'Past events' : 'Coming events'}</h2>
         {!shown.length && <p>{q ? 'No event matches your search.' : empty}</p>}
         <ul className="day-list">

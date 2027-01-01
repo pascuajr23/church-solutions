@@ -133,6 +133,27 @@ test('only parents and the people they name pick children up, by scanning their 
 
   const titles = ok(await portal.get('/my/notifications')).map((n: { title: string }) => n.title);
   assert.ok(titles.some((t: string) => t.endsWith('was checked out')));
+
+  // The ordinary scanner: one scan checks a child in; scanning again offers check-out, done by scanning an adult.
+  ok(
+    await w.admin.send('PUT', `/events/${event.id}/options`, {
+      registration: false,
+      checkin: true,
+      checkout: true,
+    }),
+  );
+  const scan = { method: 'manual', attendeeId: child.id, stationLabel: 'Kids' };
+  ok(await w.admin.post(`/events/${event.id}/check-ins`, scan));
+  const again = await w.admin.post(`/events/${event.id}/check-ins`, scan);
+  expectError(again, 'DUPLICATE_CHECKIN');
+  assert.equal((again.body as { inRoom?: boolean }).inRoom, true);
+  expectError(
+    await desk.client.post(`${base}/pick-up`, { credential: stranger.token, childIds: [child.id] }),
+    'NOT_A_PICKUP',
+  );
+  ok(await desk.client.post(`${base}/pick-up`, { credential: parent.token, childIds: [child.id] }));
+  const after = await w.admin.post(`/events/${event.id}/check-ins`, scan);
+  assert.equal((after.body as { inRoom?: boolean }).inRoom, false);
   assert.ok(titles.some((t: string) => t.includes('checked in to Kids')));
 
   ok(await portal.post(`/my/family/${child.id}/pickups/remove`, { attendeeId: brother.id }));

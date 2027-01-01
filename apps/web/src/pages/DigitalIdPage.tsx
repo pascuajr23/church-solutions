@@ -18,7 +18,7 @@ export function DigitalIdPage() {
       {data && (
         <>
           <p className="no-print">{t.idHint}</p>
-          <CardWithActions card={data} churchName={churchName} />
+          <CardWithActions card={data} churchName={churchName} share={false} />
         </>
       )}
       {error && (

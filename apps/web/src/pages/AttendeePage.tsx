@@ -1,4 +1,4 @@
-import type { AttendeeDetail, AttendeeSummary, Branch, IssuedId } from '@church/api-contract';
+import type { AttendeeDetail, AttendeeSummary, Branch, IssuedId, Pickup } from '@church/api-contract';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
@@ -93,8 +93,6 @@ function Profile({
             {course.courseName}
           </span>
         )}
-        {person.staffRoles && <span className="status plain">Can sign in</span>}
-        {!erased && person.dgroupLate && <span className="status warn">Not at a D-group lately</span>}
       </p>
       {erased && (
         <Banner tone="info">
@@ -122,6 +120,7 @@ function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => vo
     <>
       {person.isMinor && person.guardian && <GuardianConsent person={person} />}
       {person.isMinor && can('attendee.write') && !person.otherSatellite && <LinkGuardian person={person} />}
+      {person.isMinor && can('attendee.read') && !person.otherSatellite && <Pickups person={person} />}
       <section className={showCard ? 'panel overview has-card' : 'panel overview'}>
         {showCard ? (
           <PersonCard person={person} />
@@ -217,6 +216,65 @@ function LinkGuardian({ person }: { person: AttendeeDetail }) {
       <button disabled={link.isPending}>Link parent</button>
       <ErrorBanner error={link.error} />
     </form>
+  );
+}
+
+/** Besides the parent, who may check a child out, such as a grandparent or an older brother. */
+function Pickups({ person }: { person: AttendeeDetail }) {
+  const can = useCan();
+  const params = { id: person.id };
+  const list = useApi<Pickup[]>('listPickups', params);
+  const add = useAction('staffAddPickup');
+  const remove = useAction('staffRemovePickup');
+  return (
+    <div className="no-print">
+      <h3>May also check {person.firstName} out</h3>
+      {list.data?.length === 0 && <p className="hint">Only the parent, for now.</p>}
+      <ul className="notices">
+        {list.data?.map((p) => (
+          <li key={p.attendeeId}>
+            {p.name} <span className="hint">{p.relation}</span>{' '}
+            {can('attendee.write') && (
+              <button
+                className="link"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate({ params, body: { attendeeId: p.attendeeId } })}
+              >
+                Remove
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {can('attendee.write') && (
+        <form
+          className="inline-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const target = e.currentTarget;
+            const form = new FormData(target);
+            add.mutate(
+              {
+                params,
+                body: { churchId: fieldText(form, 'churchId'), relation: fieldText(form, 'relation') },
+              },
+              { onSuccess: () => target.reset() },
+            );
+          }}
+        >
+          <Field label="Their Church ID" name="churchId" required error={add.error} />
+          <Field
+            label="Who they are"
+            name="relation"
+            required
+            placeholder="Grandmother, Brother"
+            maxLength={60}
+          />
+          <button disabled={add.isPending}>Add</button>
+        </form>
+      )}
+      <ErrorBanner error={add.error ?? remove.error} />
+    </div>
   );
 }
 

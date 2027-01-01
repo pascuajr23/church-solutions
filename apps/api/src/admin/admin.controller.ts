@@ -63,6 +63,12 @@ export class AdminController {
     return {};
   }
 
+  @Route('deleteBranch')
+  async deleteBranch(@Context() ctx: Ctx, @Param('id') id: string) {
+    await this.settings.deleteBranch(ctx, id);
+    return {};
+  }
+
   @Route('listLocations')
   listLocations(@Context() ctx: Ctx) {
     return this.settings.locations(ctx);

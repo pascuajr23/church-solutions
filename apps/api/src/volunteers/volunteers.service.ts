@@ -1,6 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { ERRORS } from '@church/api-contract';
 import type {
   RotationResult,
+  TeamResult,
+  VolunteerTeam,
   SwapOffer,
   EventStatus,
   MyVolunteering,
@@ -66,6 +69,92 @@ const DUTIES: Record<string, Permission[]> = {
 @Injectable()
 export class VolunteersService {
   constructor(@Inject(Db) private readonly db: Db) {}
+
+  async teams(eventId: string): Promise<VolunteerTeam[]> {
+    const rows = await this.db.query<{ id: string; name: string; members: VolunteerTeam['members'] | null }>(
+      `SELECT t.id, t.name, (SELECT json_agg(json_build_object('attendeeId', a.id, 'displayName', a.first_name || ' ' || a.last_name, 'role', m.role)
+           ORDER BY lower(m.role), a.last_name, a.first_name)
+         FROM volunteer_team_members m JOIN attendees a ON a.id = m.attendee_id AND a.status = 'active' WHERE m.team_id = t.id) AS members
+       FROM volunteer_teams t WHERE t.event_id = $1 ORDER BY lower(t.name)`,
+      [eventId],
+    );
+    return rows.map((t) => ({ ...t, members: t.members ?? [] }));
+  }
+
+  /** Saving a team assigns nobody; putting it on dates does. */
+  saveTeam(ctx: Ctx, eventId: string, teamId: string | null, body: Parsed<'saveTeam'>) {
+    return this.db.tx(async (q) => {
+      const id = teamId ?? uuidv7();
+      if (teamId) {
+        const done = await q(
+          'UPDATE volunteer_teams SET name = $3 WHERE id = $1 AND event_id = $2 RETURNING id',
+          [id, eventId, body.name],
+        );
+        if (!done.length) throw new AppError('NOT_FOUND');
+        await q('DELETE FROM volunteer_team_members WHERE team_id = $1', [id]);
+      } else
+        await q('INSERT INTO volunteer_teams (id, event_id, name, created_by) VALUES ($1, $2, $3, $4)', [
+          id,
+          eventId,
+          body.name,
+          ctx.actor.id,
+        ]);
+      for (const m of body.members)
+        await q(
+          `INSERT INTO volunteer_team_members (team_id, attendee_id, role) SELECT $1, id, $3 FROM attendees WHERE id = $2 AND status = 'active'
+           ON CONFLICT (team_id, attendee_id) DO UPDATE SET role = $3`,
+          [id, m.attendeeId, m.role],
+        );
+      await audit(q, ctx, teamId ? 'event.team_changed' : 'event.team_saved', 'event', eventId, {
+        after: { id, ...body },
+      });
+      return { id };
+    });
+  }
+
+  deleteTeam(ctx: Ctx, eventId: string, teamId: string) {
+    return this.db.tx(async (q) => {
+      const done = await q('DELETE FROM volunteer_teams WHERE id = $1 AND event_id = $2 RETURNING name', [
+        teamId,
+        eventId,
+      ]);
+      if (!done.length) throw new AppError('NOT_FOUND');
+      await audit(q, ctx, 'event.team_deleted', 'event', eventId, { before: { id: teamId } });
+    });
+  }
+
+  /** Each member is assigned as if one by one, so the same checks apply; whoever cannot serve is skipped, not forced. */
+  applyTeam(ctx: Ctx, eventId: string, teamId: string, body: Parsed<'applyTeam'>): Promise<TeamResult> {
+    return this.db.tx(async (q) => {
+      const [team] = await this.teamsOf(q, eventId, teamId);
+      if (!team) throw new AppError('NOT_FOUND');
+      const result: TeamResult = { assigned: 0, skipped: [] };
+      for (const m of team.members) {
+        try {
+          await this.assignIn(q, ctx, eventId, {
+            attendeeId: m.attendeeId,
+            role: m.role,
+            sessionIds: body.sessionIds,
+          });
+          result.assigned++;
+        } catch (e) {
+          // These are checked before anything is written, so the rest of the team still goes on.
+          if (!(e instanceof AppError) || e.code === 'NOT_FOUND' || e.code === 'INVALID_TRANSITION') throw e;
+          result.skipped.push({ displayName: m.displayName, reason: e.extra.title ?? ERRORS[e.code][1] });
+        }
+      }
+      return result;
+    });
+  }
+
+  private teamsOf(q: Query, eventId: string, teamId: string) {
+    return q<VolunteerTeam>(
+      `SELECT t.id, t.name, COALESCE((SELECT json_agg(json_build_object('attendeeId', a.id, 'displayName', a.first_name || ' ' || a.last_name, 'role', m.role))
+         FROM volunteer_team_members m JOIN attendees a ON a.id = m.attendee_id AND a.status = 'active' WHERE m.team_id = t.id), '[]') AS members
+       FROM volunteer_teams t WHERE t.event_id = $1 AND t.id = $2`,
+      [eventId, teamId],
+    );
+  }
 
   /** Covers the same sessions as the event itself: recurring events go back 30 days. */
   list(eventId: string) {

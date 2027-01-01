@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { createWorld, expectError, ok, type World } from './harness.js';
+import { createWorld, expectError, inHours, ok, person, type World } from './harness.js';
 
 let w: World;
 before(async () => {
@@ -68,4 +68,38 @@ test('a month is filled fairly, each volunteer says yes or no, and they can swap
   assert.deepEqual(after2, [second, third].sort());
   assert.deepEqual(await slotOf(people[2]!), []);
   assert.match(ok(await people[2]!.client.get('/my/notifications'))[0].title, /was taken/);
+});
+
+test('a saved team goes on any dates in one go, and deleting it keeps who serves', async () => {
+  const event = await w.event(w.admin, {
+    sessions: [1, 2, 3].map((d) => ({ startsAt: inHours(24 * d), endsAt: inHours(24 * d + 2) })),
+  });
+  const sessions = ok(await w.admin.get(`/events/${event.id}`)).sessions.map((s: { id: string }) => s.id);
+  const p1 = ok(await w.admin.post('/attendees', person()));
+  const p2 = ok(await w.admin.post('/attendees', person()));
+  const { id } = ok(
+    await w.admin.post(`/events/${event.id}/teams`, {
+      name: 'Music team',
+      members: [
+        { attendeeId: p1.id, role: 'Vocals' },
+        { attendeeId: p2.id, role: 'Drums' },
+      ],
+    }),
+  );
+  expectError(
+    await w.admin.post(`/events/${event.id}/teams`, { name: 'music TEAM', members: [] }),
+    'CONFLICT',
+  );
+  const result = ok(await w.admin.post(`/events/${event.id}/teams/${id}/apply`, { sessionIds: sessions }));
+  assert.deepEqual(result, { assigned: 2, skipped: [] });
+  const serving = async () => (ok(await w.admin.get(`/events/${event.id}/volunteers`)) as unknown[]).length;
+  assert.equal(await serving(), 6);
+  const [team] = ok(await w.admin.get(`/events/${event.id}/teams`));
+  assert.deepEqual(
+    team.members.map((m: { role: string }) => m.role),
+    ['Drums', 'Vocals'],
+  );
+  ok(await w.admin.post(`/events/${event.id}/teams/${id}/delete`));
+  assert.deepEqual(ok(await w.admin.get(`/events/${event.id}/teams`)), []);
+  assert.equal(await serving(), 6);
 });

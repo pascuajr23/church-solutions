@@ -5,9 +5,11 @@ import type {
   IssuedId,
   MinistrySummary,
   RotationResult,
+  TeamResult,
   Volunteer,
   VolunteerNeed,
   VolunteerRequest,
+  VolunteerTeam,
 } from '@church/api-contract';
 import { type FormEvent, useState } from 'react';
 import { useAction, useApi } from '../api';
@@ -22,7 +24,13 @@ import { SessionPicks } from './SessionPicks';
 import { dgroupNote, mayAt, Panes, roomForTwo, SessionTabs, useSession } from './shared';
 import { VolunteerPicker } from './VolunteerPicker';
 
-type Side = { show: 'needs' } | { show: 'card'; card: IssuedId } | { show: 'assign'; role?: string } | null;
+type Side =
+  | { show: 'needs' }
+  | { show: 'teams' }
+  | { show: 'fill' }
+  | { show: 'card'; card: IssuedId }
+  | { show: 'assign'; role?: string }
+  | null;
 /** Named only when the server says that someone comes from another satellite. */
 type Row = Volunteer & { otherSatellite?: string | null };
 
@@ -82,11 +90,15 @@ export function VolunteersTab({ event }: { event: ChurchEvent }) {
         label={
           side?.show === 'needs'
             ? 'Roles needed'
-            : side?.show === 'card'
-              ? 'ID card'
-              : side?.role
-                ? `Assign: ${side.role}`
-                : 'Assign someone'
+            : side?.show === 'teams'
+              ? 'Teams'
+              : side?.show === 'fill'
+                ? 'Fill a month'
+                : side?.show === 'card'
+                  ? 'ID card'
+                  : side?.role
+                    ? `Assign: ${side.role}`
+                    : 'Assign someone'
         }
         onClose={() => open(null)}
         side={
@@ -102,6 +114,10 @@ export function VolunteersTab({ event }: { event: ChurchEvent }) {
                 />
               )}
             </Loaded>
+          ) : side?.show === 'teams' ? (
+            <Teams event={event} sessions={coming} current={session} serving={volunteers.data ?? []} />
+          ) : side?.show === 'fill' ? (
+            <FillMonth eventId={event.id} month={session.startsAt.slice(0, 7)} />
           ) : side?.show === 'card' ? (
             <CardWithActions card={side.card} churchName={churchName} />
           ) : (
@@ -127,8 +143,9 @@ export function VolunteersTab({ event }: { event: ChurchEvent }) {
           </div>
           {editable && (
             <div className="actions no-print">
-              <FillMonth eventId={event.id} month={session.startsAt.slice(0, 7)} />
-              <button onClick={() => open({ show: 'needs' })}>Set roles needed</button>
+              <button onClick={() => open({ show: 'teams' })}>Teams</button>
+              <button onClick={() => open({ show: 'fill' })}>Fill a month</button>
+              <button onClick={() => open({ show: 'needs' })}>Roles needed</button>
               <button className="primary" onClick={() => open({ show: 'assign' })}>
                 Assign someone
               </button>
@@ -469,8 +486,6 @@ function Requests({ event }: { event: ChurchEvent }) {
 /** Fills the month's open slots from the ministry members who do each role. They say yes or no in the app. */
 function FillMonth({ eventId, month }: { eventId: string; month: string }) {
   const fill = useAction<'buildRotation', RotationResult>('buildRotation');
-  const [open, setOpen] = useState(false);
-  if (!open) return <button onClick={() => setOpen(true)}>Fill a month</button>;
   return (
     <form
       className="fill-month"
@@ -487,9 +502,6 @@ function FillMonth({ eventId, month }: { eventId: string; month: string }) {
       <button className="primary" disabled={fill.isPending}>
         Fill open slots
       </button>
-      <button type="button" onClick={() => setOpen(false)}>
-        Close
-      </button>
       <ErrorBanner error={fill.error} />
       {fill.data && (
         <Banner tone={fill.data.short.length ? 'warn' : 'good'}>
@@ -505,6 +517,265 @@ function FillMonth({ eventId, month }: { eventId: string; month: string }) {
           )}
         </Banner>
       )}
+    </form>
+  );
+}
+
+/**
+ * Saved teams, such as the Sunday music team: who serves in which role, put on any dates in one go.
+ * A date can still change afterwards, one person at a time.
+ */
+function Teams({
+  event,
+  sessions,
+  current,
+  serving,
+}: {
+  event: ChurchEvent;
+  sessions: EventSession[];
+  current: EventSession;
+  serving: Row[];
+}) {
+  const teams = useApi<VolunteerTeam[]>('listTeams', { id: event.id });
+  const [editing, setEditing] = useState<VolunteerTeam | 'new' | null>(null);
+  if (editing)
+    return (
+      <TeamForm
+        event={event}
+        team={editing === 'new' ? null : editing}
+        start={serving.filter((v) => v.sessionId === current.id)}
+        onClose={() => setEditing(null)}
+      />
+    );
+  return (
+    <Loaded of={teams}>
+      {(list) => (
+        <>
+          <p className="hint">
+            Save who usually serves together once, then put them on the dates you need. Change any date
+            afterwards.
+          </p>
+          <button className="primary" onClick={() => setEditing('new')}>
+            New team
+          </button>
+          <ul className="team-list">
+            {list.map((t) => (
+              <TeamItem
+                key={t.id}
+                event={event}
+                team={t}
+                sessions={sessions}
+                current={current}
+                onEdit={() => setEditing(t)}
+              />
+            ))}
+          </ul>
+          {!list.length && <p>No teams yet.</p>}
+        </>
+      )}
+    </Loaded>
+  );
+}
+
+function TeamItem({
+  event,
+  team,
+  sessions,
+  current,
+  onEdit,
+}: {
+  event: ChurchEvent;
+  team: VolunteerTeam;
+  sessions: EventSession[];
+  current: EventSession;
+  onEdit: () => void;
+}) {
+  const [dates, setDates] = useState<string[] | null>(null);
+  const apply = useAction<'applyTeam', TeamResult>('applyTeam', () => setDates(null));
+  return (
+    <li>
+      <div className="role-head">
+        <h3>{team.name}</h3>
+        <span className="hint">
+          {team.members.length} {team.members.length === 1 ? 'person' : 'people'}
+        </span>
+        <button className="link" onClick={onEdit}>
+          Edit
+        </button>
+      </div>
+      <p className="hint">
+        {team.members.map((m) => `${m.displayName} (${m.role})`).join(', ') || 'Nobody yet'}
+      </p>
+      {dates ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (dates.length)
+              apply.mutate({ params: { id: event.id, teamId: team.id }, body: { sessionIds: dates } });
+          }}
+        >
+          <fieldset>
+            <legend>Serves on</legend>
+            <SessionPicks
+              event={event}
+              sessions={sessions}
+              current={current}
+              value={dates}
+              onChange={setDates}
+            />
+          </fieldset>
+          <div className="actions">
+            <button className="primary" disabled={apply.isPending || !dates.length}>
+              Put them on these dates
+            </button>
+            <button type="button" onClick={() => setDates(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        sessions.length > 0 &&
+        team.members.length > 0 && (
+          <button
+            onClick={() =>
+              setDates(sessions.some((s) => s.id === current.id) ? [current.id] : [sessions[0]!.id])
+            }
+          >
+            Put on dates
+          </button>
+        )
+      )}
+      <ErrorBanner error={apply.error} />
+      {apply.data && (
+        <Banner tone={apply.data.skipped.length ? 'warn' : 'good'}>
+          <strong>
+            {apply.data.assigned} of {team.members.length} now serve on those dates.
+          </strong>
+          {apply.data.skipped.map((s) => (
+            <p key={s.displayName}>
+              {s.displayName}: {s.reason}
+            </p>
+          ))}
+        </Banner>
+      )}
+    </li>
+  );
+}
+
+type Member = VolunteerTeam['members'][number];
+
+function TeamForm({
+  event,
+  team,
+  start,
+  onClose,
+}: {
+  event: ChurchEvent;
+  team: VolunteerTeam | null;
+  /** Who serves on the open date, to start a new team from. */
+  start: Row[];
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(team?.name ?? '');
+  const [members, setMembers] = useState<Member[]>(team?.members ?? []);
+  const [role, setRole] = useState('');
+  const save = useAction(team ? 'updateTeam' : 'createTeam', onClose);
+  const remove = useAction('deleteTeam', onClose);
+  const params: Record<string, string> = team ? { id: event.id, teamId: team.id } : { id: event.id };
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate({
+          params,
+          body: { name: name.trim(), members: members.map(({ attendeeId, role }) => ({ attendeeId, role })) },
+        });
+      }}
+    >
+      <label>
+        Team name
+        <input
+          required
+          maxLength={80}
+          value={name}
+          placeholder="Sunday music team"
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
+      {!team && start.length > 0 && !members.length && (
+        <button
+          type="button"
+          onClick={() =>
+            setMembers(
+              start.map((v) => ({ attendeeId: v.attendeeId, displayName: v.displayName, role: v.role })),
+            )
+          }
+        >
+          Start from who serves on this date ({start.length})
+        </button>
+      )}
+      <ul className="role-list">
+        {members.map((m) => (
+          <li key={m.attendeeId} className="role-person">
+            <span>
+              <strong>{m.displayName}</strong> <span className="hint">{m.role}</span>
+            </span>
+            <button
+              type="button"
+              className="link"
+              aria-label={`Take ${m.displayName} off the team`}
+              onClick={() => setMembers(members.filter((x) => x.attendeeId !== m.attendeeId))}
+            >
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+      <fieldset>
+        <legend>Add someone</legend>
+        <label>
+          Their role
+          <input
+            list="volunteer-roles"
+            maxLength={80}
+            value={role}
+            placeholder="Vocals"
+            onChange={(e) => setRole(e.target.value)}
+          />
+        </label>
+        {role.trim() ? (
+          <VolunteerPicker
+            cross={mayAt(event)('volunteer.cross')}
+            onPick={(p) =>
+              setMembers([
+                ...members.filter((x) => x.attendeeId !== p.id),
+                { attendeeId: p.id, displayName: `${p.firstName} ${p.lastName}`, role: role.trim() },
+              ])
+            }
+          />
+        ) : (
+          <p className="hint">Type the role first, then find the people who do it.</p>
+        )}
+      </fieldset>
+      <ErrorBanner error={save.error ?? remove.error} />
+      <div className="actions">
+        <button className="primary" disabled={save.isPending}>
+          Save team
+        </button>
+        <button type="button" onClick={onClose}>
+          Cancel
+        </button>
+        {team && (
+          <button
+            type="button"
+            className="link"
+            disabled={remove.isPending}
+            onClick={() => remove.mutate({ params: { id: event.id, teamId: team.id } })}
+          >
+            Delete team
+          </button>
+        )}
+      </div>
     </form>
   );
 }

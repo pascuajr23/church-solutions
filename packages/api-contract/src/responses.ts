@@ -314,6 +314,17 @@ export interface Volunteer {
   answer: 'pending' | 'accepted';
 }
 /** What filling a month did. */
+/** A saved team for an event, put on any dates in one go. */
+export interface VolunteerTeam {
+  id: string;
+  name: string;
+  members: { attendeeId: string; displayName: string; role: string }[];
+}
+export interface TeamResult {
+  assigned: number;
+  /** People left off, with why, to sort out by hand. */
+  skipped: { displayName: string; reason: string }[];
+}
 export interface RotationResult {
   assigned: number;
   /** Slots nobody free could fill, to fill by hand. */
@@ -871,6 +882,8 @@ export interface Problem {
   displayName?: string;
   attendeeId?: string;
   checkedInAt?: string;
+  /** DUPLICATE_CHECKIN at an event with check-out: still in, so scanning an authorized adult checks them out. */
+  inRoom?: boolean;
   /** DUPLICATE_ATTENDEE_CANDIDATES. When canCreate is false, staff must help. */
   candidates?: Candidate[];
   canCreate?: boolean;

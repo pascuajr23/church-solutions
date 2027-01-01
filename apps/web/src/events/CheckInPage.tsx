@@ -17,12 +17,22 @@ interface Result {
   attendeeId?: string;
   sessionId?: string;
   retry?: { scan: Scan; key: string };
+  /** Still in: they leave only with an adult allowed to take them. */
+  leave?: { childId: string; name: string };
 }
 const STATION = 'stationLabel';
 const readStation = () => localStorage.getItem(STATION) ?? '';
 
 function refusal(e: ApiError, scan: Scan, key: string): Result {
-  const { displayName: name, checkedInAt, attendeeId } = e.problem;
+  const { displayName: name, checkedInAt, attendeeId, inRoom } = e.problem;
+  if (e.code === 'DUPLICATE_CHECKIN' && inRoom && attendeeId)
+    return {
+      tone: 'warn',
+      title: 'Already checked in',
+      name,
+      detail: 'Check them out instead? You will scan the adult taking them.',
+      leave: { childId: attendeeId, name: name ?? 'them' },
+    };
   if (e.code === 'DUPLICATE_CHECKIN')
     return {
       tone: 'warn',
@@ -57,6 +67,8 @@ function Kiosk({ event }: { event: ChurchEvent }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [asking, setAsking] = useState<Result | null>(null);
+  /** Checking a child out: the next scan is the adult taking them. */
+  const [leaving, setLeaving] = useState<Result['leave'] | null>(null);
   const [station, setStation] = useState(readStation);
   const totals = useApi<ChurchEvent>('getEvent', params, undefined, 15_000).data ?? event;
   const working = useRef(false);
@@ -75,6 +87,32 @@ function Kiosk({ event }: { event: ChurchEvent }) {
     sessions.find((s) => Date.parse(s.endsAt) > now) ??
     sessions.at(-1)!;
   const sessionId = session.id;
+
+  const checkOut = async (credential: string) => {
+    if (working.current || !leaving) return;
+    working.current = true;
+    setBusy(true);
+    try {
+      await call('nxtgenPickUp', { params, body: { credential, childIds: [leaving.childId] } });
+      setResult({ tone: 'good', title: 'Checked out', name: leaving.name });
+      setLeaving(null);
+    } catch (e) {
+      const error = e instanceof ApiError ? e : new ApiError({});
+      setResult({
+        tone: 'bad',
+        title:
+          error.code === 'NOT_A_PICKUP'
+            ? `This adult may not take ${leaving.name}`
+            : error.code === 'SCAN_REQUIRED'
+              ? 'Scan their ID card, a typed ID is not enough'
+              : error.message,
+        detail: 'Scan a parent or an adult they authorized.',
+      });
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  };
 
   const send = useCallback(
     async (request: Scan, key: string = crypto.randomUUID()) => {
@@ -109,7 +147,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
 
   // Success and duplicates clear themselves. Anything that needs a decision stays until someone acts.
   useEffect(() => {
-    if (!result || result.tone === 'bad') return;
+    if (!result || result.tone === 'bad' || result.leave) return;
     const timer = setTimeout(() => setResult(null), result.tone === 'good' ? 1500 : 2500);
     return () => clearTimeout(timer);
   }, [result]);
@@ -123,7 +161,8 @@ function Kiosk({ event }: { event: ChurchEvent }) {
     e.preventDefault();
     const credential = input.current!.value.trim();
     input.current!.value = '';
-    if (credential) void send({ method: credential.startsWith('CHV1:') ? 'qr' : 'barcode', credential });
+    if (credential && leaving) void checkOut(credential);
+    else if (credential) void send({ method: credential.startsWith('CHV1:') ? 'qr' : 'barcode', credential });
   };
 
   return (
@@ -165,9 +204,18 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         ))}
       </div>
 
+      {leaving && (
+        <div className="result warn" role="status">
+          <p className="result-title">Checking out {leaving.name}</p>
+          <p>Scan the ID card of the parent, or of an adult they authorized, such as an older sibling.</p>
+          <div className="actions">
+            <button onClick={() => setLeaving(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
       {mode === 'scan' && (
         <form onSubmit={submit} className="scan-box">
-          <label htmlFor="credential">Scan or type a Church ID</label>
+          <label htmlFor="credential">{leaving ? "Scan the adult's ID" : 'Scan or type a Church ID'}</label>
           <input
             id="credential"
             ref={input}
@@ -177,18 +225,20 @@ function Kiosk({ event }: { event: ChurchEvent }) {
             placeholder="Ready to scan"
           />
           <button className="primary big" disabled={busy}>
-            Check in
+            {leaving ? 'Check out' : 'Check in'}
           </button>
         </form>
       )}
       {mode === 'camera' && (
         <Scanner
           onScan={(credential, isQr) =>
-            !result && !asking && void send({ method: isQr ? 'qr' : 'barcode', credential })
+            !result &&
+            !asking &&
+            void (leaving ? checkOut(credential) : send({ method: isQr ? 'qr' : 'barcode', credential }))
           }
         />
       )}
-      {mode === 'search' && (
+      {mode === 'search' && !leaving && (
         <NameSearch
           eventId={event.id}
           sessionId={sessionId}
@@ -241,6 +291,20 @@ function Kiosk({ event }: { event: ChurchEvent }) {
                   {may('attendance.override') ? 'Admit with a reason' : 'Ask for approval'}
                 </button>
               )}
+              {result.leave && (
+                <button
+                  className="primary"
+                  autoFocus
+                  onClick={() => {
+                    setLeaving(result.leave);
+                    setResult(null);
+                    if (mode === 'search') setMode('scan');
+                  }}
+                >
+                  Check out
+                </button>
+              )}
+              {result.leave && <button onClick={() => setResult(null)}>Next person</button>}
               {result.tone === 'bad' && <button onClick={() => setResult(null)}>Next person</button>}
             </div>
           </div>

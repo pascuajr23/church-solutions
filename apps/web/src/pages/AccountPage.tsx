@@ -3,11 +3,13 @@ import { type FormEvent, useState } from 'react';
 import { useAction } from '../api';
 import { Banner, Dialog, ErrorBanner, Field, Headline } from '../components/ui';
 import { fieldText } from '../lib';
-import { useMe } from '../session';
+import { EventList } from '../events/EventList';
+import { useCan, useMe } from '../session';
 import { Profile } from './MyThings';
 
 export function AccountPage() {
   const me = useMe();
+  const can = useCan();
   const change = useAction('changePassword');
   const setup = useAction<'mfaSetup', { secret: string; uri: string }>(
     'mfaSetup',
@@ -120,6 +122,11 @@ export function AccountPage() {
           </form>
         </section>
       </div>
+      {can('event.read') && (
+        <section id="past" className="panel">
+          <EventList when="past" q="" empty="No past events." />
+        </section>
+      )}
       {turningOff && (
         <Dialog
           title="Turn off two-step sign-in"

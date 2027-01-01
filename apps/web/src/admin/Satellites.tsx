@@ -4,7 +4,7 @@ import { useAction } from '../api';
 import { inTree } from '../components/PlacePicker';
 import { Dialog, Field, Loaded } from '../components/ui';
 import { fieldText } from '../lib';
-import { useBranches, useMe } from '../session';
+import { useBranches, useCan, useMe } from '../session';
 import { BranchFields } from './SatellitePage';
 
 const KINDS = { church: 'Church', hub: 'Hub', satellite: 'Satellite' };
@@ -13,25 +13,32 @@ export function Satellites() {
   const [editing, setEditing] = useState<Branch | { under: string } | null>(null);
   const branches = useBranches();
   const { places } = useMe();
+  const can = useCan();
+  // Adding and moving places is for hub and system administrators; a satellite administrator edits details.
+  const manages = can('branch.manage');
   // The list also holds their own satellite, which they may only belong to.
   const list = branches.data?.filter((b) => places.some((p) => p.id === b.id));
   return (
     <>
       <div className="title-row">
         <div>
-          <h2>Satellites and hubs</h2>
-          <p>A hub holds satellites together. A role at a hub counts for every satellite under it.</p>
+          <h2>Satellites</h2>
+          <p>A satellite can look after satellites under it: a role there counts for them too, like a hub.</p>
         </div>
-        <button className="primary" onClick={() => setEditing({ under: '' })}>
-          Add
-        </button>
+        {manages && (
+          <button className="primary" onClick={() => setEditing({ under: '' })}>
+            Add
+          </button>
+        )}
       </div>
-      <Loaded of={branches}>{() => <Tree list={list!} onEdit={setEditing} />}</Loaded>
+      <Loaded of={branches}>{() => <Tree list={list!} onEdit={setEditing} manages={manages} />}</Loaded>
       {editing && list && (
         <EditPlace
           branch={'id' in editing ? editing : undefined}
           under={'under' in editing ? editing.under : ''}
           list={list}
+          manages={manages}
+          deletes={manages && places.some((p) => p.kind === 'church')}
           onClose={() => setEditing(null)}
         />
       )}
@@ -39,7 +46,15 @@ export function Satellites() {
   );
 }
 
-function Tree({ list, onEdit }: { list: Branch[]; onEdit: (b: Branch | { under: string }) => void }) {
+function Tree({
+  list,
+  onEdit,
+  manages,
+}: {
+  list: Branch[];
+  onEdit: (b: Branch | { under: string }) => void;
+  manages: boolean;
+}) {
   const [term, setTerm] = useState('');
   const [open, setOpen] = useState<string[]>([]);
   const tree = inTree(list);
@@ -101,13 +116,15 @@ function Tree({ list, onEdit }: { list: Branch[]; onEdit: (b: Branch | { under: 
                     {open.includes(b.id) ? 'Hide' : 'Show'} {under}
                   </button>
                 )}
-                <button
-                  className="link"
-                  aria-label={`Add a satellite under ${b.name}`}
-                  onClick={() => onEdit({ under: b.id })}
-                >
-                  Add under
-                </button>
+                {manages && (
+                  <button
+                    className="link"
+                    aria-label={`Add a satellite under ${b.name}`}
+                    onClick={() => onEdit({ under: b.id })}
+                  >
+                    Add under
+                  </button>
+                )}
                 <button className="link" aria-label={`Edit ${b.name}`} onClick={() => onEdit(b)}>
                   Edit
                 </button>
@@ -125,26 +142,33 @@ function EditPlace({
   branch,
   under,
   list,
+  manages,
+  deletes,
   onClose,
 }: {
   branch?: Branch;
   under: string;
   list: Branch[];
+  manages: boolean;
+  deletes: boolean;
   onClose: () => void;
 }) {
+  const [deleting, setDeleting] = useState(false);
   const create = useAction('createBranch', onClose);
   const update = useAction('updateBranch', onClose);
   const { error, isPending } = branch ? update : create;
   const tree = inTree(list);
   // Only whoever manages the place above can move something or take it out of use.
   const placed = !branch || list.some((b) => b.id === branch.parentId);
+  const moves = placed && manages;
   // A place cannot go under itself or anything below it, which follows it in the tree with a greater depth.
   const at = tree.findIndex((b) => b.id === branch?.id);
   const next = tree.findIndex((b, i) => i > at && b.depth <= (tree[at]?.depth ?? 0));
   const parents = branch ? tree.filter((_, i) => i < at || (next > 0 && i >= next)) : tree;
   const save = (form: FormData) => {
     const place = {
-      kind: fieldText(form, 'kind') as 'hub' | 'satellite',
+      // Hubs are satellites with satellites under them, so every place is a satellite.
+      kind: 'satellite' as const,
       parentId: fieldText(form, 'parentId'),
     };
     const name = fieldText(form, 'name');
@@ -153,17 +177,21 @@ function EditPlace({
         params: { id: branch.id },
         body: {
           name,
+          code: fieldText(form, 'code'),
           address: fieldText(form, 'address'),
           contact: fieldText(form, 'contact'),
           dgroupWarningMonths: Number(fieldText(form, 'dgroupWarningMonths')),
-          ...(placed && { ...place, isActive: form.get('isActive') === 'on' }),
+          ...(moves && place),
+          ...(placed && { isActive: form.get('isActive') === 'on' }),
         },
       });
     else create.mutate({ body: { ...place, name, code: fieldText(form, 'code') } });
   };
+  if (deleting && branch)
+    return <DeletePlace branch={branch} onClose={() => setDeleting(false)} onDone={onClose} />;
   return (
     <Dialog
-      title={branch ? `Edit ${branch.name}` : 'Add a satellite or hub'}
+      title={branch ? `Edit ${branch.name}` : 'Add a satellite'}
       confirm="Save"
       busy={isPending}
       error={error}
@@ -171,7 +199,18 @@ function EditPlace({
       onConfirm={save}
     >
       {branch ? (
-        <BranchFields branch={branch} error={error} />
+        <>
+          <BranchFields branch={branch} error={error} />
+          <Field
+            label="ID letters"
+            name="code"
+            required
+            pattern="[A-Za-z]{2,5}"
+            defaultValue={branch.code}
+            hint="Used for new Church IDs only. People who already have an ID keep theirs."
+            error={error}
+          />
+        </>
       ) : (
         <>
           <Field label="Name" name="name" required maxLength={120} error={error} />
@@ -180,20 +219,13 @@ function EditPlace({
             name="code"
             required
             pattern="[A-Za-z]{2,5}"
-            hint="2 to 5 letters at the start of new Church IDs, for example ALB. These cannot be changed later."
+            hint="2 to 5 letters at the start of new Church IDs, for example ALB. Changing them later never changes IDs already given."
             error={error}
           />
         </>
       )}
-      {placed && (
-        <div className="pair">
-          <div className="field">
-            <label htmlFor="place-kind">Kind</label>
-            <select id="place-kind" name="kind" defaultValue={branch?.kind ?? 'satellite'}>
-              <option value="satellite">Satellite</option>
-              <option value="hub">Hub</option>
-            </select>
-          </div>
+      {moves && (
+        <div>
           <div className="field">
             <label htmlFor="place-parent">Falls under</label>
             <select
@@ -221,6 +253,39 @@ function EditPlace({
           hint="Turn this off to stop offering it on the public pages. Nothing is deleted."
         />
       )}
+      {branch && deletes && branch.kind !== 'church' && (
+        <button type="button" className="link danger" onClick={() => setDeleting(true)}>
+          Delete {branch.name}
+        </button>
+      )}
+    </Dialog>
+  );
+}
+
+function DeletePlace({
+  branch,
+  onClose,
+  onDone,
+}: {
+  branch: Branch;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const remove = useAction('deleteBranch', onDone);
+  return (
+    <Dialog
+      title={`Delete ${branch.name}?`}
+      confirm="Delete"
+      danger
+      busy={remove.isPending}
+      error={remove.error}
+      onClose={onClose}
+      onConfirm={() => remove.mutate({ params: { id: branch.id } })}
+    >
+      <p>
+        This only works while nobody uses it: no people, events, D-groups, ministry members or places under
+        it. Its history moves to the place above. This cannot be undone.
+      </p>
     </Dialog>
   );
 }
