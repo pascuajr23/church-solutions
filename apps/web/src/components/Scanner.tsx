@@ -26,6 +26,8 @@ export function Scanner({
       const reader = new Html5Qrcode(id, {
         formatsToSupport: [Formats.QR_CODE, Formats.CODE_128],
         verbose: false,
+        // The phone's own barcode reader where it has one (most Android phones): faster, and fine in dim rooms.
+        experimentalFeatures: { useBarCodeDetectorIfSupported: true },
       });
       const running = reader.start(
         camera ? { deviceId: { exact: camera } } : { facingMode: 'environment' },
@@ -43,9 +45,25 @@ export function Scanner({
       );
       stop = () => void running.then(() => reader.stop()).catch(() => {});
       if (stopped) stop();
-      await running;
-      // Names are only readable once access is given.
-      if (!stopped) setCameras(await Html5Qrcode.getCameras().catch(() => []));
+      try {
+        await running;
+      } catch (error) {
+        // A remembered camera can be gone, or get a new ID after an update: start again with the back camera.
+        if (camera && !stopped) {
+          localStorage.removeItem('camera');
+          return setCamera('');
+        }
+        throw error;
+      }
+      // Only listed, never opened: asking for a camera again here cuts the picture off on iPhones and many Android phones.
+      // Their names are readable now that access is given.
+      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      if (!stopped)
+        setCameras(
+          devices
+            .filter((d) => d.kind === 'videoinput' && d.deviceId)
+            .map((d) => ({ id: d.deviceId, label: d.label })),
+        );
     })().catch(() => !stopped && setProblem(true));
     return () => {
       stopped = true;
