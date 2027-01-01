@@ -115,6 +115,33 @@ export async function createTestAccounts(q: Query, codes: { hub?: string; satell
       volunteer,
       dgroupId,
     ]);
+    // A sample family for NxtGen: a parent who signs in, two children, and an older sibling who may take them home.
+    const parent = await add('Parent', s, s);
+    const sibling = await add('Older Sibling', s, s);
+    await q(`UPDATE attendees SET birth_date = '1988-05-10' WHERE id = $1`, [parent]);
+    await q(`UPDATE attendees SET birth_date = '2006-03-02', guardian_attendee_id = $2 WHERE id = $1`, [
+      sibling,
+      parent,
+    ]);
+    for (const [first, born] of [
+      ['Kid One', '2018-08-15'],
+      ['Kid Two', '2021-01-20'],
+    ] as const) {
+      const email = `${first.toLowerCase().replace(/ /g, '-')}.${s.code.toLowerCase()}${DOMAIN}`;
+      const [known] = await q<{ id: string }>('SELECT id FROM attendees WHERE email = $1', [email]);
+      const child = known?.id ?? uuidv7();
+      await q(
+        `INSERT INTO attendees (id, id_prefix, id_body, first_name, last_name, email, branch_id, birth_date,
+           guardian_attendee_id, guardian_name, guardian_consent_at, guardian_consent_by)
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, p.id, p.first_name || ' ' || p.last_name, now(), 'staff' FROM attendees p WHERE p.id = $9
+         ON CONFLICT (id) DO UPDATE SET status = 'active', branch_id = $7, guardian_attendee_id = $9, updated_at = now()`,
+        [child, s.code, newIdBody(), `Test ${first}`, `– ${s.name}`, email, s.id, born, parent],
+      );
+      await q(
+        `INSERT INTO pickup_people (child_id, attendee_id, relation) VALUES ($1, $2, 'Older sibling') ON CONFLICT DO NOTHING`,
+        [child, sibling],
+      );
+    }
   }
   return { password, accounts };
 }
@@ -132,7 +159,14 @@ export async function removeTestAccounts(q: Query) {
   for (const table of ['ministry_members', 'dgroup_members'])
     await q(`DELETE FROM ${table} WHERE attendee_id = ANY($1)`, [people]);
   await q('DELETE FROM dgroups WHERE leader_attendee_id = ANY($1)', [people]);
-  await q(`UPDATE attendees SET status = 'inactive', updated_at = now() WHERE id = ANY($1)`, [people]);
+  // The sample children have no sign-in; their test email marks them.
+  const kids = await q<{ id: string }>(
+    `SELECT id FROM attendees WHERE email LIKE '%' || $1 AND status = 'active'`,
+    [DOMAIN],
+  );
+  const all = [...people, ...kids.map((k) => k.id)];
+  await q('DELETE FROM pickup_people WHERE child_id = ANY($1) OR attendee_id = ANY($1)', [all]);
+  await q(`UPDATE attendees SET status = 'inactive', updated_at = now() WHERE id = ANY($1)`, [all]);
   for (const id of ids) await audit(q, {}, 'user.test_account_removed', 'user', id);
   return ids.length;
 }

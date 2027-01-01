@@ -3,11 +3,12 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { type ApiError, call, useAction } from '../api';
-import { Dialog, ErrorBanner, Skeleton } from '../components/ui';
+import { Dialog, ErrorBanner, Field, Skeleton } from '../components/ui';
 import { dateTime } from '../lib';
 import { RegisterPanel } from './RegisterPanel';
 import { mayAt, Panes, roomForTwo } from './shared';
 
+const PAYMENT = { unpaid: 'Not paid', paid: 'Paid', waived: 'Waived' };
 const CHANNELS = { self: 'Online, first time', returning_id: 'Online, with Church ID', assisted: 'By staff' };
 
 export function RegistrationsTab({ event }: { event: ChurchEvent }) {
@@ -21,6 +22,11 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
   const q = useDeferredValue(term);
   const [removing, setRemoving] = useState<Registration | null>(null);
   const [printing, setPrinting] = useState<Registration[] | null>(null);
+  const [badges, setBadges] = useState(false);
+  const [editing, setEditing] = useState<Registration | null>(null);
+  // Conferences and retreats track money and rooms; a Sunday service does not.
+  const tracks = event.fee !== null || event.kind === 'conference' || event.kind === 'retreat';
+  const save = useAction('updateRegistration', () => setEditing(null));
   const cancel = useAction('cancelRegistration', () => setRemoving(null));
   const list = useInfiniteQuery<Page<Registration>, ApiError, Registration[], string[], string | undefined>({
     queryKey: ['listRegistrations', event.id, q, show],
@@ -35,6 +41,7 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
     if (!printing) return;
     print();
     setPrinting(null);
+    setBadges(false);
   }, [printing]);
   const printAll = async () =>
     setPrinting(
@@ -42,6 +49,19 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
         .items,
     );
 
+  if (printing && badges)
+    return (
+      <div className="badges">
+        {printing.map((r) => (
+          <div key={r.id} className="badge">
+            <strong>{r.firstName}</strong>
+            <span>{r.lastName}</span>
+            <small>{r.branchName}</small>
+            <small className="hint">{event.name}</small>
+          </div>
+        ))}
+      </div>
+    );
   if (printing)
     return (
       <table className="print-list">
@@ -94,6 +114,14 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
         </label>
         <div className="actions">
           <button onClick={() => void printAll()}>Print full list</button>
+          <button
+            onClick={() => {
+              setBadges(true);
+              void printAll();
+            }}
+          >
+            Print name badges
+          </button>
           {registers && !adding && (
             <button className="primary" onClick={() => setAdding(true)}>
               Register someone
@@ -113,6 +141,7 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
               <th>Name</th>
               <th>Registered</th>
               <th>Checked in</th>
+              {tracks && <th>Payment and room</th>}
               <th />
             </tr>
           </thead>
@@ -129,6 +158,20 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
                   <small className="hint">{CHANNELS[r.channel]}</small>
                 </td>
                 <td data-label="Checked in">{r.checkedInAt ? dateTime(r.checkedInAt) : 'Not yet'}</td>
+                {tracks && (
+                  <td data-label="Payment and room">
+                    <span className={`status ${r.payment === 'unpaid' ? 'warn' : 'good'}`}>
+                      {PAYMENT[r.payment]}
+                      {r.paidAmount !== null && ` ${r.paidAmount.toLocaleString()}`}
+                    </span>
+                    {r.assignment && <small className="hint">{r.assignment}</small>}
+                    {may('event.manage') && (
+                      <button className="link" onClick={() => setEditing(r)}>
+                        Change
+                      </button>
+                    )}
+                  </td>
+                )}
                 <td>
                   {may('event.manage') && !r.checkedInAt && (
                     <button
@@ -146,6 +189,58 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
         </table>
       )}
       {list.hasNextPage && <button onClick={() => void list.fetchNextPage()}>Show more</button>}
+      {editing && (
+        <Dialog
+          title={`${editing.firstName} ${editing.lastName}`}
+          confirm="Save"
+          busy={save.isPending}
+          error={save.error}
+          onClose={() => {
+            setEditing(null);
+            save.reset();
+          }}
+          onConfirm={() => {
+            const form = new FormData(document.getElementById('reg-details') as HTMLFormElement);
+            const amount = String(form.get('paidAmount') ?? '').trim();
+            save.mutate({
+              params: { id: event.id, registrationId: editing.id },
+              body: {
+                payment: form.get('payment') as Registration['payment'],
+                paidAmount: amount ? Number(amount) : null,
+                assignment: String(form.get('assignment') ?? '').trim() || null,
+              },
+            });
+          }}
+        >
+          <form id="reg-details" className="stack" onSubmit={(e) => e.preventDefault()}>
+            <label>
+              Payment
+              <select name="payment" defaultValue={editing.payment}>
+                {Object.entries(PAYMENT).map(([v, label]) => (
+                  <option key={v} value={v}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Field
+              label="Amount received"
+              name="paidAmount"
+              type="number"
+              min={0}
+              step="0.01"
+              defaultValue={editing.paidAmount ?? event.fee ?? ''}
+            />
+            <Field
+              label="Room, bus or table"
+              name="assignment"
+              maxLength={80}
+              defaultValue={editing.assignment ?? ''}
+              hint="Only they and their parents see it, after signing in"
+            />
+          </form>
+        </Dialog>
+      )}
       {removing && (
         <Dialog
           title="Cancel registration"

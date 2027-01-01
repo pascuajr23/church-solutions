@@ -1,17 +1,30 @@
-import type { Approvals as Waiting } from '@church/api-contract';
+import type { Approvals as Waiting, CareNote, RoomBooking } from '@church/api-contract';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useAction, useApi } from '../api';
 import { timeRange } from '../components/When';
 import { ErrorBanner } from '../components/ui';
 import { longDate } from '../lib';
+import { useCan } from '../session';
 
-/** What waits for this person's yes: D-group events and volunteer requests. Hidden when nothing does. */
+/** Everything waiting on this person: D-group events, volunteers, room bookings, care follow-ups. Hidden when nothing does. */
 export function Approvals() {
+  const can = useCan();
   const waiting = useApi<Waiting>('approvals').data;
+  const rooms =
+    useApi<RoomBooking[]>(
+      'roomBookings',
+      undefined,
+      undefined,
+      undefined,
+      can('location.manage'),
+    ).data?.filter((b) => b.status === 'requested').length ?? 0;
+  const care =
+    useApi<CareNote[]>('careFollowUps', undefined, undefined, undefined, can('care.manage')).data?.length ??
+    0;
   const decide = useAction('decideEvent');
   const [busy, setBusy] = useState('');
-  if (!waiting || (!waiting.events.length && !waiting.volunteers.length)) return null;
+  if (!waiting || (!waiting.events.length && !waiting.volunteers.length && !rooms && !care)) return null;
   const answer = (id: string, approve: boolean) => {
     setBusy(id);
     decide.mutate({ params: { id }, body: { approve } });
@@ -60,6 +73,26 @@ export function Approvals() {
             <Link to={`/events/${v.eventId}/volunteers`}>Answer</Link>
           </li>
         ))}
+        {rooms > 0 && (
+          <li>
+            <div>
+              <strong>Room bookings</strong>
+              <span className="hint">
+                {rooms === 1 ? '1 waiting for a yes or no' : `${rooms} waiting for a yes or no`}
+              </span>
+            </div>
+            <Link to="/bookings">Answer</Link>
+          </li>
+        )}
+        {care > 0 && (
+          <li>
+            <div>
+              <strong>Care follow-ups</strong>
+              <span className="hint">{care === 1 ? '1 due this week' : `${care} due this week`}</span>
+            </div>
+            <Link to="/care">Open</Link>
+          </li>
+        )}
       </ul>
     </section>
   );

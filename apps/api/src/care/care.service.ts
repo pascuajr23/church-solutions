@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { CareRequest, MyCareRequest, Parsed } from '@church/api-contract';
+import type { CareNote, CareRequest, MyCareRequest, Parsed } from '@church/api-contract';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -68,6 +68,62 @@ export class CareService {
       if (body.privacy === 'pastors' && !access.can('care.private', person.branchId))
         throw new AppError('FORBIDDEN');
       return this.insert(q, ctx, attendeeId, person.branchId, body);
+    });
+  }
+
+  /** Notes are read like requests: the Care Team's where they care, pastors-only ones where one may read private care. */
+  private notes(where: string, params: unknown[], ctx: Ctx) {
+    return this.db.query<CareNote>(
+      `SELECT c.id, c.attendee_id, a.first_name || ' ' || a.last_name AS name, c.body, c.privacy, c.follow_up_on::text,
+         c.followed_up_at, u.full_name AS written_by, c.written_at
+       FROM care_notes c JOIN attendees a ON a.id = c.attendee_id JOIN users u ON u.id = c.written_by
+       WHERE ${SEES} AND ${where}`,
+      [...this.scope(ctx), ...params],
+    );
+  }
+
+  notesOf(ctx: Ctx, attendeeId: string) {
+    return this.notes('c.attendee_id = $3 ORDER BY c.written_at DESC LIMIT 200', [attendeeId], ctx);
+  }
+
+  due(ctx: Ctx) {
+    return this.notes(
+      `c.followed_up_at IS NULL AND c.follow_up_on <= current_date + 7 AND a.status = 'active' ORDER BY c.follow_up_on LIMIT 200`,
+      [],
+      ctx,
+    );
+  }
+
+  /** The words are never audited, only that a note was written. */
+  addNote(ctx: Ctx, attendeeId: string, body: Parsed<'careNote'>) {
+    return this.db.tx(async (q) => {
+      const [person] = await q<{ branchId: string }>(
+        `SELECT branch_id FROM attendees WHERE id = $1 AND status = 'active'`,
+        [attendeeId],
+      );
+      const { access } = ctx.actor;
+      if (!person || !access.can('care.manage', person.branchId)) throw new AppError('NOT_FOUND');
+      if (body.privacy === 'pastors' && !access.can('care.private', person.branchId))
+        throw new AppError('FORBIDDEN');
+      const id = uuidv7();
+      await q(
+        `INSERT INTO care_notes (id, attendee_id, branch_id, body, privacy, follow_up_on, written_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [id, attendeeId, person.branchId, body.body, body.privacy, body.followUpOn, ctx.actor.id],
+      );
+      await audit(q, ctx, 'care.note_written', 'attendee', attendeeId, { after: { privacy: body.privacy } });
+      return { id };
+    });
+  }
+
+  noteDone(ctx: Ctx, id: string) {
+    return this.db.tx(async (q) => {
+      const rows = await q(
+        `UPDATE care_notes c SET followed_up_at = now() WHERE c.id = $3 AND ${SEES} AND followed_up_at IS NULL RETURNING attendee_id`,
+        [...this.scope(ctx), id],
+      );
+      if (!rows.length) throw new AppError('NOT_FOUND');
+      await audit(q, ctx, 'care.note_followed_up', 'care_note', id);
     });
   }
 

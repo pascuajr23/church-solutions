@@ -201,11 +201,20 @@ export class AttendeesService {
       'SELECT id, name FROM dgroups WHERE leader_attendee_id = $1 ORDER BY lower(name)',
       [id],
     );
+    const household = await this.db.query<AttendeeDetail['household'][number]>(
+      `SELECT a.id, a.church_id, a.first_name || ' ' || a.last_name AS name,
+         CASE WHEN a.id = me.guardian_attendee_id THEN 'guardian' WHEN a.guardian_attendee_id = me.id THEN 'child' ELSE 'sibling' END AS relation
+       FROM attendees me JOIN attendees a ON a.status = 'active' AND a.id <> me.id AND (
+         a.id = me.guardian_attendee_id OR a.guardian_attendee_id = me.id OR a.guardian_attendee_id = me.guardian_attendee_id)
+       WHERE me.id = $1 ORDER BY a.id = me.guardian_attendee_id DESC, a.birth_date NULLS LAST LIMIT 30`,
+      [id],
+    );
     return {
       ...present(row),
       history,
       volunteering,
       leads,
+      household,
       glc: await glcRecords(this.db.query, id),
     };
   }

@@ -9,6 +9,7 @@ import type {
   Parsed,
   ReportTemplate,
   ReportTemplateFile,
+  EventReminders,
 } from '@church/api-contract';
 import { notify } from '../lib/notify.js';
 import { eventAccess } from '../lib/access.js';
@@ -41,7 +42,7 @@ const BANNER = `(SELECT extract(epoch FROM updated_at)::text FROM event_banners 
 export const servesAt = (attendee: string) => `e.id IN (
   SELECT x.event_id FROM session_volunteers v JOIN event_sessions x ON x.id = v.session_id WHERE v.attendee_id = ${attendee})`;
 
-const SELECT = `SELECT e.id, event_code, e.name, e.kind, e.approval, description, location_text, location_id, starts_at, ends_at, timezone, reg_opens_at, reg_closes_at, capacity, status,
+const SELECT = `SELECT e.id, event_code, e.name, e.kind, e.approval, e.fee::float AS fee, description, location_text, location_id, starts_at, ends_at, timezone, reg_opens_at, reg_closes_at, capacity, status,
     e.branch_id, b.name AS branch_name, b.kind AS branch_kind, checkin_opens_minutes_before, checkin_closes_minutes_after, version,
     ${REGISTERED}, ${WEEKLY_TIMES}, ${BANNER}, recurring, e.registration, e.checkin, e.checkout,
     (SELECT count(DISTINCT attendee_id)::int FROM attendance_records t WHERE t.event_id = e.id AND t.status = 'valid') AS checked_in_count,
@@ -232,6 +233,105 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /** Staff for the event see everything; anyone else only if they or their child is registered. */
+  private async reminderAccess(ctx: Ctx, eventId: string) {
+    const [event] = await this.db.query<{ branchId: string; fee: number | null }>(
+      'SELECT branch_id, fee::float AS fee FROM events WHERE id = $1',
+      [eventId],
+    );
+    if (!event) throw new AppError('NOT_FOUND');
+    const canEdit = ctx.actor.access.can('event.manage', event.branchId);
+    const mine = await this.db.query<EventReminders['mine'][number]>(
+      `SELECT a.first_name || ' ' || a.last_name AS name, r.assignment, r.payment
+       FROM event_registrations r JOIN attendees a ON a.id = r.attendee_id
+       WHERE r.event_id = $1 AND r.status = 'registered' AND $2::uuid IS NOT NULL
+         AND (a.id = $2 OR a.guardian_attendee_id = $2)
+       ORDER BY a.id = $2 DESC, a.first_name`,
+      [eventId, ctx.actor.attendeeId],
+    );
+    if (!canEdit && !mine.length) throw new AppError('NOT_FOUND');
+    return { canEdit, mine };
+  }
+
+  async reminders(ctx: Ctx, eventId: string): Promise<EventReminders> {
+    const { canEdit, mine } = await this.reminderAccess(ctx, eventId);
+    const reminders = await this.db.query<EventReminders['reminders'][number]>(
+      `SELECT id, title, body, image IS NOT NULL AS has_photo, public, created_at FROM event_reminders
+       WHERE event_id = $1 ORDER BY created_at`,
+      [eventId],
+    );
+    return { reminders, mine, canEdit };
+  }
+
+  async reminderPhoto(ctx: Ctx, eventId: string, id: string) {
+    await this.reminderAccess(ctx, eventId);
+    const [row] = await this.db.query<{ image: Buffer; type: string }>(
+      'SELECT image, type FROM event_reminders WHERE id = $1 AND event_id = $2 AND image IS NOT NULL',
+      [id, eventId],
+    );
+    if (!row) throw new AppError('NOT_FOUND');
+    return row;
+  }
+
+  /** Sections marked public, for anyone with the event's link. */
+  async publicGuide(code: string) {
+    const [event] = await this.db.query<{
+      id: string;
+      name: string;
+      startsAt: string;
+      locationText: string | null;
+    }>(
+      `SELECT id, name, starts_at, location_text FROM events WHERE event_code = $1 AND status IN ('published', 'closed')`,
+      [code.toLowerCase()],
+    );
+    if (!event) throw new AppError('NOT_FOUND');
+    const reminders = await this.db.query<EventReminders['reminders'][number]>(
+      `SELECT id, title, body, image IS NOT NULL AS has_photo, public, created_at FROM event_reminders
+       WHERE event_id = $1 AND public ORDER BY created_at`,
+      [event.id],
+    );
+    return { name: event.name, startsAt: event.startsAt, locationText: event.locationText, reminders };
+  }
+
+  async publicGuidePhoto(code: string, id: string) {
+    const [row] = await this.db.query<{ image: Buffer; type: string }>(
+      `SELECT r.image, r.type FROM event_reminders r JOIN events e ON e.id = r.event_id
+       WHERE e.event_code = $1 AND r.id = $2 AND r.public AND r.image IS NOT NULL AND e.status IN ('published', 'closed')`,
+      [code.toLowerCase(), id],
+    );
+    if (!row) throw new AppError('NOT_FOUND');
+    return row;
+  }
+
+  async addReminder(ctx: Ctx, eventId: string, body: Parsed<'reminder'>) {
+    const image = body.image ? Buffer.from(body.image, 'base64') : null;
+    const type = image && imageType(image);
+    if (image && !type)
+      throw new AppError('VALIDATION_FAILED', { title: 'Choose a JPEG, PNG or WebP picture.' });
+    const id = uuidv7();
+    await this.db.tx(async (q) => {
+      const rows = await q('SELECT 1 FROM events WHERE id = $1', [eventId]);
+      if (!rows.length) throw new AppError('NOT_FOUND');
+      await q(
+        `INSERT INTO event_reminders (id, event_id, title, body, image, type, public, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [id, eventId, body.title, body.body, image, type, body.public, ctx.actor.id],
+      );
+      await audit(q, ctx, 'event.reminder_added', 'event', eventId, { after: { title: body.title } });
+    });
+    return { id };
+  }
+
+  async deleteReminder(ctx: Ctx, eventId: string, id: string) {
+    await this.db.tx(async (q) => {
+      const rows = await q('DELETE FROM event_reminders WHERE id = $1 AND event_id = $2 RETURNING id', [
+        id,
+        eventId,
+      ]);
+      if (!rows.length) throw new AppError('NOT_FOUND');
+      await audit(q, ctx, 'event.reminder_removed', 'event', eventId);
+    });
+  }
+
   async get(ctx: Ctx, id: string): Promise<ChurchEvent> {
     const { access, attendeeId } = ctx.actor;
     const at = await eventAccess(this.db.query, ctx.actor, id);
@@ -291,6 +391,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       );
       if (!rows.length) throw new AppError('NOT_FOUND');
       if (body.kind) await q('UPDATE events SET kind = $2 WHERE id = $1', [id, body.kind]);
+      if (body.fee !== undefined) await q('UPDATE events SET fee = $2 WHERE id = $1', [id, body.fee]);
       await this.setLocation(q, id, body.locationId);
       await this.saveSessions(q, ctx, id, body.sessions);
       await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2)', [id, ctx.actor.id]);
@@ -804,6 +905,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       );
       await this.setLocation(q, id, body.locationId);
       if (body.kind) await q('UPDATE events SET kind = $2 WHERE id = $1', [id, body.kind]);
+      if (body.fee !== undefined) await q('UPDATE events SET fee = $2 WHERE id = $1', [id, body.fee]);
       await audit(q, ctx, 'event.updated', 'event', id, { before, after: body });
     });
   }

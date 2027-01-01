@@ -25,13 +25,8 @@ interface Row {
   stage: keyof typeof STAGES;
 }
 /** The key beside an open person, where there is room for a word each. */
-const SHORT = { none: 'No D-group', dgroup: 'D-group', serving: 'Active', inactive: 'Inactive' };
-const STAGES = {
-  none: 'Not in a D-group yet',
-  dgroup: 'In a D-group, not volunteering',
-  serving: 'Active: in a D-group and volunteering',
-  inactive: 'Inactive',
-};
+const SHORT = { none: 'Not in D-group', dgroup: 'Not volunteering', serving: 'Active', inactive: 'Inactive' };
+const STAGES = SHORT;
 /** The choices about D-groups, which open that part of a person and show when they last came. */
 const DGROUP = [
   'leaders',
@@ -128,7 +123,12 @@ function PeopleList({ openId }: { openId?: string }) {
       <div className="filters">
         <label className="search">
           <span className="label-text">Search by name, phone or Church ID</span>
-          <input type="search" placeholder="Search" value={term} onChange={(e) => setTerm(e.target.value)} />
+          <input
+            type="search"
+            placeholder="Name, phone or Church ID"
+            value={term}
+            onChange={(e) => setTerm(e.target.value)}
+          />
         </label>
         <label>
           <span className="label-text">Show</span>
@@ -152,13 +152,16 @@ function PeopleList({ openId }: { openId?: string }) {
         </label>
       </div>
       <ul className="stages" aria-label="What the dots mean">
-        {Object.entries(STAGES).map(([key, text]) => (
-          <li key={key}>
-            <span className={`dot ${key}`} aria-hidden="true" />
-            <span className="long">{text}</span>
-            <span className="short">{SHORT[key as keyof typeof STAGES]}</span>
-          </li>
-        ))}
+        {/* Grey needs no key: it is plainly someone who stopped coming. */}
+        {Object.entries(STAGES)
+          .filter(([key]) => key !== 'inactive')
+          .map(([key, text]) => (
+            <li key={key}>
+              <span className={`dot ${key}`} aria-hidden="true" />
+              <span className="long">{text}</span>
+              <span className="short">{SHORT[key as keyof typeof STAGES]}</span>
+            </li>
+          ))}
       </ul>
       <ErrorBanner error={list.error} />
       {list.isPending && <Skeleton lines={7} />}

@@ -69,3 +69,16 @@ export const CalendarIcon = icon(
     <path d="M3.5 10h17M8 3v4M16 3v4" />
   </>,
 );
+export const NoteIcon = icon(
+  <>
+    <path d="M6 3h9l4 4v14H6Z" />
+    <path d="M9 11h7M9 15h7" />
+  </>,
+);
+export const HomeIcon = icon(
+  <>
+    <path d="M3.5 11 12 4l8.5 7" />
+    <path d="M6 9.5V20h12V9.5" />
+    <path d="M10 20v-5h4v5" />
+  </>,
+);

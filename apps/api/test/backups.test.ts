@@ -79,7 +79,7 @@ test('test accounts get their own kind of access, a new password each time, and 
   await w.place('CCF Naic', 'NC', 'satellite', hub);
   const q = wrap(w.appDb); // the same rights as the running app
   const first = await createTestAccounts(q, { hub: 'HS', satellites: ['ch', 'NC'] });
-  assert.equal(first.accounts.length, 17);
+  assert.equal(first.accounts.length, 21); // 17 people who serve, and a parent and older sibling in each satellite
   assert.ok(first.accounts.some((a) => a.name === 'Test Satellite Admin – CCF Naic'));
   const again = await createTestAccounts(q, { hub: 'HS', satellites: ['CH', 'NC'] });
   assert.notEqual(again.password, first.password);
@@ -105,7 +105,17 @@ test('test accounts get their own kind of access, a new password each time, and 
   );
 
   await assert.rejects(createTestAccounts(q, { satellites: ['CCF'] }), /no active satellite/);
-  assert.equal(await removeTestAccounts(q), 17);
+  // Each sample child is linked to the parent and may be taken home by the sibling.
+  const [kid] = await q<{ guardian: string; pickups: number }>(
+    `SELECT p.email AS guardian, (SELECT count(*)::int FROM pickup_people WHERE child_id = k.id) AS pickups
+     FROM attendees k JOIN attendees p ON p.id = k.guardian_attendee_id WHERE k.email = 'kid-one.nc@test.invalid'`,
+  );
+  assert.deepEqual(kid, { guardian: 'parent.nc@test.invalid', pickups: 1 });
+  assert.equal(await removeTestAccounts(q), 21);
+  assert.equal(
+    (await q(`SELECT 1 FROM attendees WHERE email LIKE '%@test.invalid' AND status = 'active'`)).length,
+    0,
+  );
   expectError((await signIn('satellite-admin.nc@test.invalid')).res, 'INVALID_LOGIN');
   const left = await q(
     `SELECT 1 FROM user_roles r JOIN users u ON u.id = r.user_id WHERE u.email LIKE '%@test.invalid'

@@ -167,6 +167,8 @@ export interface AttendeeDetail extends Attendee {
   }[];
   leads: { id: string; name: string }[];
   glc: GlcRecord[];
+  /** Linked through guardians: their parent or guardian, their children, and children of the same guardian. */
+  household: { id: string; churchId: string; name: string; relation: 'guardian' | 'child' | 'sibling' }[];
 }
 /** One GLC class a person is or was in. */
 export interface GlcRecord {
@@ -614,6 +616,8 @@ export interface ChurchEvent {
   kind: 'event' | 'conference' | 'retreat' | 'service' | 'other' | 'dgroup';
   /** D-group events wait for approval before anyone is invited. */
   approval: 'approved' | 'pending' | 'declined';
+  /** What each person pays. Null: free. */
+  fee: number | null;
   description: string | null;
   locationText: string | null;
   startsAt: string;
@@ -661,6 +665,36 @@ export interface ChurchEvent {
   managedBy: string | null;
 }
 /** What the signed-in person can register for, and for whom. */
+export interface EventReminders {
+  reminders: {
+    id: string;
+    title: string;
+    body: string | null;
+    hasPhoto: boolean;
+    public: boolean;
+    createdAt: string;
+  }[];
+  /** The signed-in person and their children who are going: their own room or bus, seen by nobody else here. */
+  mine: { name: string; assignment: string | null; payment: 'unpaid' | 'paid' | 'waived' }[];
+  canEdit: boolean;
+}
+export interface CareNote {
+  id: string;
+  attendeeId: string;
+  name: string;
+  body: string;
+  privacy: 'team' | 'pastors';
+  followUpOn: string | null;
+  followedUpAt: string | null;
+  writtenBy: string;
+  writtenAt: string;
+}
+export interface PublicGuide {
+  name: string;
+  startsAt: string;
+  locationText: string | null;
+  reminders: EventReminders['reminders'];
+}
 export interface MyRegistrations {
   people: { attendeeId: string; displayName: string; isMe: boolean }[];
   events: {
@@ -746,6 +780,10 @@ export interface Registration {
   channel: 'self' | 'assisted' | 'returning_id';
   registeredAt: string;
   checkedInAt: string | null;
+  payment: 'unpaid' | 'paid' | 'waived';
+  paidAmount: number | null;
+  assignment: string | null;
+  branchName: string;
 }
 export interface AttendanceRecord {
   id: string;
@@ -905,6 +943,10 @@ export interface Analytics {
     kidsDropOffs: number;
     volunteers: number;
   };
+  /** Active people at each step of growth, now: came, in a D-group, finished a GLC course, serving, leading a D-group. */
+  growth: { came: number; inDgroup: number; glc: number; serving: number; leading: number };
+  /** Came at least 3 weeks in the 11 before, but not in the last 3. */
+  drifting: number;
   /** Monday of each week, YYYY-MM-DD. */
   weekly: { week: string; attendance: number; kids: number }[];
   /** YYYY-MM. */

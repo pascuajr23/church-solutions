@@ -1,4 +1,5 @@
 import type { MyRegistrations } from '@church/api-contract';
+import { Link } from 'react-router';
 import { useAction, useApi } from '../api';
 import { Banner, ErrorBanner, Loaded } from '../components/ui';
 import { When } from '../components/When';
@@ -100,6 +101,11 @@ export function Join({ event, people }: { event: Event; people: People }) {
         <button disabled={busy} onClick={() => send(others.map((p) => p.attendeeId))}>
           Register all {others.length}
         </button>
+      )}
+      {event.registered.length > 0 && (
+        <Link className="button" to={`/events/${event.id}/guide`}>
+          Event guide, room and bus
+        </Link>
       )}
       <ErrorBanner error={register.error ?? cancel.error} />
     </>

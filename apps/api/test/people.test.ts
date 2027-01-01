@@ -1376,3 +1376,124 @@ test('report templates: upload a Word file, see it below, remove it only where i
   expectError(await head.client.post(`/report-templates/${id}/delete`, {}), 'NOT_FOUND');
   ok(await w.admin.post(`/report-templates/${id}/delete`, {}));
 });
+
+test('a retreat has a fee, and each registration records payment and a room', async () => {
+  const { id } = await w.event(w.admin, { name: 'Couples retreat', kind: 'retreat', fee: 2500 });
+  assert.equal(ok(await w.admin.get(`/events/${id}`)).fee, 2500);
+  const guest = ok(await w.admin.post('/attendees', person()));
+  const { id: registrationId } = ok(
+    await w.admin.post(`/events/${id}/registrations`, { attendeeId: guest.id }),
+  );
+  ok(
+    await w.admin.send('PUT', `/events/${id}/registrations/${registrationId}`, {
+      payment: 'paid',
+      paidAmount: 2500,
+      assignment: 'Room 12',
+    }),
+  );
+  const [row] = ok(await w.admin.get(`/events/${id}/registrations?all=1`)).items;
+  assert.deepEqual([row.payment, row.paidAmount, row.assignment], ['paid', 2500, 'Room 12']);
+});
+
+test('the event guide: public sections for anyone with the link, room and bus only for the person going', async () => {
+  const { id, code } = await w.event(w.admin, { name: 'Leaders retreat', kind: 'retreat' });
+  const pixel =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  ok(
+    await w.admin.post(`/events/${id}/reminders`, {
+      title: 'What to bring',
+      body: 'Bible, jacket',
+      image: pixel,
+      public: true,
+    }),
+  );
+  ok(
+    await w.admin.post(`/events/${id}/reminders`, {
+      title: 'Bus 2 leaves at 5',
+      body: null,
+      image: null,
+      public: false,
+    }),
+  );
+  const guide = ok(await w.anon().get(`/public/events/${code}/guide`));
+  assert.deepEqual(
+    guide.reminders.map((r: { title: string }) => r.title),
+    ['What to bring'],
+  );
+  assert.equal(
+    (await w.anon().get(`/public/events/${code}/guide/${guide.reminders[0].id}/photo`)).status,
+    200,
+  );
+
+  const going = await w.staff('Check-in Personnel');
+  const other = await w.staff('Check-in Personnel');
+  expectError(await going.client.get(`/events/${id}/reminders`), 'NOT_FOUND');
+  const { id: registrationId } = ok(
+    await w.admin.post(`/events/${id}/registrations`, { attendeeId: going.attendeeId }),
+  );
+  ok(
+    await w.admin.send('PUT', `/events/${id}/registrations/${registrationId}`, {
+      payment: 'unpaid',
+      paidAmount: null,
+      assignment: 'Room 4, Bus 2',
+    }),
+  );
+  const mine = ok(await going.client.get(`/events/${id}/reminders`));
+  assert.equal(mine.reminders.length, 2);
+  assert.deepEqual(
+    mine.mine.map((m: { assignment: string }) => m.assignment),
+    ['Room 4, Bus 2'],
+  );
+  assert.equal(mine.canEdit, false);
+  expectError(await other.client.get(`/events/${id}/reminders`), 'NOT_FOUND');
+});
+
+test('care notes: the Care Team reads its own, pastors-only notes stay with pastors', async () => {
+  const team = await w.staff('Care Team');
+  const pastor = await w.staff('Pastor');
+  const member = ok(await w.admin.post('/attendees', person()));
+  const today = new Date().toISOString().slice(0, 10);
+  ok(
+    await team.client.post(`/attendees/${member.id}/care-notes`, {
+      body: 'Visited in hospital',
+      privacy: 'team',
+      followUpOn: today,
+    }),
+  );
+  expectError(
+    await team.client.post(`/attendees/${member.id}/care-notes`, {
+      body: 'x',
+      privacy: 'pastors',
+      followUpOn: null,
+    }),
+    'FORBIDDEN',
+  );
+  ok(
+    await pastor.client.post(`/attendees/${member.id}/care-notes`, {
+      body: 'Counselling',
+      privacy: 'pastors',
+      followUpOn: null,
+    }),
+  );
+  assert.deepEqual(
+    ok(await team.client.get(`/attendees/${member.id}/care-notes`)).map((n: { body: string }) => n.body),
+    ['Visited in hospital'],
+  );
+  assert.equal(ok(await pastor.client.get(`/attendees/${member.id}/care-notes`)).length, 2);
+  const [due] = ok(await team.client.get('/care-notes/due'));
+  assert.equal(due.attendeeId, member.id);
+  ok(await team.client.post(`/care-notes/${due.id}/done`, {}));
+  assert.equal(ok(await team.client.get('/care-notes/due')).length, 0);
+  const log = await w.owner.query(
+    `SELECT after_json::text AS changes FROM audit_logs WHERE action = 'care.note_written'`,
+  );
+  assert.ok(log.rows.every((r: { changes: string }) => !r.changes.includes('hospital')));
+});
+
+test('anyone signed in can download what is kept about them', async () => {
+  const me = await w.staff('Check-in Personnel');
+  const data = ok(await me.client.get('/my/data'));
+  assert.equal(data.people.length, 1);
+  assert.equal(data.people[0].record.id, me.attendeeId);
+  assert.ok(Array.isArray(data.people[0].attendance));
+});

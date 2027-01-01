@@ -1,6 +1,6 @@
 import QRCode from 'qrcode';
 import { type FormEvent, useState } from 'react';
-import { useAction } from '../api';
+import { call, useAction } from '../api';
 import { Banner, Dialog, ErrorBanner, Field, Headline } from '../components/ui';
 import { fieldText } from '../lib';
 import { EventList } from '../events/EventList';
@@ -54,6 +54,21 @@ export function AccountPage() {
               <dd>{me.roles.join(', ') || 'None. You can sign up to serve.'}</dd>
             </div>
           </dl>
+          <p className="hint">Your right of access: a file with what is kept about you and your children.</p>
+          <button
+            onClick={() =>
+              void call('myData').then((data) =>
+                Object.assign(document.createElement('a'), {
+                  href: URL.createObjectURL(
+                    new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+                  ),
+                  download: 'my-church-data.json',
+                }).click(),
+              )
+            }
+          >
+            Download my data
+          </button>
         </section>
         <section className="panel">
           <h2>Two-step sign-in</h2>

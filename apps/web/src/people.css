@@ -281,22 +281,22 @@
   justify-content: center;
 }
 /* Icon tabs: the open one grows to show its name. */
-.person .tabs > button {
+.person .icon-tabs > button {
   gap: 0.5rem;
 }
-.person .tabs > button:not([aria-pressed='true']) {
+.person .icon-tabs > button:not([aria-pressed='true']) {
   justify-content: center;
   min-width: 48px;
   padding: 0;
 }
 /* On a phone the tabs stay one row that scrolls sideways, so the record starts right under them. */
 @media (max-width: 767px) {
-  .person .tabs {
+  .person .icon-tabs {
     width: 100% !important;
     scrollbar-width: none;
     scroll-snap-type: x proximity;
   }
-  .person .tabs > * {
+  .person .icon-tabs > * {
     min-height: 40px;
     padding: 0 0.75rem;
     scroll-snap-align: start;
@@ -579,4 +579,43 @@ progress::-moz-progress-bar {
 
 .import td code {
   word-break: break-all;
+}
+
+/* On a phone the list tools are as compact as beside an open person: two short rows and a one-line key. */
+@media (max-width: 767px) {
+  .people .title-row {
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  .people .title-row .button {
+    min-height: 40px;
+    padding: 0 0.75rem;
+    font-size: 0.9rem;
+  }
+  .people .filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  .people .filters .label-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .people .stages {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 0.5rem;
+    overflow-x: auto;
+    font-size: 0.75rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .people .stages .dot {
+    width: 8px;
+    height: 8px;
+  }
 }

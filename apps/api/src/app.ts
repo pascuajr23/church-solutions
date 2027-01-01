@@ -176,6 +176,9 @@ export async function createApp(config: Config): Promise<NestExpressApplication>
   app.use('/api/v1/events/:id/banner', (req: AppRequest, res: Response, next: NextFunction) =>
     photo(req, res, next),
   );
+  app.use('/api/v1/events/:id/reminders', (req: AppRequest, res: Response, next: NextFunction) =>
+    photo(req, res, next),
+  );
   app.use('/api/v1/report-templates', (req: AppRequest, res: Response, next: NextFunction) =>
     photo(req, res, next),
   );

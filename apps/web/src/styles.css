@@ -2276,3 +2276,53 @@ dialog .share-card {
   border: 0;
   background: none;
 }
+
+/* Top bar: icon and name on wider screens; on a phone only the icon, so the place name keeps room. */
+.top nav a {
+  gap: 0.4rem;
+}
+.top nav a svg {
+  flex: none;
+}
+@media (max-width: 699px) {
+  .top nav {
+    gap: 0.25rem;
+  }
+  .top nav a {
+    justify-content: center;
+    min-width: 46px;
+    padding: 0 0.6rem;
+  }
+  .top nav .nav-label {
+    display: none;
+  }
+}
+
+/* Footer links: full names on wide screens, one short line on a phone. */
+.footer nav .short {
+  display: none;
+}
+@media (max-width: 699px) {
+  .footer.small .footer-name {
+    display: none;
+  }
+  .footer nav {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 0 0.75rem;
+    width: 100%;
+    font-size: 0.85rem;
+  }
+  .footer nav .long {
+    display: none;
+  }
+  .footer nav .short {
+    display: inline;
+    white-space: nowrap;
+  }
+}
+
+/* Menus from the top bar open 8px below the bar itself, not below the button inside its padding. */
+.top .popover {
+  top: calc(100% + 1rem);
+}

@@ -7,7 +7,7 @@ export const bannerUrl = (e: { eventCode: string; bannerVersion: string | null }
   `/api/v1/public/events/${e.eventCode}/banner?v=${e.bannerVersion}`;
 
 /** Makes a phone photo small enough to load quickly. Drawing it again also drops where it was taken. */
-async function shrink(file: File) {
+export async function shrink(file: File) {
   const photo = await createImageBitmap(file);
   const scale = Math.min(1, 1600 / Math.max(photo.width, photo.height));
   const canvas = Object.assign(document.createElement('canvas'), {

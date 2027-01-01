@@ -12,9 +12,12 @@ export function Footer({ small }: { small?: boolean }) {
           {churchName || t.ccf}
         </p>
         <nav aria-label={t.legalLinks}>
-          {t.legal.map(([to, label]) => (
-            <Link key={to} to={to}>
-              {label}
+          {t.legal.map(([to, label, short]) => (
+            <Link key={to} to={to} aria-label={label}>
+              <span className="long">{label}</span>
+              <span className="short" aria-hidden="true">
+                {short}
+              </span>
             </Link>
           ))}
         </nav>

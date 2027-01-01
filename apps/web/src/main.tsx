@@ -12,10 +12,15 @@ import { Skeleton } from './components/ui';
 import { HomePage } from './pages/HomePage';
 import { DigitalIdPage } from './pages/DigitalIdPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { InfoPage } from './pages/InfoPage';
 
 // Attendees on slow phones download only the public pages.
 const StaffApp = lazy(() => import('./StaffApp'));
 const LegalPage = lazy(() => import('./pages/LegalPage').then((m) => ({ default: m.LegalPage })));
+
+// Lets a check-in station reopen with no signal. Browsers allow it on https and on localhost only.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost'))
+  void navigator.serviceWorker.register('/sw.js');
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -32,6 +37,7 @@ createRoot(document.getElementById('root')!).render(
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/register/:code" element={<RegisterPage />} />
+            <Route path="/info/:code" element={<InfoPage />} />
             <Route path="/id" element={<DigitalIdPage />} />
             {(['privacy', 'terms', 'cookies', 'your-data'] as const).map((page) => (
               <Route key={page} path={`/${page}`} element={<LegalPage key={page} page={page} />} />

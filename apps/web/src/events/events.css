@@ -869,3 +869,76 @@ form:has(> .event-form) {
     break-inside: avoid;
   }
 }
+
+/* Event guide: one person's room or bus first, then reminders that open one at a time. */
+.event-guide .guide-mine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius, 12px);
+  background: var(--surface-2, #f3f1ec);
+}
+.event-guide .guide-mine span:first-of-type {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+.guide-item {
+  border: 1px solid var(--line, #ddd);
+  border-radius: var(--radius, 12px);
+  margin-top: 0.5rem;
+  padding: 0 1rem;
+}
+.guide-item summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.9rem 0;
+  min-height: 48px;
+}
+.guide-item[open] {
+  padding-bottom: 1rem;
+}
+.guide-item img {
+  display: block;
+  max-width: 100%;
+  border-radius: 8px;
+  margin: 0.5rem 0;
+}
+.guide-body {
+  white-space: pre-line;
+}
+.guide-add {
+  margin-top: 1.5rem;
+}
+
+/* Name badges, 8 to an A4 page. Only the name and satellite: a badge is worn where anyone can read it. */
+.badges {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4mm;
+}
+.badge {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  height: 62mm;
+  border: 1px dashed #999;
+  text-align: center;
+  break-inside: avoid;
+}
+.badge strong {
+  font-size: 2.2rem;
+  line-height: 1.1;
+}
+.badge span {
+  font-size: 1.2rem;
+}
+
+/* On a phone: what is coming and the services first, the calendar at the bottom. */
+@media (max-width: 1023px) {
+  .events-lists > .at-a-glance {
+    order: 2;
+  }
+}

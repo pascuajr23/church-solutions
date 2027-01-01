@@ -174,6 +174,8 @@ export const schemas = {
       checkinClosesMinutesAfter: z.number().int().min(0).max(43_200).optional(),
       /** What people see it as. Regular services and D-group events are made their own way. */
       kind: z.enum(['event', 'conference', 'retreat', 'other']).optional(),
+      /** What each person pays, for conferences and retreats. Null: free. */
+      fee: z.number().min(0).max(1_000_000).nullable().optional(),
       version: z.number().int().optional(),
     })
     .refine((e) => e.sessions.some((s) => e.regClosesAt <= s.endsAt), {
@@ -230,6 +232,16 @@ export const schemas = {
     anyway: z.boolean().optional(),
   }),
   /** A JPEG, PNG or WebP picture in base64, or null to take it away. */
+  reminder: z.object({
+    title: z.string().trim().min(1).max(120),
+    body: optionalText(2000),
+    public: z.boolean(),
+    image: z
+      .string()
+      .regex(/^[A-Za-z0-9+/]+=*$/)
+      .max(1_400_000, 'This picture is too large')
+      .nullable(),
+  }),
   banner: z.object({
     image: z
       .string()
@@ -370,6 +382,11 @@ export const schemas = {
     body: text(2000),
     privacy: z.enum(['team', 'pastors']),
   }),
+  careNote: z.object({
+    body: text(5000),
+    privacy: z.enum(['team', 'pastors']),
+    followUpOn: z.iso.date().nullable(),
+  }),
   logCare: z.object({
     attendeeId: z.uuid(),
     kind: z.enum(['prayer', 'care']),
@@ -437,6 +454,12 @@ export const schemas = {
     /** The file, base64. About 1 MB at most. */
     content: z.string().max(1_400_000, 'The file is too big. Keep it under 1 MB.'),
     branchId: z.uuid().optional(),
+  }),
+  registrationDetails: z.object({
+    payment: z.enum(['unpaid', 'paid', 'waived']),
+    paidAmount: z.number().min(0).max(1_000_000).nullable(),
+    /** A room, a bus, a table: wherever they are put. */
+    assignment: optionalText(80),
   }),
   groupCheckIn: z.object({ sessionId: z.uuid(), attendeeIds: z.array(z.uuid()).min(1).max(200) }),
   checkInRequest: z.object({ sessionId: z.uuid().optional(), attendeeId: z.uuid(), reason }),

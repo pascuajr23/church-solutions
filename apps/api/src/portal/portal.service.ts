@@ -47,11 +47,36 @@ export class PortalService {
         q,
         parent.id,
         `${child.firstName} is now linked to you`,
-        'You can check them in and out at events with your own Church ID.',
+        // A linked adult is someone to call, and only a child is taken home by them.
+        child.birthDate && ageOn(child.birthDate) < 18
+          ? 'You can check them in and out at events with your own Church ID.'
+          : 'You are their emergency contact, so the church may call you if something happens.',
         '/events?view=mine',
       );
     });
     return {};
+  }
+
+  /** Right of access: their record and what it links to, for them and their children. Staff notes about them are left out. */
+  async myData(ctx: Ctx) {
+    const me = ctx.actor.attendeeId;
+    if (!me) throw new AppError('ACCOUNT_NOT_LINKED');
+    const one = (sql: string) => `COALESCE((SELECT jsonb_agg(x) FROM (${sql}) x), '[]'::jsonb)`;
+    const [row] = await this.db.query<{ data: unknown }>(
+      `SELECT jsonb_build_object(
+         'exportedAt', now(),
+         'account', (SELECT jsonb_build_object('email', email, 'fullName', full_name, 'createdAt', created_at) FROM users WHERE id = $2),
+         'people', ${one(`SELECT to_jsonb(a) - 'search_text' AS record,
+             ${one(`SELECT e.name, r.registered_at, r.status, r.payment, r.assignment FROM event_registrations r JOIN events e ON e.id = r.event_id WHERE r.attendee_id = a.id`)} AS registrations,
+             ${one(`SELECT e.name, t.checked_in_at, t.method FROM attendance_records t JOIN events e ON e.id = t.event_id WHERE t.attendee_id = a.id AND t.status = 'valid'`)} AS attendance,
+             ${one(`SELECT c.kind, c.body, c.status, c.created_at FROM care_requests c WHERE c.attendee_id = a.id`)} AS care_requests_sent,
+             ${one(`SELECT g.name, m.joined_at FROM dgroup_members m JOIN dgroups g ON g.id = m.dgroup_id WHERE m.attendee_id = a.id`)} AS dgroup,
+             ${one(`SELECT k.name AS course, e.status, e.completed_at FROM glc_enrollments e JOIN glc_classes c ON c.id = e.class_id JOIN glc_courses k ON k.id = c.course_id WHERE e.attendee_id = a.id`)} AS glc
+           FROM attendees a WHERE a.id = $1 OR a.guardian_attendee_id = $1`)}
+       ) AS data`,
+      [me, ctx.actor.id],
+    );
+    return row!.data;
   }
 
   async notifications(ctx: Ctx): Promise<PortalNotice[]> {

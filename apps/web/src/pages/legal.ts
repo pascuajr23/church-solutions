@@ -28,6 +28,9 @@ export const LEGAL: Record<LegalKey, Doc> = {
           [
             'Your name, birth date, mobile number and, if you give it, your email address.',
             'The name and mobile number of a parent or guardian, and their consent, when you are under 18.',
+            'At any age, a parent, guardian or other person to call in an emergency, if you or staff add one. That person is told they were added.',
+            'For conferences and retreats: whether you paid, and your room, bus or table. Only you, your parents and the event staff see these; they are never on a public page or a name badge.',
+            'Notes by pastors or the Care Team when they visit, pray with or counsel you. Only they read them; some are for pastors only. The note itself is never written to the activity log.',
             'Your satellite, Church ID and QR code.',
             'The events you register for and attend, and when you checked in.',
             'If you take part in them: your D-group and the meetings you attended, your GLC classes, attendance and finished requirements, and the ministries and dates you serve.',
@@ -205,11 +208,13 @@ export const LEGAL: Record<LegalKey, Doc> = {
       [
         'Settings kept on your device',
         [
-          'Your browser also remembers a few choices. They hold nothing personal:',
+          'Your browser also remembers a few things:',
           [
             'the satellite you chose on the home page',
             'the satellite you are working in, if you work with more than one',
             'the name of the check-in station, on devices used at the entrance',
+            'on those devices, a Church ID scanned while the signal was down, until it is sent, usually within a minute',
+            'a copy of the app and of the event being checked in, so the station opens without a signal; it is removed when the person signs out',
           ],
         ],
       ],
@@ -237,7 +242,7 @@ export const LEGAL: Record<LegalKey, Doc> = {
         [
           [
             'To be informed: to know what we keep, why, and who sees it.',
-            'Access: to see the information we have about you.',
+            'Access: to see the information we have about you. Signed in, use Download my data on My account.',
             'Correction: to have mistakes fixed.',
             'Erasure or blocking: to have your information removed, or no longer used.',
             'Objection: to say no to a use of your information, including one based on our legitimate interest.',

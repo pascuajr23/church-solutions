@@ -1,5 +1,6 @@
 import type { MyVolunteering, PortalNotice } from '@church/api-contract';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router';
+import { CalendarIcon, GroupIcon } from '../components/icons';
 import { choosePlace, chosenPlace, queryClient, useAction, useApi } from '../api';
 import { Footer } from '../components/Footer';
 import { UserIcon } from '../components/icons';
@@ -31,14 +32,19 @@ export function Layout() {
         <nav aria-label="Main">
           <NavLink
             to={unread ? '/events?view=mine' : '/events'}
-            aria-label={
-              unread ? `Events, ${unread} unread ${unread === 1 ? 'notice' : 'notices'}` : undefined
-            }
+            aria-label={unread ? `Events, ${unread} unread ${unread === 1 ? 'notice' : 'notices'}` : 'Events'}
+            title="Events"
           >
-            Events
+            <CalendarIcon />
+            <span className="nav-label">Events</span>
             {!!unread && <span className="count">{unread}</span>}
           </NavLink>
-          {can('attendee.read') && <NavLink to="/attendees">People</NavLink>}
+          {can('attendee.read') && (
+            <NavLink to="/attendees" aria-label="People" title="People">
+              <GroupIcon />
+              <span className="nav-label">People</span>
+            </NavLink>
+          )}
         </nav>
         <AccountMenu heads={!!heads} />
       </header>
@@ -86,6 +92,8 @@ function AccountMenu({ heads }: { heads: boolean }) {
   const logout = useAction('logout', () => {
     choosePlace('');
     queryClient.clear();
+    // What the check-in page kept for offline use belongs to this sign-in only.
+    void caches?.delete('api-v1');
     void navigate('/login', { replace: true });
   });
   const links: [string, string, boolean][] = [

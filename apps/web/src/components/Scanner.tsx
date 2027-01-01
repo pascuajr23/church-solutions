@@ -12,6 +12,9 @@ export function Scanner({
   const [problem, setProblem] = useState(false);
   const latest = useRef(onScan);
   latest.current = onScan;
+  // A laptop's webcam faces the user and a phone has several, so the chosen one is remembered on this device.
+  const [cameras, setCameras] = useState<{ id: string; label: string }[]>([]);
+  const [camera, setCamera] = useState(() => localStorage.getItem('camera') ?? '');
 
   useEffect(() => {
     let stopped = false;
@@ -20,12 +23,12 @@ export function Scanner({
     void (async () => {
       const { Html5Qrcode, Html5QrcodeSupportedFormats: Formats } = await import('html5-qrcode');
       if (stopped) return;
-      const camera = new Html5Qrcode(id, {
+      const reader = new Html5Qrcode(id, {
         formatsToSupport: [Formats.QR_CODE, Formats.CODE_128],
         verbose: false,
       });
-      const running = camera.start(
-        { facingMode: 'environment' },
+      const running = reader.start(
+        camera ? { deviceId: { exact: camera } } : { facingMode: 'environment' },
         {
           fps: 10,
           qrbox: (w: number, h: number) => ({ width: Math.floor(w * 0.85), height: Math.floor(h * 0.7) }),
@@ -38,22 +41,45 @@ export function Scanner({
         },
         undefined,
       );
-      stop = () => void running.then(() => camera.stop()).catch(() => {});
+      stop = () => void running.then(() => reader.stop()).catch(() => {});
       if (stopped) stop();
       await running;
+      // Names are only readable once access is given.
+      if (!stopped) setCameras(await Html5Qrcode.getCameras().catch(() => []));
     })().catch(() => !stopped && setProblem(true));
     return () => {
       stopped = true;
       stop();
     };
-  }, [id]);
+  }, [id, camera]);
 
   return problem ? (
     <p className="field-error" role="alert">
       {unavailable}
     </p>
   ) : (
-    <div id={id} className="scanner" />
+    <>
+      <div key={camera} id={id} className="scanner" />
+      {cameras.length > 1 && (
+        <label className="camera-pick">
+          Camera
+          <select
+            value={camera}
+            onChange={(e) => {
+              localStorage.setItem('camera', e.target.value);
+              setCamera(e.target.value);
+            }}
+          >
+            <option value="">Back camera</option>
+            {cameras.map((c, i) => (
+              <option key={c.id} value={c.id}>
+                {c.label || `Camera ${i + 1}`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </>
   );
 }
 

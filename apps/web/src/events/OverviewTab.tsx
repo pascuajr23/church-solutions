@@ -10,6 +10,7 @@ import { When } from '../components/When';
 import { dateTime } from '../lib';
 import { Join } from './Attend';
 import { BannerPhoto, bannerUrl } from './BannerPhoto';
+import { EventGuide } from './EventGuide';
 import { weeklyParts } from './dates';
 import { EventActions } from './EventActions';
 import { ServiceDates } from './ServiceDates';
@@ -53,6 +54,7 @@ export function OverviewTab({ event }: { event: ChurchEvent }) {
             <Share event={event} />
           )}
           {manages && !over && <BannerPhoto event={event} />}
+          {!event.recurring && <EventGuide eventId={event.id} />}
         </div>
       </div>
     </>
@@ -233,6 +235,14 @@ function Share({ event }: { event: ChurchEvent }) {
           {copied ? 'Copied' : 'Copy link'}
         </button>
       </div>
+      {!event.recurring && (
+        <p className="hint">
+          Info page, with the guide sections marked public:{' '}
+          <a href={`/info/${event.eventCode}`} target="_blank" rel="noreferrer">
+            {location.origin}/info/{event.eventCode}
+          </a>
+        </p>
+      )}
     </section>
   );
 }

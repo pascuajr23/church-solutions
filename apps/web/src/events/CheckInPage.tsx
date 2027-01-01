@@ -23,6 +23,19 @@ interface Result {
 const STATION = 'stationLabel';
 const readStation = () => localStorage.getItem(STATION) ?? '';
 
+/** Scans made while the venue had no signal, kept on this device until they are sent. */
+interface Waiting {
+  eventId: string;
+  scan: Scan;
+  key: string;
+  at: string;
+}
+const QUEUE = 'checkinQueue';
+const readQueue = (): Waiting[] => JSON.parse(localStorage.getItem(QUEUE) ?? '[]') as Waiting[];
+const writeQueue = (list: Waiting[]) => localStorage.setItem(QUEUE, JSON.stringify(list));
+/** A phone or tablet without a keyboard starts on its camera; a laptop starts ready for a USB scanner. */
+const touchOnly = () => matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+
 function refusal(e: ApiError, scan: Scan, key: string): Result {
   const { displayName: name, checkedInAt, attendeeId, inRoom } = e.problem;
   if (e.code === 'DUPLICATE_CHECKIN' && inRoom && attendeeId)
@@ -63,7 +76,9 @@ function Kiosk({ event }: { event: ChurchEvent }) {
   const params = { id: event.id };
   const may = mayAt(event);
   const input = useRef<HTMLInputElement>(null);
-  const [mode, setMode] = useState<'scan' | 'camera' | 'search'>('scan');
+  const [mode, setMode] = useState<'scan' | 'camera' | 'search'>(() => (touchOnly() ? 'camera' : 'scan'));
+  const [waiting, setWaiting] = useState(() => readQueue().filter((w) => w.eventId === event.id).length);
+  const [unsent, setUnsent] = useState<{ name: string; title: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [asking, setAsking] = useState<Result | null>(null);
@@ -135,6 +150,17 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         void queryClient.invalidateQueries({ queryKey: ['getEvent'] });
       } catch (e) {
         const error = e instanceof ApiError ? e : new ApiError({});
+        if (error.code === 'NETWORK' && scan.method !== 'manual') {
+          // No signal: keep the scan with the same key, so sending it twice later still checks in once.
+          writeQueue([...readQueue(), { eventId: event.id, scan, key, at: new Date().toISOString() }]);
+          setWaiting((n) => n + 1);
+          setResult({
+            tone: 'good',
+            title: 'Saved on this device',
+            detail: 'It is sent when the signal is back.',
+          });
+          return;
+        }
         if (error.code === 'UNAUTHENTICATED') void queryClient.invalidateQueries({ queryKey: ['me'] });
         setResult(refusal(error, scan, key));
       } finally {
@@ -144,6 +170,70 @@ function Kiosk({ event }: { event: ChurchEvent }) {
     },
     [event.id, sessionId],
   );
+
+  // Sends what was saved offline, oldest first, whenever the connection comes back, and every half minute.
+  useEffect(() => {
+    let sending = false;
+    const flush = async () => {
+      if (sending || !navigator.onLine) return;
+      sending = true;
+      try {
+        for (const w of readQueue().filter((x) => x.eventId === event.id)) {
+          try {
+            await call('checkIn', {
+              params: { id: w.eventId },
+              body: { ...w.scan, stationLabel: readStation() || undefined },
+              idempotencyKey: w.key,
+            });
+          } catch (e) {
+            const error = e instanceof ApiError ? e : new ApiError({});
+            if (error.code === 'NETWORK') break;
+            // Sent, but refused: someone has to look at it, so it is listed instead of lost.
+            if (error.code !== 'DUPLICATE_CHECKIN')
+              setUnsent((list) => [
+                ...list,
+                { name: error.problem.displayName ?? w.scan.credential ?? '', title: error.message },
+              ]);
+          }
+          writeQueue(readQueue().filter((x) => x.key !== w.key));
+          setWaiting((n) => Math.max(0, n - 1));
+        }
+        void queryClient.invalidateQueries({ queryKey: ['getEvent'] });
+      } finally {
+        sending = false;
+      }
+    };
+    void flush();
+    addEventListener('online', flush);
+    const timer = setInterval(flush, 30_000);
+    return () => {
+      removeEventListener('online', flush);
+      clearInterval(timer);
+    };
+  }, [event.id]);
+
+  // A USB scanner types fast and ends with Enter. Caught here too, so it works while the camera is showing.
+  useEffect(() => {
+    if (mode !== 'camera') return;
+    let typed = '';
+    let last = 0;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+      const now = Date.now();
+      if (now - last > 80) typed = '';
+      last = now;
+      if (e.key === 'Enter' && typed.length >= 6) {
+        const credential = typed.trim();
+        typed = '';
+        if (!result && !asking)
+          void (leaving
+            ? checkOut(credential)
+            : send({ method: credential.startsWith('CHV1:') ? 'qr' : 'barcode', credential }));
+      } else if (e.key.length === 1) typed += e.key;
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  });
 
   // Success and duplicates clear themselves. Anything that needs a decision stays until someone acts.
   useEffect(() => {
@@ -174,6 +264,11 @@ function Kiosk({ event }: { event: ChurchEvent }) {
             {session.checkedInCount} checked in{sessions.length > 1 && ' to this session'},{' '}
             {totals.registeredCount} registered
           </p>
+          {waiting > 0 && (
+            <p className="pill warn" role="status">
+              {waiting} saved on this device, waiting for the signal
+            </p>
+          )}
         </div>
         <Link className="button" to={`/events/${event.id}`}>
           Close scanner
@@ -259,6 +354,21 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         />
       </label>
 
+      {unsent.length > 0 && (
+        <div className="result bad" role="alert">
+          <p className="result-title">Saved offline, but not checked in</p>
+          <ul>
+            {unsent.map((u, i) => (
+              <li key={i}>
+                {u.name}: {u.title}
+              </li>
+            ))}
+          </ul>
+          <div className="actions">
+            <button onClick={() => setUnsent([])}>I have dealt with these</button>
+          </div>
+        </div>
+      )}
       <div aria-live="assertive">
         {result && (
           <div className={`result ${result.tone}`}>

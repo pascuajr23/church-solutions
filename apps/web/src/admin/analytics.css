@@ -93,3 +93,32 @@
     fill: none;
   }
 }
+
+/* Growth path: one bar per step, the same hue, longest first by nature of the path. */
+.growth-path {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+.growth-path li {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+}
+.growth-bar {
+  height: 12px;
+  min-width: 4px;
+  background: var(--series);
+  border-radius: 0 4px 4px 0;
+}
+@media (max-width: 599px) {
+  .growth-path li {
+    grid-template-columns: 1fr auto;
+  }
+  .growth-bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}

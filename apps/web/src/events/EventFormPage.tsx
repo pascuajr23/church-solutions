@@ -297,6 +297,7 @@ function EventForm({
       regOpensAt: fromInput(text('regOpensAt')),
       regClosesAt: fromInput(closes || firstStart),
       capacity: text('capacity') ? Number(text('capacity')) : null,
+      ...(form.has('fee') && { fee: text('fee') ? Number(text('fee')) : null }),
       branchId: audience.branchId || undefined,
       kind,
       ...(can('event.checkin_window') && {
@@ -352,6 +353,18 @@ function EventForm({
                 hint="Leave empty for no limit. A location with a set number of seats limits it by itself."
                 error={error}
               />
+              {(kind === 'conference' || kind === 'retreat' || event?.fee != null) && (
+                <Field
+                  label="Fee for each person"
+                  name="fee"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  defaultValue={event?.fee ?? ''}
+                  hint="Leave empty if it is free. Payments are recorded on the Registrations tab."
+                  error={error}
+                />
+              )}
             </section>
             {can('event.checkin_window') && (
               <section className="panel">

@@ -39,7 +39,17 @@ function Report({ a }: { a: Analytics }) {
     ['GLC completed', t.glcCompleted],
     ['Children checked in', t.kidsDropOffs],
     ['Volunteers who served', t.volunteers],
+    ['Drifting away: came often, not in 3 weeks', a.drifting],
   ];
+  const g = a.growth;
+  const path: [string, number][] = [
+    [`Came in ${a.months} months`, g.came],
+    ['In a D-group', g.inDgroup],
+    ['Finished a GLC course', g.glc],
+    ['Serving', g.serving],
+    ['Leading a D-group', g.leading],
+  ];
+  const widest = Math.max(1, ...path.map(([, n]) => n));
   const weekly = (key: 'attendance' | 'kids') =>
     a.weekly.map((w) => ({ label: weekLabel(w.week), value: w[key] }));
   const monthly = (key: 'newPeople' | 'dgroupJoined' | 'glcCompleted') =>
@@ -54,6 +64,22 @@ function Report({ a }: { a: Analytics }) {
           </div>
         ))}
       </div>
+      <section className="panel">
+        <h2>Growth path</h2>
+        <p className="hint">
+          Active people at each step now. Each step is counted on its own, so a leader also counts as in a
+          D-group.
+        </p>
+        <ul className="growth-path">
+          {path.map(([label, n]) => (
+            <li key={label}>
+              <span>{label}</span>
+              <span className="growth-bar" style={{ width: `${(n / widest) * 100}%` }} />
+              <strong>{n.toLocaleString()}</strong>
+            </li>
+          ))}
+        </ul>
+      </section>
       <div className="chart-grid">
         <Chart title="Event check-ins per week" points={weekly('attendance')} kind="line" />
         <Chart title="Children checked in per week" points={weekly('kids')} kind="line" />

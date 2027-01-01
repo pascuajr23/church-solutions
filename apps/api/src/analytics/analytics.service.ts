@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Analytics } from '@church/api-contract';
 import { Db } from '../lib/db.js';
+import { missedServices } from '../lib/people.js';
 import type { Ctx } from '../lib/route.js';
 
 const LOCAL = (col: string) => `(${col} AT TIME ZONE 'Asia/Manila')`;
@@ -17,7 +18,7 @@ export class AnalyticsService {
     since.setMonth(since.getMonth() - months);
     const p = [places, since];
     const q = this.db.query;
-    const [totals, weekly, monthly, satellites] = await Promise.all([
+    const [totals, weekly, monthly, satellites, [growth]] = await Promise.all([
       q<Analytics['totals']>(
         `SELECT
            (SELECT count(*)::int FROM attendees WHERE status = 'active' AND branch_id = ANY($1)) AS people,
@@ -65,7 +66,20 @@ export class AnalyticsService {
          FROM branches b WHERE b.kind = 'satellite' AND b.id = ANY($1) ORDER BY lower(b.name) LIMIT 500`,
         p,
       ),
+      q<Analytics['growth'] & { drifting: number }>(
+        `SELECT
+           count(*) FILTER (WHERE EXISTS (SELECT 1 FROM attendance_records t WHERE t.attendee_id = a.id AND t.status = 'valid' AND t.checked_in_at >= $2))::int AS came,
+           count(*) FILTER (WHERE EXISTS (SELECT 1 FROM dgroup_members m WHERE m.attendee_id = a.id))::int AS in_dgroup,
+           count(*) FILTER (WHERE EXISTS (SELECT 1 FROM glc_enrollments g WHERE g.attendee_id = a.id AND g.status = 'completed'))::int AS glc,
+           count(*) FILTER (WHERE EXISTS (SELECT 1 FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id
+              WHERE v.attendee_id = a.id AND s.starts_at >= $2))::int AS serving,
+           count(*) FILTER (WHERE EXISTS (SELECT 1 FROM dgroups d WHERE d.leader_attendee_id = a.id))::int AS leading,
+           count(*) FILTER (WHERE ${missedServices('a')})::int AS drifting
+         FROM attendees a WHERE a.status = 'active' AND a.branch_id = ANY($1)`,
+        p,
+      ),
     ]);
-    return { months, totals: totals[0]!, weekly, monthly, satellites };
+    const { drifting, ...path } = growth!;
+    return { months, totals: totals[0]!, growth: path, drifting, weekly, monthly, satellites };
   }
 }

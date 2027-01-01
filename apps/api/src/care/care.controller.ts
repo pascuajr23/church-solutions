@@ -17,6 +17,27 @@ export class CareController {
     return this.care.send(ctx, body);
   }
 
+  @Route('careNotes')
+  notes(@Context() ctx: Ctx, @Param('id') id: string) {
+    return this.care.notesOf(ctx, id);
+  }
+
+  @Route('addCareNote')
+  addNote(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'careNote'>) {
+    return this.care.addNote(ctx, id, body);
+  }
+
+  @Route('careNoteDone')
+  async noteDone(@Context() ctx: Ctx, @Param('id') id: string) {
+    await this.care.noteDone(ctx, id);
+    return {};
+  }
+
+  @Route('careFollowUps')
+  due(@Context() ctx: Ctx) {
+    return this.care.due(ctx);
+  }
+
   @Route('careRequests')
   list(@Context() ctx: Ctx, @Query('done') done?: string) {
     return this.care.list(ctx, done);

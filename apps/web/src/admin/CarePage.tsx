@@ -5,6 +5,7 @@ import { PersonPicker } from '../components/PersonPicker';
 import { Banner, ErrorBanner, Headline, Loaded } from '../components/ui';
 import { shortDate } from '../lib';
 import { CARE_STATUS } from '../pages/MyThings';
+import { CareFollowUps } from '../pages/person/CarePanel';
 import { useCan } from '../session';
 
 /** Prayer and care requests of the places the user cares for. Private ones only for those who may read them. */
@@ -19,6 +20,7 @@ export function CarePage() {
         Only the care team and pastors see these. The person is told when you pray or follow up, never your
         notes.
       </p>
+      <CareFollowUps />
       <LogForm />
       <label className="tick">
         <input type="checkbox" checked={done} onChange={(e) => setDone(e.target.checked)} /> Show closed ones

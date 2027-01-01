@@ -11,11 +11,12 @@ export const t = {
   tagline: 'One church, many satellites',
   legalLinks: 'Legal and contact',
   legal: [
-    ['/privacy', 'Privacy notice'],
-    ['/terms', 'Terms of use'],
-    ['/cookies', 'Cookies'],
-    ['/your-data', 'Your data rights'],
-    ['/your-data#s2', 'Contact'],
+    // The short name is what a phone shows, to keep the links on one line.
+    ['/privacy', 'Privacy notice', 'Privacy'],
+    ['/terms', 'Terms of use', 'Terms'],
+    ['/cookies', 'Cookies', 'Cookies'],
+    ['/your-data', 'Your data rights', 'Your data'],
+    ['/your-data#s2', 'Contact', 'Contact'],
   ],
   contactText: (who: string) => `Questions about your information? Contact ${who}.`,
   churchOffice: 'the church office',

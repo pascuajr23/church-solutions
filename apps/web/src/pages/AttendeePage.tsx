@@ -2,7 +2,16 @@ import type { AttendeeDetail, AttendeeSummary, Branch, IssuedId, Pickup } from '
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from 'react';
 import { Popover } from '../components/Popover';
-import { BookIcon, CalendarIcon, CardIcon, GroupIcon, HeartIcon, KeyIcon } from '../components/icons';
+import {
+  BookIcon,
+  CalendarIcon,
+  CardIcon,
+  GroupIcon,
+  HeartIcon,
+  KeyIcon,
+  NoteIcon,
+  HomeIcon,
+} from '../components/icons';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { type ApiError, call, queryClient, useAction, useApi } from '../api';
 import { CardButtons, CardWithActions, Window } from '../components/IdCard';
@@ -16,6 +25,7 @@ import { AccountPanel } from './person/AccountPanel';
 import { DgroupPanel, useDgroupOf } from './person/DgroupPanel';
 import { EventsPanel } from './person/EventsPanel';
 import { GlcPanel } from './person/GlcPanel';
+import { CarePanel } from './person/CarePanel';
 import { MinistriesPanel } from './person/MinistriesPanel';
 import '../people.css';
 
@@ -60,10 +70,12 @@ function Profile({
     ['Overview', <Overview person={person} onEdit={() => setEditing(true)} />],
   ];
   if (!erased) {
+    panels.push(['Family', <Family person={person} />]);
     panels.push(['D-group', <DgroupPanel person={person} />]);
     panels.push(['Ministries', <MinistriesPanel person={person} />]);
     if (can('user.manage')) panels.push(['Account', <AccountPanel person={person} />]);
     panels.push(['GLC', <GlcPanel person={person} />]);
+    if (can('care.manage') && !person.otherSatellite) panels.push(['Care', <CarePanel person={person} />]);
   }
   panels.push(['Events', <EventsPanel person={person} />]);
   const open = panels.find(([name]) => name === tab) ?? panels[0]!;
@@ -101,7 +113,7 @@ function Profile({
           Personal details were permanently erased. Attendance is kept so event totals stay correct.
         </Banner>
       )}
-      <div className="tabs no-print" role="group" aria-label={`About ${nameOf(person)}`}>
+      <div className="tabs icon-tabs no-print" role="group" aria-label={`About ${nameOf(person)}`}>
         {panels.map(([name]) => {
           const Icon = TAB_ICONS[name]!;
           // Icons keep the row short; the open tab also says its name. Each is named for screen readers.
@@ -124,13 +136,48 @@ function Profile({
   );
 }
 
+/** One place for family at every age: who they belong to, who to call, and for a child who may take them home. */
+function Family({ person }: { person: AttendeeDetail }) {
+  const can = useCan();
+  return (
+    <>
+      {person.household.length > 0 && (
+        <section className="panel">
+          <h2>Household</h2>
+          <ul className="rows">
+            {person.household.map((h) => (
+              <li key={h.id}>
+                <Link to={`/attendees/${h.id}`}>{h.name}</Link>
+                <span className="hint">
+                  {{ guardian: 'Parent or guardian', child: 'Child', sibling: 'Sibling' }[h.relation]} ·{' '}
+                  {h.churchId}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {person.isMinor && person.guardian && <GuardianConsent person={person} />}
+      {can('attendee.write') && !person.otherSatellite && <LinkGuardian person={person} />}
+      {person.isMinor && can('attendee.read') && !person.otherSatellite && <Pickups person={person} />}
+      {!person.isMinor && (
+        <p className="hint">
+          Adults leave events on their own. Who may pick someone up is asked only for children.
+        </p>
+      )}
+    </>
+  );
+}
+
 const TAB_ICONS: Record<string, typeof CardIcon> = {
   Overview: CardIcon,
+  Family: HomeIcon,
   'D-group': GroupIcon,
   Ministries: HeartIcon,
   Account: KeyIcon,
   GLC: BookIcon,
   Events: CalendarIcon,
+  Care: NoteIcon,
 };
 
 function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => void }) {
@@ -184,9 +231,14 @@ function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => vo
               )}
               {person.guardian && (
                 <div>
-                  <dt>Guardian</dt>
+                  <dt>{person.isMinor ? 'Parent or guardian' : 'Emergency contact'}</dt>
                   <dd>
-                    {person.guardian.name}, {person.guardian.phone}
+                    {person.guardian.name}
+                    {person.guardian.phone && (
+                      <>
+                        , <a href={`tel:${person.guardian.phone}`}>{person.guardian.phone}</a>
+                      </>
+                    )}
                     {person.guardian.record && (
                       <>
                         <br />
@@ -207,10 +259,6 @@ function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => vo
         </dl>
         {!erased && !person.otherSatellite && <RecordActions person={person} onEdit={onEdit} />}
       </section>
-      {/* The card and details first; a child's guardian and who may take them home come after. */}
-      {person.isMinor && person.guardian && <GuardianConsent person={person} />}
-      {person.isMinor && can('attendee.write') && !person.otherSatellite && <LinkGuardian person={person} />}
-      {person.isMinor && can('attendee.read') && !person.otherSatellite && <Pickups person={person} />}
     </>
   );
 }
@@ -230,13 +278,25 @@ function LinkGuardian({ person }: { person: AttendeeDetail }) {
       }}
     >
       <Field
-        label={person.guardian?.record ? "Change the parent's Church ID" : "Parent's or guardian's Church ID"}
+        label={
+          person.isMinor
+            ? person.guardian?.record
+              ? "Change the parent's Church ID"
+              : "Parent's or guardian's Church ID"
+            : person.guardian?.record
+              ? "Change the emergency contact's Church ID"
+              : "Parent, guardian or emergency contact's Church ID"
+        }
         name="churchId"
-        hint="Links their records, so the parent's own ID checks the child out at events"
+        hint={
+          person.isMinor
+            ? "Who we call first, and the parent's own ID checks the child out at events"
+            : 'Who we call in an emergency, such as a parent, spouse or guardian'
+        }
         required
         error={link.error}
       />
-      <button disabled={link.isPending}>Link parent</button>
+      <button disabled={link.isPending}>{person.isMinor ? 'Link parent' : 'Link contact'}</button>
       <ErrorBanner error={link.error} />
     </form>
   );

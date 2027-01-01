@@ -12,6 +12,11 @@ export class PortalController {
     return this.portal.linkGuardian(ctx, id, body.churchId);
   }
 
+  @Route('myData')
+  myData(@Context() ctx: Ctx) {
+    return this.portal.myData(ctx);
+  }
+
   @Route('myNotifications')
   notifications(@Context() ctx: Ctx) {
     return this.portal.notifications(ctx);

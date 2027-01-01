@@ -127,6 +127,55 @@ export class EventsController {
     return new StreamableFile(image, { type });
   }
 
+  @Route('eventReminders')
+  reminders(@Context() ctx: Ctx, @Param('id') id: string) {
+    return this.events.reminders(ctx, id);
+  }
+
+  @Route('addEventReminder')
+  addReminder(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'reminder'>) {
+    return this.events.addReminder(ctx, id, body);
+  }
+
+  @Route('deleteEventReminder')
+  async deleteReminder(
+    @Context() ctx: Ctx,
+    @Param('id') id: string,
+    @Param('reminderId') reminderId: string,
+  ) {
+    await this.events.deleteReminder(ctx, id, reminderId);
+    return {};
+  }
+
+  @Route('eventReminderPhoto')
+  async reminderPhoto(
+    @Context() ctx: Ctx,
+    @Param('id') id: string,
+    @Param('reminderId') reminderId: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { image, type } = await this.events.reminderPhoto(ctx, id, reminderId);
+    // Only for the people going, so never kept by shared caches.
+    res.set('Cache-Control', 'private, max-age=3600');
+    return new StreamableFile(image, { type });
+  }
+
+  @Route('publicGuide')
+  publicGuide(@Param('code') code: string) {
+    return this.events.publicGuide(code);
+  }
+
+  @Route('publicGuidePhoto')
+  async publicGuidePhoto(
+    @Param('code') code: string,
+    @Param('reminderId') reminderId: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { image, type } = await this.events.publicGuidePhoto(code, reminderId);
+    res.set('Cache-Control', 'public, max-age=3600');
+    return new StreamableFile(image, { type });
+  }
+
   @Route('eventAction')
   async act(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'eventAction'>) {
     await this.events.act(ctx, id, body.action);
@@ -141,6 +190,17 @@ export class EventsController {
   @Route('createRegistration')
   register(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'register'>) {
     return this.registrations.register(ctx, id, body);
+  }
+
+  @Route('updateRegistration')
+  async updateRegistration(
+    @Context() ctx: Ctx,
+    @Param('id') id: string,
+    @Param('registrationId') registrationId: string,
+    @Body() body: Parsed<'registrationDetails'>,
+  ) {
+    await this.registrations.updateDetails(ctx, id, registrationId, body);
+    return {};
   }
 
   @Route('cancelRegistration')

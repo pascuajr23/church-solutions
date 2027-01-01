@@ -207,6 +207,18 @@ export class RegistrationsService {
     return this.db.tx((q) => this.cancelIn(q, ctx, eventId, id));
   }
 
+  async updateDetails(ctx: Ctx, eventId: string, id: string, body: Parsed<'registrationDetails'>) {
+    await this.db.tx(async (q) => {
+      const rows = await q(
+        `UPDATE event_registrations SET payment = $3, paid_amount = $4, assignment = $5
+         WHERE id = $1 AND event_id = $2 AND status = 'registered' RETURNING id`,
+        [id, eventId, body.payment, body.paidAmount, body.assignment],
+      );
+      if (!rows.length) throw new AppError('NOT_FOUND');
+      await audit(q, ctx, 'registration.updated', 'registration', id, { after: body });
+    });
+  }
+
   private async cancelIn(q: Query, ctx: Ctx, eventId: string, id: string) {
     const [reg] = await q<{ attendeeId: string }>(
       `SELECT attendee_id FROM event_registrations WHERE id = $1 AND event_id = $2 AND status = 'registered' FOR UPDATE`,
@@ -227,8 +239,9 @@ export class RegistrationsService {
 
   async list(eventId: string, filter: { q?: string; show?: string; cursor?: string; all?: string }) {
     const rows = await this.db.query<Omit<Registration, 'isMinor'> & { birthDate: string }>(
-      `SELECT r.id, r.attendee_id, a.church_id, a.first_name, a.last_name, a.birth_date, r.channel, r.registered_at, t.checked_in_at
-       FROM event_registrations r JOIN attendees a ON a.id = r.attendee_id
+      `SELECT r.id, r.attendee_id, a.church_id, a.first_name, a.last_name, a.birth_date, r.channel, r.registered_at, t.checked_in_at,
+         r.payment, r.paid_amount::float AS paid_amount, r.assignment, b.name AS branch_name
+       FROM event_registrations r JOIN attendees a ON a.id = r.attendee_id JOIN branches b ON b.id = a.branch_id
        CROSS JOIN LATERAL (SELECT min(checked_in_at) AS checked_in_at FROM attendance_records
                            WHERE event_id = r.event_id AND attendee_id = r.attendee_id AND status = 'valid') t
        WHERE r.event_id = $1 AND r.status = 'registered' AND ($2::uuid IS NULL OR r.id < $2)
