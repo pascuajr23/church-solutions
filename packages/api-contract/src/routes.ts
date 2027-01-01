@@ -40,6 +40,14 @@ export const routes = {
     body: 'setPassword',
     errors: ['LINK_EXPIRED'],
   },
+  forgotPassword: {
+    method: 'POST',
+    path: '/auth/password/forgot',
+    summary: 'Email a password link to an active account, if there is one',
+    access: 'public',
+    body: 'forgotPassword',
+    errors: ['RATE_LIMITED'],
+  },
   me: { method: 'GET', path: '/auth/me', summary: 'Current user and permissions', access: 'session' },
   logout: { method: 'POST', path: '/auth/logout', summary: 'Sign out', access: 'session' },
   changePassword: {
@@ -96,6 +104,14 @@ export const routes = {
     summary: 'Issue a one-time password link and clear two-step sign-in',
     access: 'user.manage',
     errors: ['FORBIDDEN', 'NOT_FOUND'],
+  },
+  emailUserLink: {
+    method: 'POST',
+    path: '/users/:id/email-link',
+    summary: 'Email someone the one-time link just made for them',
+    access: 'user.manage',
+    body: 'emailLink',
+    errors: ['FORBIDDEN', 'NOT_FOUND', 'LINK_EXPIRED', 'EMAIL_NOT_SENT'],
   },
   listRoles: { method: 'GET', path: '/roles', summary: 'List roles', access: ['role.manage', 'user.manage'] },
   createRole: {

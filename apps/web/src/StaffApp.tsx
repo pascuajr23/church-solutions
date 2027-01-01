@@ -1,4 +1,5 @@
-import { Link, Navigate, Route, Routes, useParams } from 'react-router';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
+import { Headline } from './components/ui';
 import { AnalyticsPage } from './admin/AnalyticsPage';
 import { CarePage } from './admin/CarePage';
 import { BookingsPage } from './admin/BookingsPage';
@@ -24,14 +25,23 @@ import { HerePage } from './events/PhoneCheckIn';
 import { LifeStagePage } from './events/LifeStagePage';
 import { RequireLogin } from './session';
 
-const NotFound = () => (
-  <>
-    <h1>Page not found</h1>
-    <Link className="button" to="/events">
-      Go to the start page
-    </Link>
-  </>
-);
+function NotFound() {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  return (
+    <section className="not-found">
+      <Headline>This page is not here</Headline>
+      <p>The link may be old, or the page may have moved. Nothing was changed.</p>
+      <p className="not-found-path">{pathname}</p>
+      <div className="actions">
+        <Link className="button primary" to="/events">
+          Go to events
+        </Link>
+        {history.length > 1 && <button onClick={() => void navigate(-1)}>Go back</button>}
+      </div>
+    </section>
+  );
+}
 /** Where these pages were before. */
 const MOVED = {
   '/dgroups/activity': '/attendees',

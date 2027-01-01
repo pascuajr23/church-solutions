@@ -3,7 +3,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { type ApiError, call, useAction } from '../api';
-import { Dialog, ErrorBanner, Field, Skeleton } from '../components/ui';
+import { Dialog, ErrorBanner, Field, Skeleton, useShown } from '../components/ui';
 import { dateTime } from '../lib';
 import { RegisterPanel } from './RegisterPanel';
 import { mayAt, Panes, roomForTwo } from './shared';
@@ -49,6 +49,8 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
         .items,
     );
 
+  // Drawn with the rest of the page, not before it.
+  const rows = useShown(list) ? list.data : undefined;
   if (printing && badges)
     return (
       <div className="badges">
@@ -130,11 +132,9 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
         </div>
       </div>
       <ErrorBanner error={list.error} />
-      {!list.data && !list.error && <Skeleton />}
-      {list.data?.length === 0 && (
-        <p>{q || show !== 'all' ? 'Nobody to show.' : 'Nobody has registered yet.'}</p>
-      )}
-      {!!list.data?.length && (
+      {!rows && !list.error && <Skeleton />}
+      {rows?.length === 0 && <p>{q || show !== 'all' ? 'Nobody to show.' : 'Nobody has registered yet.'}</p>}
+      {!!rows?.length && (
         <table className="people">
           <thead>
             <tr>
@@ -146,7 +146,7 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
             </tr>
           </thead>
           <tbody>
-            {list.data.map((r) => (
+            {rows.map((r) => (
               <tr key={r.id}>
                 <td data-label="Name">
                   {r.lastName}, {r.firstName}

@@ -2,7 +2,7 @@ import type { AuditEntry, Page } from '@church/api-contract';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { type ApiError, call } from '../api';
-import { ErrorBanner, Skeleton } from '../components/ui';
+import { ErrorBanner, Skeleton, useShown } from '../components/ui';
 import { dateTime } from '../lib';
 
 const GROUPS = {
@@ -31,6 +31,7 @@ export function AuditLog() {
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     select: (data) => data.pages.flatMap((p) => p.items),
   });
+  const rows = useShown(log) ? log.data : undefined;
   return (
     <>
       <div>
@@ -50,8 +51,8 @@ export function AuditLog() {
         </label>
       </div>
       <ErrorBanner error={log.error} />
-      {log.isPending && <Skeleton />}
-      {!!log.data?.length && (
+      {!rows && !log.error && <Skeleton />}
+      {!!rows?.length && (
         <table>
           <thead>
             <tr>
@@ -63,7 +64,7 @@ export function AuditLog() {
             </tr>
           </thead>
           <tbody>
-            {log.data?.map((a) => (
+            {rows?.map((a) => (
               <tr key={a.id}>
                 <td data-label="When">{dateTime(a.createdAt)}</td>
                 <td data-label="Who">{a.actorName ?? 'Public page or system'}</td>
@@ -82,7 +83,7 @@ export function AuditLog() {
           </tbody>
         </table>
       )}
-      {log.data?.length === 0 && <p>Nothing here yet.</p>}
+      {rows?.length === 0 && <p>Nothing here yet.</p>}
       {log.hasNextPage && (
         <button disabled={log.isFetchingNextPage} onClick={() => void log.fetchNextPage()}>
           Show more

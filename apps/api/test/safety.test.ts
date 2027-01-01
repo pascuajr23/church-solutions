@@ -144,6 +144,24 @@ test('two-step sign-in works, and a code cannot be reused', async () => {
   ok(await w.anon().login(s.email));
 });
 
+test('password links can be emailed, and forgetting a password replaces the old link', async () => {
+  const s = await w.staff('Ministry Head');
+  const { token } = ok(await w.admin.post(`/users/${s.id}/reset`));
+  // Tests have no Gmail settings, so the server says the email did not go.
+  expectError(await w.admin.post(`/users/${s.id}/email-link`, { token }), 'EMAIL_NOT_SENT');
+  expectError(await w.admin.post(`/users/${s.id}/email-link`, { token: 'x'.repeat(43) }), 'LINK_EXPIRED');
+  // The same reply whether or not the account exists.
+  ok(await w.anon().post('/auth/password/forgot', { email: 'nobody@example.test' }));
+  ok(await w.anon().post('/auth/password/forgot', { email: s.email }));
+  expectError(await w.anon().post('/auth/password/set', { token, password: PASSWORD }), 'LINK_EXPIRED');
+  // A link sent to an inbox on request lasts an hour, not the days an admin's does.
+  const { rows } = await w.owner.query(
+    `SELECT expires_at < now() + interval '61 minutes' AS short FROM password_links WHERE user_id = $1`,
+    [s.id],
+  );
+  assert.deepEqual(rows, [{ short: true }]);
+});
+
 test('nobody can grant or take over more access than they have', async () => {
   const { id: roleId } = ok(
     await w.admin.post('/roles', { name: 'Account helper', permissions: ['user.manage', 'role.manage'] }),

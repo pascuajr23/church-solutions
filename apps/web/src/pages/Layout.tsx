@@ -156,7 +156,7 @@ function ThemeSwitch() {
       className="theme-switch"
       role="switch"
       aria-checked={theme === 'dark'}
-      onClick={(e) => toggleTheme({ x: e.clientX, y: e.clientY })}
+      onClick={() => toggleTheme()}
     >
       <span>Dark theme</span>
       <span className="theme-keys">

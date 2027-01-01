@@ -48,6 +48,12 @@ export class AuthController {
     return {};
   }
 
+  @Route('forgotPassword')
+  async forgotPassword(@Body() body: Parsed<'forgotPassword'>, @Context() ctx: Ctx) {
+    await this.auth.forgotPassword(body.email, ctx.ip);
+    return {};
+  }
+
   @Route('changePassword')
   async changePassword(@Body() body: Parsed<'changePassword'>, @Context() ctx: Ctx) {
     await this.auth.changePassword(ctx, body);

@@ -86,6 +86,8 @@ export const schemas = {
   changePassword: z.object({ currentPassword: z.string().min(1).max(200), password }),
   setPassword: z.object({ token: z.string().min(20).max(200), password }),
   mfaCode: z.object({ code: code6 }),
+  forgotPassword: z.object({ email }),
+  emailLink: z.object({ token: z.string().min(20).max(200) }),
   passwordOnly: z.object({ password: z.string().min(1).max(200) }),
 
   createUser: z.object({ email, attendeeId: z.uuid(), roles: z.array(grant).max(50) }),

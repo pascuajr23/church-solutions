@@ -10,3 +10,4 @@ infra/r2-copy.lock
 infra/r2-copy.failed
 infra/r2-copy.log
 *.local.txt
+.impeccable

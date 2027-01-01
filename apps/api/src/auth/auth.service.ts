@@ -6,6 +6,7 @@ import { audit } from '../lib/audit.js';
 import { CONFIG, type Config } from '../lib/config.js';
 import { hashToken, newToken, newTotpSecret, seal, unseal, verifyTotp } from '../lib/crypto.js';
 import { Db, type Query } from '../lib/db.js';
+import { sendLink } from '../lib/email.js';
 import { AppError } from '../lib/errors.js';
 import { rateLimit } from '../lib/rate-limit.js';
 import type { Actor, Ctx } from '../lib/route.js';
@@ -167,14 +168,32 @@ export class AuthService {
   }
 
   /** Creates a one-time password link, valid for 3 days. Older unused links stop working. */
-  async createLink(q: Query, userId: string): Promise<string> {
+  /** A link an admin hands over lasts days; one sent by email on request lasts an hour, as an inbox can be read by others. */
+  async createLink(q: Query, userId: string, lasts: '3 days' | '1 hour' = '3 days'): Promise<string> {
     const token = newToken();
     await q('DELETE FROM password_links WHERE user_id = $1', [userId]);
     await q(
-      `INSERT INTO password_links (token_hash, user_id, expires_at) VALUES ($1, $2, now() + interval '3 days')`,
-      [hashToken(token), userId],
+      `INSERT INTO password_links (token_hash, user_id, expires_at) VALUES ($1, $2, now() + $3::interval)`,
+      [hashToken(token), userId, lasts],
     );
     return token;
+  }
+
+  /** Emails an active account a new password link. Says nothing about whether the account exists. */
+  async forgotPassword(email: string, ip: string) {
+    rateLimit('forgot', ip, 5);
+    rateLimit('forgot-email', email, 3, 3600);
+    const token = await this.db.tx(async (q) => {
+      const [user] = await q<{ id: string; fullName: string }>(
+        `SELECT id, full_name FROM users WHERE email = $1 AND status = 'active'`,
+        [email],
+      );
+      if (!user) return null;
+      await audit(q, { ip }, 'user.forgot_password', 'user', user.id);
+      return { name: user.fullName, token: await this.createLink(q, user.id, '1 hour') };
+    });
+    // Not awaited, so the reply takes the same time whether or not the account exists.
+    if (token) void sendLink(email, token.name, token.token, '1 hour');
   }
 
   async setPassword(token: string, password: string, ip: string) {

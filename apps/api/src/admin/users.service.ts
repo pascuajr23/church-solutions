@@ -4,6 +4,8 @@ import { AuthService } from '../auth/auth.service.js';
 import { branchOf } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
+import { hashToken } from '../lib/crypto.js';
+import { sendLink } from '../lib/email.js';
 import { AppError } from '../lib/errors.js';
 import type { Ctx } from '../lib/route.js';
 
@@ -126,6 +128,22 @@ export class UsersService {
       }
       await audit(q, ctx, 'user.updated', 'user', id, { before, after: body });
     });
+  }
+
+  /** Emails the link the caller was just shown. Only a live link for that same account is sent. */
+  async emailLink(ctx: Ctx, id: string, token: string) {
+    const user = await this.db.tx(async (q) => {
+      const target = await this.lockTarget(q, ctx, id);
+      const [live] = await q<{ email: string }>(
+        `SELECT u.email FROM password_links l JOIN users u ON u.id = l.user_id
+         WHERE l.token_hash = $1 AND l.user_id = $2 AND l.used_at IS NULL AND l.expires_at > now()`,
+        [hashToken(token), id],
+      );
+      if (!live) throw new AppError('LINK_EXPIRED');
+      await audit(q, ctx, 'user.link_emailed', 'user', id);
+      return { email: live.email, name: target.fullName };
+    });
+    if (!(await sendLink(user.email, user.name, token))) throw new AppError('EMAIL_NOT_SENT');
   }
 
   reset(ctx: Ctx, id: string): Promise<OneTimeLink> {

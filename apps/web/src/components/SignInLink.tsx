@@ -1,14 +1,19 @@
 import { useState } from 'react';
-import { Banner } from './ui';
+import { useAction } from '../api';
+import { Banner, ErrorBanner } from './ui';
 
 export interface NewLink {
+  /** The account's id, so the server can email the link. */
+  id: string;
+  token: string;
   name: string;
   email: string;
   url: string;
 }
-/** The one-time link, and the ways to get it to the person. The site itself sends no e-mail. */
+/** The one-time link, and the ways to get it to the person. */
 export function SignInLink({ link, onClose }: { link: NewLink; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
+  const email = useAction('emailUserLink');
   const text = `Hello ${link.name},\n\nUse this link to choose your password and sign in. It works once, for 3 days. Please do not forward it.\n\n${link.url}\n`;
   const mail = `mailto:${encodeURIComponent(link.email)}?subject=${encodeURIComponent('Your sign-in link')}&body=${encodeURIComponent(text)}`;
   return (
@@ -30,13 +35,21 @@ export function SignInLink({ link, onClose }: { link: NewLink; onClose: () => vo
             Share
           </button>
         )}
+        <button
+          type="button"
+          disabled={email.isPending || email.isSuccess}
+          onClick={() => email.mutate({ params: { id: link.id }, body: { token: link.token } })}
+        >
+          {email.isSuccess ? `Emailed to ${link.email}` : 'Email it'}
+        </button>
         <a className="button" href={mail}>
-          Email it
+          Open in my email
         </a>
         <button type="button" className="link" onClick={onClose}>
           Done
         </button>
       </div>
+      <ErrorBanner error={email.error} />
     </Banner>
   );
 }

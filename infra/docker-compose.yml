@@ -26,6 +26,9 @@ services:
       APP_SECRET: ${APP_SECRET:?}
       APP_ORIGIN: ${APP_ORIGIN:?}
       BACKUP_DIR: /backups
+      # Optional: with both set, password links are emailed through Gmail.
+      GMAIL_USER: ${GMAIL_USER:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
     # Published ports bypass host firewalls such as UFW, so bind to a private address only.
     ports: ['${BIND_ADDRESS:-127.0.0.1}:${PORT:-3025}:3000']
     # The backups are read-only here. System administrators can download them in Settings.

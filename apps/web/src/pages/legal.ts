@@ -90,7 +90,7 @@ export const LEGAL: Record<LegalKey, Doc> = {
       [
         'Where it is kept',
         [
-          'The records are in a database on a server run for the church. Encrypted connections protect them on the way. Copies of the database are made every hour, so that nothing is lost, and are also stored with Cloudflare R2, a storage service of Cloudflare, Inc. Cloudflare processes these copies for us.',
+          'The records are in a database on a server run for the church. Encrypted connections protect them on the way. Copies of the database are made every hour, so that nothing is lost, and are also stored with Cloudflare R2, a storage service of Cloudflare, Inc. Cloudflare processes these copies for us. Sign-in links for staff accounts are emailed through Gmail, a service of Google LLC, which sees the email address, the name and the link.',
           'These computers can be outside the Philippines, or outside the country where you live. The church stays responsible for your information wherever it is, and asks these companies to protect it by contract.',
         ],
       ],
@@ -212,6 +212,8 @@ export const LEGAL: Record<LegalKey, Doc> = {
           [
             'the satellite you chose on the home page',
             'the satellite you are working in, if you work with more than one',
+            'light or dark, and on staff devices the camera and label size last used',
+            'for a minute after an update, a note that the page reloaded itself, so it does not do so twice',
             'the name of the check-in station, on devices used at the entrance',
             'on those devices, a Church ID scanned while the signal was down, until it is sent, usually within a minute',
             'a copy of the app and of the event being checked in, so the station opens without a signal; it is removed when the person signs out',

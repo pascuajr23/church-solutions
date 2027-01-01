@@ -10,37 +10,23 @@ function apply(theme: Theme) {
   document.documentElement.dataset.theme = theme;
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', theme === 'dark' ? '#141311' : '#f5f2ec');
+    ?.setAttribute('content', theme === 'dark' ? '#1c1b18' : '#f5f2ec');
   listeners.forEach((l) => l());
 }
 
-export function setTheme(theme: Theme, from?: { x: number; y: number }) {
+export function setTheme(theme: Theme) {
   if (theme === currentTheme()) return;
   localStorage.setItem(KEY, theme);
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return apply(theme);
+  // One soft crossfade of the whole page; without view transitions, the colours ease over instead.
+  if (document.startViewTransition) return void document.startViewTransition(() => apply(theme));
   const root = document.documentElement;
-  if (!document.startViewTransition) {
-    // No view transitions: colours ease over instead of snapping.
-    root.classList.add('theme-fade');
-    apply(theme);
-    setTimeout(() => root.classList.remove('theme-fade'), 450);
-    return;
-  }
-  const x = from?.x ?? innerWidth / 2;
-  const y = from?.y ?? innerHeight / 2;
-  const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-  const t = document.startViewTransition(() => apply(theme));
-  void t.ready.then(() =>
-    root.animate(
-      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
-      { duration: 550, easing: 'cubic-bezier(.4, 0, .2, 1)', pseudoElement: '::view-transition-new(root)' },
-    ),
-  );
+  root.classList.add('theme-fade');
+  apply(theme);
+  setTimeout(() => root.classList.remove('theme-fade'), 450);
 }
 
-export const toggleTheme = (from?: { x: number; y: number }) =>
-  setTheme(currentTheme() === 'dark' ? 'light' : 'dark', from);
-
+export const toggleTheme = () => setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
 export function onThemeChange(l: () => void) {
   listeners.add(l);
   return () => void listeners.delete(l);

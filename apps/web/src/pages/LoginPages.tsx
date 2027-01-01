@@ -69,10 +69,7 @@ export function LoginPage() {
         </form>
         <details>
           <summary>Forgot password?</summary>
-          <p>
-            Ask the administrator of your satellite for a new sign-in link. They can send it to you by message
-            or email, and you choose a new password with it. The link works once, for 3 days.
-          </p>
+          <ForgotPassword />
         </details>
         <p className="hint">
           Only joining an event? You do not need to sign in. <Link to="/">Choose it on the home page</Link>.
@@ -80,6 +77,30 @@ export function LoginPage() {
       </main>
       <Footer />
     </>
+  );
+}
+
+function ForgotPassword() {
+  const send = useAction('forgotPassword');
+  if (send.isSuccess)
+    return (
+      <Banner tone="good">
+        If that email has an account, a link to choose a new password is on its way. It works once, for 3
+        days. Nothing came? Check spam, or ask the administrator of your satellite for a new sign-in link.
+      </Banner>
+    );
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        send.mutate({ body: { email: fieldText(new FormData(e.currentTarget), 'email') } });
+      }}
+    >
+      <p>Type the email you sign in with, and we will email you a link to choose a new password.</p>
+      <Field label="Email" name="email" type="email" required autoComplete="username" />
+      <ErrorBanner error={send.error} />
+      <button disabled={send.isPending}>Email me a link</button>
+    </form>
   );
 }
 

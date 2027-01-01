@@ -32,6 +32,12 @@ export class AdminController {
     return this.users.reset(ctx, id);
   }
 
+  @Route('emailUserLink')
+  async emailUserLink(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'emailLink'>) {
+    await this.users.emailLink(ctx, id, body.token);
+    return {};
+  }
+
   @Route('listRoles')
   listRoles() {
     return this.users.roles();

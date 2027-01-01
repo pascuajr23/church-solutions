@@ -62,6 +62,7 @@ export const ERRORS = {
   LINK_EXPIRED: [410, 'This link has expired or was already used. Ask your administrator for a new one.'],
   CONFLICT: [409, 'Someone else changed this. Reload and try again.'],
   EMAIL_TAKEN: [409, 'That email is already in use.'],
+  EMAIL_NOT_SENT: [502, 'The email could not be sent. Copy or share the link instead.'],
   CODE_TAKEN: [409, 'That code is already in use.'],
   ALREADY_REGISTERED: [409, 'Already registered for this event.'],
   DUPLICATE_ATTENDEE_CANDIDATES: [409, 'We may already have a record for this person.'],

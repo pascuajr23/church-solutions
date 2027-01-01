@@ -19,7 +19,7 @@ import { type ApiError, call, queryClient, useAction, useApi } from '../api';
 import { CardButtons, CardWithActions, Window } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
 import { PersonPicker } from '../components/PersonPicker';
-import { Banner, Bone, Dialog, ErrorBanner, Field, Loaded, Status } from '../components/ui';
+import { Banner, Bone, Dialog, ErrorBanner, Field, Loaded, Status, useShown } from '../components/ui';
 import { lastDgroup } from '../dgroups/lastDgroup';
 import { fieldText, readPerson, shortDate } from '../lib';
 import { useCan, useMe, useSettings } from '../session';
@@ -522,9 +522,10 @@ function RecordActions({ person, onEdit }: { person: AttendeeDetail; onEdit: () 
     staleTime: 'static',
     enabled: can('attendee.reprint') && person.status === 'active',
   });
-  const shown = cardQuery.data;
+  // Waits for the page like every other loader, so the buttons appear with the card, not after it.
+  const shown = useShown(cardQuery) ? cardQuery.data : undefined;
   // Shapes only while the card is on its way; a card that cannot be shown leaves no gap.
-  const cardComing = can('attendee.reprint') && person.status === 'active' && cardQuery.isPending;
+  const cardComing = can('attendee.reprint') && person.status === 'active' && !shown && !cardQuery.error;
   if (!can('attendee.write', 'attendee.erase') && !shown && !cardComing) return null;
   /** In the menu each is a list item, and picking one closes the menu. */
   const secondary = (close?: () => void) => {

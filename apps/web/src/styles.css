@@ -8,6 +8,7 @@
   --gold: #86672b;
   --sand: #f0e4d0;
   --butter: #f8efcb;
+  --butter-edge: #f0dfa8;
   --rose: #f8e1e1;
   --sage: #e1ead6;
   --sky: #e2e5f5;
@@ -126,7 +127,7 @@ pre {
 }
 .panel {
   background: var(--card);
-  border-radius: 28px;
+  border-radius: 32px;
   padding: round(clamp(1.5rem, 4vw, 2rem), 0.5rem);
   box-shadow: var(--lift);
 }
@@ -180,7 +181,7 @@ button.link {
   text-align: left;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: none;
   text-decoration: underline;
   text-decoration-color: var(--edge);
@@ -206,7 +207,7 @@ form > button:not(.big) {
 .form {
   max-width: 44rem;
   background: var(--card);
-  border-radius: 28px;
+  border-radius: 32px;
   padding: round(clamp(1.5rem, 4vw, 2rem), 0.5rem);
   box-shadow: var(--lift);
 }
@@ -281,7 +282,7 @@ fieldset {
   margin: 0;
   padding: 1.5rem;
   border: 0;
-  border-radius: 20px;
+  border-radius: 24px;
   background: var(--stone);
 }
 fieldset:has(.tick) {
@@ -328,9 +329,9 @@ summary {
 .banner {
   display: flex;
   gap: 1rem;
-  padding: 1rem 1rem;
+  padding: 1rem;
   background: var(--sky);
-  border-radius: 20px;
+  border-radius: 24px;
   max-width: 48rem;
 }
 .banner > div {
@@ -362,7 +363,7 @@ summary {
 }
 .banner.warn .banner-icon {
   background: var(--amber);
-  color: var(--ink);
+  color: #0d0d0e;
 }
 .banner.bad {
   background: var(--rose);
@@ -425,7 +426,7 @@ dialog {
   padding: 2rem;
   color: inherit;
   border: 0;
-  border-radius: 28px;
+  border-radius: 32px;
 }
 dialog::backdrop {
   background: rgb(30 26 18 / 0.55);
@@ -582,7 +583,7 @@ dd {
   padding: 0.5rem;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 22px;
+  border-radius: 24px;
   box-shadow: 0 18px 50px -18px rgb(60 50 30 / 0.45);
   font-family: 'Manrope Variable', system-ui, sans-serif;
   letter-spacing: 0;
@@ -604,7 +605,7 @@ dd {
   min-height: 46px;
   padding: 0.5rem 1rem;
   border: 0;
-  border-radius: 14px;
+  border-radius: 16px;
   background: none;
   color: var(--ink);
   font-weight: 600;
@@ -798,7 +799,7 @@ section > :is(dl, table, form) {
   gap: 1rem 1.5rem;
   padding: 1rem 1.5rem;
   background: var(--card);
-  border-radius: 28px;
+  border-radius: 32px;
   box-shadow: var(--lift);
 }
 .event-list li > div:not(.actions) {
@@ -819,7 +820,7 @@ section > :is(dl, table, form) {
   align-content: center;
   width: 5rem;
   height: 5rem;
-  border-radius: 20px;
+  border-radius: 24px;
   background: var(--sand);
   color: #5e4718;
   font-size: 0.9rem;
@@ -853,7 +854,7 @@ section > :is(dl, table, form) {
   justify-content: center;
   text-align: left;
   border-color: var(--line);
-  border-radius: 20px;
+  border-radius: 24px;
 }
 .pick span {
   font-weight: 400;
@@ -965,7 +966,7 @@ section > :is(dl, table, form) {
   padding: 1.5rem 5rem 1.5rem 1.5rem;
   text-align: left;
   border: 0;
-  border-radius: 28px;
+  border-radius: 32px;
 }
 .choice.sage:hover {
   background: #d3e0c4;
@@ -999,6 +1000,32 @@ section > :is(dl, table, form) {
   display: grid;
   gap: 0.5rem;
 }
+/* An address that leads nowhere: one calm panel with the way back. */
+.not-found {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+  width: min(36rem, 100%);
+  margin: round(8vh, 0.5rem) auto 0;
+  padding: round(clamp(1.5rem, 5vw, 3rem), 0.5rem);
+  background: var(--card);
+  border-radius: 32px;
+  box-shadow: var(--lift);
+}
+.not-found > p {
+  color: var(--muted);
+}
+.not-found-path {
+  max-width: 100%;
+  padding: 0.25rem 0.5rem;
+  border-radius: 8px;
+  background: var(--stone-deep);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.not-found .actions {
+  margin-top: 0.5rem;
+}
 .narrow > * {
   width: min(32rem, 100%);
   margin-inline: auto;
@@ -1011,7 +1038,7 @@ section > :is(dl, table, form) {
 }
 .narrow > form {
   background: var(--card);
-  border-radius: 28px;
+  border-radius: 32px;
   padding: round(clamp(1.5rem, 5vw, 2rem), 0.5rem);
   box-shadow: var(--lift);
 }
@@ -1136,7 +1163,7 @@ section > :is(dl, table, form) {
 .scan-box {
   padding: round(clamp(1.5rem, 4vw, 2rem), 0.5rem);
   background: var(--card);
-  border-radius: 28px;
+  border-radius: 32px;
   box-shadow: var(--lift);
 }
 .scan-box label {
@@ -1151,7 +1178,7 @@ section > :is(dl, table, form) {
   font-size: clamp(1.3rem, 5vw, 1.8rem);
   font-weight: 700;
   border: 2px solid var(--ink);
-  border-radius: 22px;
+  border-radius: 24px;
 }
 .station {
   display: grid;
@@ -1181,7 +1208,7 @@ section > :is(dl, table, form) {
 }
 .result.warn {
   background: var(--amber);
-  color: var(--ink);
+  color: #0d0d0e;
 }
 /* Waiting for the guardian's card: a box above the camera, which must stay in view to read it. */
 .result.leaving {
@@ -1244,7 +1271,7 @@ section > :is(dl, table, form) {
     padding-top: 1.5rem;
   }
   .tabs {
-    border-radius: 26px;
+    border-radius: 24px;
   }
 }
 @media (max-width: 699px) {
@@ -1364,7 +1391,7 @@ section > :is(dl, table, form) {
   gap: 0;
   padding: 1rem 1.5rem;
   background: var(--card);
-  border-radius: 20px;
+  border-radius: 24px;
   box-shadow: var(--lift);
 }
 .tree a {
@@ -1445,7 +1472,7 @@ section > :is(dl, table, form) {
   width: 100%;
   max-height: 24rem;
   object-fit: cover;
-  border-radius: 28px;
+  border-radius: 32px;
 }
 
 .profile {
@@ -1510,7 +1537,7 @@ section > :is(dl, table, form) {
   padding: 1px;
   list-style: none;
   background: var(--line);
-  border-radius: 20px;
+  border-radius: 24px;
   overflow: hidden;
 }
 .month li {
@@ -1541,7 +1568,7 @@ section > :is(dl, table, form) {
   overflow-wrap: anywhere;
   color: var(--ink);
   background: var(--sand);
-  border-radius: 10px;
+  border-radius: 8px;
   font-size: 0.85rem;
   line-height: 1.3;
   text-decoration: none;
@@ -1616,11 +1643,11 @@ section > :is(dl, table, form) {
 .skeleton span:first-child {
   width: min(22rem, 70%);
   height: 2.2rem;
-  border-radius: 14px;
+  border-radius: 16px;
 }
 :is(dialog, .panel) .skeleton span {
   height: 2.2rem;
-  border-radius: 12px;
+  border-radius: 16px;
 }
 @keyframes appear {
   from {
@@ -1690,7 +1717,7 @@ section > :is(dl, table, form) {
 .public .who {
   justify-items: start;
   padding: round(clamp(2rem, 5vw, 3.5rem), 0.5rem);
-  color: var(--on-ink);
+  color: #fff; /* the teal stays the same in both themes, so its text does too */
   background: #006f80;
   border-radius: 32px;
 }
@@ -1726,7 +1753,7 @@ section > :is(dl, table, form) {
   color: inherit;
   text-decoration: none;
   background: var(--card);
-  border-radius: 28px;
+  border-radius: 32px;
   box-shadow: var(--lift);
   overflow: hidden;
   transition: transform 0.2s;
@@ -1832,7 +1859,7 @@ section > :is(dl, table, form) {
   text-align: center;
   line-height: 1.15;
   background: var(--sand);
-  border-radius: 14px;
+  border-radius: 16px;
 }
 .when-tile span {
   font-size: 0.78rem;
@@ -1961,7 +1988,7 @@ section > :is(dl, table, form) {
   max-width: none;
   padding: 1.5rem 1.5rem;
   background: var(--butter);
-  border-radius: 20px;
+  border-radius: 24px;
 }
 .dots {
   display: grid;
@@ -2029,10 +2056,12 @@ section > :is(dl, table, form) {
 }
 .notice {
   max-height: 14rem;
-  padding: 1rem;
+  padding: 1rem 1.5rem;
   overflow-y: auto;
+  overflow-wrap: anywhere;
   background: var(--card);
-  border-radius: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
   font-size: 1rem;
 }
 .upload {
@@ -2072,7 +2101,7 @@ section > :is(dl, table, form) {
   min-height: 46px;
   padding: 0 1rem;
   color: var(--muted);
-  border-radius: 14px;
+  border-radius: 16px;
   font-weight: 600;
   text-decoration: none;
 }
@@ -2204,13 +2233,13 @@ th.num {
 
 .share-card {
   display: grid;
-  gap: 0.75rem;
+  gap: 0.5rem;
   justify-items: start;
   max-width: 32rem;
   padding: 1rem;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 20px;
+  border-radius: 24px;
 }
 
 /* New event: the first question, as a row of pills. */
@@ -2287,7 +2316,7 @@ dialog .share-card {
 
 /* Top bar: icon and name on wider screens; on a phone only the icon, so the place name keeps room. */
 .top nav a {
-  gap: 0.4rem;
+  gap: 0.5rem;
 }
 .top nav a svg {
   flex: none;
@@ -2299,7 +2328,7 @@ dialog .share-card {
   .top nav a {
     justify-content: center;
     min-width: 46px;
-    padding: 0 0.6rem;
+    padding: 0 0.5rem;
   }
   .top nav .nav-label {
     display: none;
@@ -2317,7 +2346,7 @@ dialog .share-card {
   .footer nav {
     flex-wrap: nowrap;
     justify-content: space-between;
-    gap: 0 0.75rem;
+    gap: 0 0.5rem;
     width: 100%;
     font-size: 0.85rem;
   }
@@ -2473,7 +2502,7 @@ button.link.quiet {
 }
 .name-or-scan {
   display: grid;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 .name-or-scan .actions {
   flex-wrap: wrap;
@@ -2523,7 +2552,7 @@ button.link.quiet {
 }
 @media (max-width: 600px) {
   .kiosk {
-    gap: 0.875rem;
+    gap: 1rem;
     padding: 1rem 1rem 6rem;
   }
   .kiosk header {
@@ -2562,9 +2591,9 @@ button.link.quiet {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.6rem;
+  gap: 0.5rem;
   font-weight: 600;
-  color: var(--muted, #666);
+  color: var(--muted);
 }
 .self-start,
 .self-scan,
@@ -2577,7 +2606,7 @@ button.link.quiet {
   max-width: 32rem;
 }
 .self-start {
-  padding: clamp(1.75rem, 5vw, 3rem) clamp(1.25rem, 4vw, 2.5rem);
+  padding: clamp(2rem, 5vw, 3rem) clamp(1.5rem, 4vw, 2.5rem);
   background: var(--card);
   border-radius: 32px;
   box-shadow: var(--lift);
@@ -2586,7 +2615,7 @@ button.link.quiet {
 .self-hello {
   margin: 0;
   font-size: 1.1rem;
-  color: var(--muted, #666);
+  color: var(--muted);
 }
 .self-start h1 {
   margin: -0.5rem 0 0;
@@ -2595,7 +2624,7 @@ button.link.quiet {
 }
 .self-when {
   margin: 0 0 1rem;
-  color: var(--muted, #666);
+  color: var(--muted);
 }
 .self-go,
 .self-new-btn {
@@ -2603,7 +2632,7 @@ button.link.quiet {
   min-height: 76px;
   font-size: 1.3rem;
   justify-content: center;
-  gap: 0.6rem;
+  gap: 0.5rem;
 }
 .self-go svg,
 .self-new-btn svg {
@@ -2613,16 +2642,16 @@ button.link.quiet {
 .self-or {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.5rem;
   width: 100%;
-  color: var(--muted, #888);
+  color: var(--muted);
   font-size: 0.9rem;
 }
 .self-or::before,
 .self-or::after {
   content: '';
   flex: 1;
-  border-top: 1px solid var(--line, #ddd);
+  border-top: 1px solid var(--line);
 }
 .self-new-btn {
   min-height: 60px;
@@ -2658,7 +2687,7 @@ button.link.quiet {
   width: 100%;
   max-width: 44rem;
   text-align: start;
-  padding: clamp(1.25rem, 4vw, 2.5rem);
+  padding: clamp(1.5rem, 4vw, 2.5rem);
   background: var(--card);
   border-radius: 32px;
   box-shadow: var(--lift);
@@ -2668,10 +2697,10 @@ button.link.quiet {
 }
 .self-new form {
   display: grid;
-  gap: 1.1rem;
+  gap: 1rem;
 }
 .self-new-head h2 {
-  margin: 0.75rem 0 0.25rem;
+  margin: 1rem 0 0.25rem;
   font-size: clamp(1.6rem, 4vw, 2.2rem);
 }
 .self-new-head p {
@@ -2685,7 +2714,7 @@ button.link.quiet {
 .self-new .notice {
   max-height: 9rem;
   overflow: auto;
-  padding: 0.75rem 1rem;
+  padding: 1rem 1.5rem;
   border-radius: 16px;
   background: var(--stone);
   font-size: 0.95rem;
@@ -2731,8 +2760,8 @@ button.link.quiet {
   justify-items: center;
   margin: 0;
   padding: 1rem;
-  border: 2px dashed var(--line, #ccc);
-  border-radius: 20px;
+  border: 2px dashed var(--line);
+  border-radius: 24px;
   font-weight: 600;
 }
 
@@ -2766,18 +2795,18 @@ fieldset.choices span {
   justify-content: center;
   min-height: 52px;
   padding: 0 1rem;
-  border: 1px solid var(--line, #ccc);
+  border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--card);
   cursor: pointer;
 }
 fieldset.choices input:checked + span {
-  border-color: var(--ink, #111);
-  background: var(--ink, #111);
+  border-color: var(--ink);
+  background: var(--ink);
   color: var(--on-ink);
 }
 fieldset.choices input:focus-visible + span {
-  outline: 3px solid var(--focus, #7aa7ff);
+  outline: 3px solid var(--ink);
   outline-offset: 2px;
 }
 
@@ -2796,7 +2825,7 @@ fieldset.choices input:focus-visible + span {
 }
 .set-sex button {
   min-height: 40px;
-  padding-inline: 0.9rem;
+  padding-inline: 1rem;
 }
 
 .visually-hidden {
@@ -2819,7 +2848,7 @@ label.button:has(+ .visually-hidden:focus-visible) {
   display: grid;
   place-items: center;
   height: 110px;
-  margin-bottom: 0.75rem;
+  margin-bottom: 1rem;
   border-radius: 16px;
   background: repeating-conic-gradient(var(--stone-deep) 0 25%, var(--card) 0 50%) 0 0 / 16px 16px;
 }
@@ -2835,12 +2864,12 @@ img.stage-logo {
 }
 .event-notice {
   display: flex;
-  gap: 0.6rem;
+  gap: 0.5rem;
   align-items: flex-start;
-  padding: 0.85rem 1rem;
+  padding: 1rem;
   border-radius: 16px;
-  background: #fff6dc;
-  border: 1px solid #f0dfa8;
+  background: var(--butter);
+  border: 1px solid var(--butter-edge);
   white-space: pre-line;
 }
 .event-notice strong {
@@ -2850,8 +2879,8 @@ img.stage-logo {
 .self-unsent {
   justify-self: center;
   margin-top: 0.5rem;
-  background: #fff6dc;
-  border: 1px solid #f0dfa8;
+  background: var(--butter);
+  border: 1px solid var(--butter-edge);
 }
 
 /* Kiosk headers align to the top; the brand row stays centred beside a tall logo. */
@@ -2876,12 +2905,12 @@ dialog.quick-search ul {
 }
 dialog.quick-search li button {
   display: flex;
-  gap: 0.6rem;
+  gap: 0.5rem;
   align-items: center;
   width: 100%;
   text-align: start;
   border: 0;
-  border-radius: 12px;
+  border-radius: 16px;
   background: none;
   min-height: 48px;
 }
@@ -2894,7 +2923,7 @@ dialog.quick-search li .hint {
 
 .countdown {
   display: grid;
-  gap: 0.3rem;
+  gap: 0.25rem;
   justify-items: center;
   width: min(14rem, 100%);
   margin: 0.5rem auto 0;
@@ -2927,23 +2956,24 @@ dialog.quick-search li .hint {
   color-scheme: light;
 }
 :root[data-theme='dark'] {
-  --ink: #f1ede6;
-  --muted: #aaa397;
-  --stone: #141311;
-  --stone-deep: #24221e;
-  --line: #34302a;
+  --ink: #ddd6ca;
+  --muted: #a39c90;
+  --stone: #1c1b18;
+  --stone-deep: #302d29;
+  --line: #3b3732;
   --edge: #7d776c;
-  --gold: #d9b56d;
+  --gold: #cdae72;
   --sand: #3a3124;
   --butter: #3a331d;
+  --butter-edge: #5c4f22;
   --rose: #3f2428;
   --sage: #243020;
   --sky: #252a45;
-  --emerald: #4fc99c;
+  --emerald: #5bbf98;
   --amber: #f0b429;
-  --ruby: #f1798b;
-  --card: #1d1c19;
-  --on-ink: #141311;
+  --ruby: #e58595;
+  --card: #252320;
+  --on-ink: #1c1b18;
   --lift: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 30px -18px rgb(0 0 0 / 0.8);
   color-scheme: dark;
 }
@@ -2981,11 +3011,7 @@ dialog.quick-search li .hint {
 :root[data-theme='dark'] .choice.sand:hover {
   background: #46392a;
 }
-:root[data-theme='dark'] .event-notice,
-:root[data-theme='dark'] .self-unsent {
-  background: #3a331d;
-  border-color: #5c4f22;
-}
+:root[data-theme='dark'] .public,
 :root[data-theme='dark'] .narrow {
   background:
     radial-gradient(38rem 26rem at 0% 12rem, #2c2517, transparent 72%),
@@ -2996,11 +3022,11 @@ dialog.quick-search li .hint {
   background: transparent;
 }
 
-/* Switching theme: a circle grows from where it was switched, or the colours ease over. */
+/* Switching theme: the old colours fade into the new, quickly and without movement. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
+  animation-duration: 0.4s;
+  animation-timing-function: ease;
 }
 .theme-fade,
 .theme-fade *,
@@ -3017,15 +3043,15 @@ dialog.quick-search li .hint {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.5rem;
   width: 100%;
 }
 .theme-switch kbd {
   font: inherit;
   font-size: 0.75rem;
-  padding: 0 0.35rem;
+  padding: 0 0.25rem;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--muted);
 }
 
@@ -3068,7 +3094,7 @@ dialog.phone-qr {
 dialog.phone-qr img {
   width: min(26rem, 80vw);
   height: auto;
-  border-radius: 12px;
+  border-radius: 16px;
   background: #fff;
 }
 .here-page {
@@ -3091,13 +3117,13 @@ dialog.phone-qr img {
 /* Just signed up: the card, and a separate box for getting it on a phone. */
 .new-id {
   display: grid;
-  gap: 1.25rem;
+  gap: 1rem;
   align-items: start;
   width: 100%;
 }
 .new-id-card {
   display: grid;
-  gap: 0.75rem;
+  gap: 0.5rem;
   justify-items: center;
 }
 .new-id-label {
@@ -3109,8 +3135,8 @@ dialog.phone-qr img {
   gap: 0.5rem;
   justify-items: center;
   text-align: center;
-  padding: 1.25rem;
-  border-radius: 20px;
+  padding: 1.5rem;
+  border-radius: 24px;
   background: var(--card);
   border: 2px dashed var(--line);
 }
@@ -3122,7 +3148,7 @@ dialog.phone-qr img {
   width: 200px;
   height: 200px;
   background: #fff;
-  border-radius: 12px;
+  border-radius: 16px;
 }
 /* Side by side when the space allows (a self check-in screen); stacked in a narrow column (the sign-up page). */
 .new-id-wrap {
