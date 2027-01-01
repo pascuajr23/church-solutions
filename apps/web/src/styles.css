@@ -1183,6 +1183,13 @@ section > :is(dl, table, form) {
   background: var(--amber);
   color: var(--ink);
 }
+/* Waiting for the guardian's card: a box above the camera, which must stay in view to read it. */
+.result.leaving {
+  position: static;
+  border-radius: 24px;
+  padding: 1.5rem;
+  text-align: center;
+}
 .result-icon {
   font-size: 6rem;
   line-height: 1;

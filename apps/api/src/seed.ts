@@ -71,7 +71,13 @@ const ROLES: Record<string, Permission[]> = {
   'GLC Head': ['attendee.search_limited', 'glc.manage'],
   'Facilities Manager': ['location.manage'],
   // event.all: they work at every NxtGen event of their satellite, like check-in personnel.
-  'NxtGen Personnel': ['attendee.search_limited', 'event.read', 'event.all', 'nxtgen.checkin'],
+  'NxtGen Personnel': [
+    'attendee.search_limited',
+    'event.read',
+    'event.all',
+    'nxtgen.checkin',
+    'checkin.perform',
+  ],
   'Check-in Personnel': ['attendee.search_limited', 'event.read', 'event.all', 'checkin.perform'],
   // Looks after people and ministry, and may bring in volunteers from other satellites. No accounts or settings.
   Pastor: [

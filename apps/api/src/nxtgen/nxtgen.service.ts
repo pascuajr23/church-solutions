@@ -18,7 +18,8 @@ export class NxtgenService {
   async setOptions(ctx: Ctx, eventId: string, body: Parsed<'eventOptions'>) {
     await this.db.tx(async (q) => {
       const rows = await q(
-        `UPDATE events SET registration = $2, checkin = $3, checkout = $4, version = version + 1, updated_at = now()
+        // Check-out happens at the same scanner, so it needs check-in on.
+        `UPDATE events SET registration = $2, checkin = $3 OR $4, checkout = $4, version = version + 1, updated_at = now()
          WHERE id = $1 AND NOT (recurring AND $2) RETURNING id`,
         [eventId, body.registration, body.checkin, body.checkout],
       );

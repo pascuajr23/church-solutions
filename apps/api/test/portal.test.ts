@@ -87,7 +87,9 @@ test('only parents and the people they name pick children up, by scanning their 
   );
   const options = { registration: true, checkin: true, checkout: true };
   expectError(await desk.client.send('PUT', `/events/${event.id}/options`, options), 'FORBIDDEN');
-  ok(await w.admin.send('PUT', `/events/${event.id}/options`, options));
+  // Check-out is done at the check-in scanner, so it turns check-in on.
+  ok(await w.admin.send('PUT', `/events/${event.id}/options`, { ...options, checkin: false }));
+  assert.equal(ok(await w.admin.get(`/events/${event.id}`)).checkin, true);
 
   const found = ok(await desk.client.post(`${base}/lookup`, { credential: brother.churchId }));
   assert.equal(found.children[0].relation, 'Brother');

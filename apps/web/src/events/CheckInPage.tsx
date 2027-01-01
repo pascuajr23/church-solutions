@@ -38,12 +38,12 @@ const touchOnly = () => matchMedia('(pointer: coarse)').matches && !matchMedia('
 
 function refusal(e: ApiError, scan: Scan, key: string): Result {
   const { displayName: name, checkedInAt, attendeeId, inRoom } = e.problem;
+  // A child scanned again while still inside is leaving: the next scan is the adult taking them.
   if (e.code === 'DUPLICATE_CHECKIN' && inRoom && attendeeId)
     return {
       tone: 'warn',
-      title: 'Already checked in',
+      title: 'Checking out',
       name,
-      detail: 'Check them out instead? You will scan the adult taking them.',
       leave: { childId: attendeeId, name: name ?? 'them' },
     };
   if (e.code === 'DUPLICATE_CHECKIN')
@@ -162,13 +162,18 @@ function Kiosk({ event }: { event: ChurchEvent }) {
           return;
         }
         if (error.code === 'UNAUTHENTICATED') void queryClient.invalidateQueries({ queryKey: ['me'] });
-        setResult(refusal(error, scan, key));
+        const refused = refusal(error, scan, key);
+        if (refused.leave) {
+          setLeaving(refused.leave);
+          setResult(null);
+          if (mode === 'search') setMode('scan');
+        } else setResult(refused);
       } finally {
         working.current = false;
         setBusy(false);
       }
     },
-    [event.id, sessionId],
+    [event.id, sessionId, mode],
   );
 
   // Sends what was saved offline, oldest first, whenever the connection comes back, and every half minute.
@@ -300,9 +305,12 @@ function Kiosk({ event }: { event: ChurchEvent }) {
       </div>
 
       {leaving && (
-        <div className="result warn" role="status">
+        <div className="result warn leaving" role="status">
           <p className="result-title">Checking out {leaving.name}</p>
-          <p>Scan the ID card of the parent, or of an adult they authorized, such as an older sibling.</p>
+          <p>
+            Now scan the ID card of the parent, guardian or an adult they authorized, such as an older
+            sibling.
+          </p>
           <div className="actions">
             <button onClick={() => setLeaving(null)}>Cancel</button>
           </div>
@@ -310,7 +318,9 @@ function Kiosk({ event }: { event: ChurchEvent }) {
       )}
       {mode === 'scan' && (
         <form onSubmit={submit} className="scan-box">
-          <label htmlFor="credential">{leaving ? "Scan the adult's ID" : 'Scan or type a Church ID'}</label>
+          <label htmlFor="credential">
+            {leaving ? "Scan the guardian's ID" : 'Scan or type a Church ID'}
+          </label>
           <input
             id="credential"
             ref={input}
@@ -401,20 +411,6 @@ function Kiosk({ event }: { event: ChurchEvent }) {
                   {may('attendance.override') ? 'Admit with a reason' : 'Ask for approval'}
                 </button>
               )}
-              {result.leave && (
-                <button
-                  className="primary"
-                  autoFocus
-                  onClick={() => {
-                    setLeaving(result.leave);
-                    setResult(null);
-                    if (mode === 'search') setMode('scan');
-                  }}
-                >
-                  Check out
-                </button>
-              )}
-              {result.leave && <button onClick={() => setResult(null)}>Next person</button>}
               {result.tone === 'bad' && <button onClick={() => setResult(null)}>Next person</button>}
             </div>
           </div>

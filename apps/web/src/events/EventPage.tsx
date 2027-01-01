@@ -107,12 +107,7 @@ function Details({ event }: { event: ChurchEvent }) {
               <EventActions event={event} only={['publish']} />
             </>
           )}
-          {live && event.checkout && may('nxtgen.checkin', 'checkin.perform') && (
-            <Link className="button primary" to={`/checkout/${event.id}`}>
-              Check-in and check-out
-            </Link>
-          )}
-          {event.checkin && live && may('checkin.perform') && (
+          {(event.checkin || event.checkout) && live && may('checkin.perform') && (
             <Link className="button primary" to={`/checkin/${event.id}`}>
               Open scanner
             </Link>
@@ -155,7 +150,6 @@ function DetailsSkeleton() {
         </div>
         <div className="actions">
           {can('event.manage') && <Bone as="button">Edit</Bone>}
-          <Bone as="button">Check-in and check-out</Bone>
           <Bone as="button">Open scanner</Bone>
         </div>
       </div>
@@ -165,10 +159,7 @@ function DetailsSkeleton() {
           {[
             ['Registration', 'People sign up first'],
             ['Check-in', 'Record who came to each session'],
-            [
-              'Check-out to authorized adults',
-              'Children go home only with a parent or someone they authorized',
-            ],
+            ['Guardian check-out', 'Children go home only with a parent or someone they authorized'],
           ].map(([label, hint]) => (
             <div key={label} className="field check">
               <input type="checkbox" className="bone" disabled tabIndex={-1} />

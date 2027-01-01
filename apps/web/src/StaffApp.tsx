@@ -1,4 +1,4 @@
-import { Link, Navigate, Route, Routes } from 'react-router';
+import { Link, Navigate, Route, Routes, useParams } from 'react-router';
 import { AnalyticsPage } from './admin/AnalyticsPage';
 import { CarePage } from './admin/CarePage';
 import { BookingsPage } from './admin/BookingsPage';
@@ -7,7 +7,6 @@ import { SystemPage } from './admin/SystemPage';
 import { DgroupPage } from './dgroups/DgroupPage';
 import { DgroupsPage } from './dgroups/DgroupsPage';
 import { CheckInPage } from './events/CheckInPage';
-import { CheckoutPage } from './events/CheckoutPage';
 import { EventReportPage } from './events/EventReport';
 import { EventGuidePage } from './events/EventGuide';
 import { EventFormPage } from './events/EventFormPage';
@@ -42,6 +41,11 @@ const MOVED = {
   '/portal': '/events?view=mine',
 };
 
+/** The old check-out desk link: check-in and check-out are one scanner now. */
+function ToScanner() {
+  return <Navigate to={`/checkin/${useParams().id}`} replace />;
+}
+
 export default function StaffApp() {
   return (
     <Routes>
@@ -62,7 +66,7 @@ export default function StaffApp() {
           </RequireLogin>
         }
       >
-        <Route path="/checkout/:id" element={<CheckoutPage />} />
+        <Route path="/checkout/:id" element={<ToScanner />} />
         <Route path="/account" element={<AccountPage />} />
         <Route path="/bookings" element={<BookingsPage />} />
         <Route path="/care" element={<CarePage />} />
