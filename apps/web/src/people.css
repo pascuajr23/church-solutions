@@ -107,9 +107,6 @@
 .people .split-open:empty {
   display: none;
 }
-.split.has-open .split-list :is(h1, .headline) {
-  font-size: 2.1rem;
-}
 .people .title-row > .actions {
   width: auto;
 }
@@ -283,11 +280,6 @@
   }
   .overview.has-card > .record-actions {
     grid-area: 1 / 3;
-  }
-}
-@media (min-width: 1024px) {
-  .people .back {
-    display: none;
   }
 }
 
@@ -494,4 +486,10 @@ progress::-moz-progress-bar {
 
 .import td code {
   word-break: break-all;
+}
+
+/* People always has a way back to the whole list, even with the list beside it. */
+.people .back {
+  display: inline-flex;
+  margin: 0;
 }

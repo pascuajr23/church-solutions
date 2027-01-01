@@ -30,7 +30,7 @@ export function AttendeePage() {
   return (
     <div className="person">
       <p className="back no-print">
-        <Link to="/attendees">All people</Link>
+        <Link to="/attendees">← All people</Link>
       </p>
       <Loaded of={useApi<AttendeeDetail>('getAttendee', { id })}>
         {(person) => <Profile key={person.id} person={person} tab={tab} onTab={setTab} />}
