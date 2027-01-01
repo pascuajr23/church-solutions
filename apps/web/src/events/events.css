@@ -2,7 +2,7 @@
 .events-page,
 .event-open {
   display: grid;
-  gap: 1.25rem;
+  gap: 1.5rem;
   align-content: start;
   min-width: 0;
 }
@@ -27,13 +27,13 @@
 .tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem 0.75rem;
+  gap: 0.5rem 1rem;
   align-items: center;
 }
 .late {
   display: block;
   width: fit-content;
-  padding: 0.1rem 0.6rem;
+  padding: 0 0.5rem;
   font-size: 0.88rem;
   font-weight: 600;
   color: #5f4708 !important;
@@ -53,7 +53,7 @@
 
 /* The list next to an open event */
 .split-list {
-  padding: 0.25rem;
+  padding: 0.5rem;
 }
 .split-list > .tabs {
   flex: none;
@@ -75,7 +75,7 @@
   }
   /* Room for shadows, which a scrolling box would cut off. */
   .events-page .split-open {
-    padding: 0.25rem 0.5rem 2rem;
+    padding: 0.5rem 0.5rem 2rem;
   }
 }
 
@@ -99,21 +99,21 @@
 .day-list > li {
   display: grid;
   grid-template-columns: 3.4rem minmax(0, 1fr);
-  gap: 0.6rem 1rem;
+  gap: 0.5rem 1rem;
   align-items: start;
 }
 .day-list li > div,
 .service-list {
   display: grid;
-  gap: 0.6rem;
+  gap: 0.5rem;
 }
 .day-list h3 {
-  padding-top: 0.2rem;
+  padding-top: 0;
 }
 .event-row {
   display: grid;
-  gap: 0.1rem;
-  padding: 0.9rem 1.15rem;
+  gap: 0;
+  padding: 1rem 1rem;
   text-decoration: none;
   overflow-wrap: anywhere;
   background: #fff;
@@ -137,7 +137,7 @@
   display: none;
 }
 .event-row .tags {
-  margin-top: 0.3rem;
+  margin-top: 0.5rem;
 }
 @media (min-width: 1024px) {
   .events-lists.wide:has(> :nth-child(2)) {
@@ -148,18 +148,14 @@
 
 /* Two columns of panels */
 .events-page .panel > .title-row {
-  margin-block: -0.4rem;
-}
-.events-page .filters label:not(.search) {
-  display: grid;
-  gap: 0.35rem;
+  margin-block: -0.5rem;
 }
 
 .overview,
 .overview > div,
 .join-list {
   display: grid;
-  gap: 1.25rem;
+  gap: 1.5rem;
   align-items: start;
   min-width: 0;
 }
@@ -179,10 +175,10 @@
 }
 .weekly-times {
   display: grid;
-  gap: 0.75rem;
+  gap: 1rem;
 }
 .weekly-times li {
-  padding-left: 0.9rem;
+  padding-left: 1rem;
   border-left: 3px solid var(--sand);
 }
 .weekly-times li > *,
@@ -206,7 +202,7 @@
   gap: 0.5rem;
   max-width: 100%;
   width: 100%;
-  padding: 0.25rem 0.25rem 0.6rem;
+  padding: 0.5rem 0.5rem 0.5rem;
   overflow-x: auto;
 }
 .session-tabs > button {
@@ -249,7 +245,7 @@
 .panes-in,
 .pane-main {
   display: grid;
-  gap: 1.25rem;
+  gap: 1.5rem;
   align-items: start;
   min-width: 0;
 }
@@ -258,14 +254,14 @@
 }
 .pane-side {
   min-width: 0;
-  padding: 1.35rem;
+  padding: 1.5rem;
 }
 .pane-side > * {
   width: 100%;
   min-width: 0;
 }
 .pane-side fieldset {
-  gap: 0.9rem;
+  gap: 1rem;
 }
 .pane-side > button {
   width: auto;
@@ -275,7 +271,7 @@
   box-shadow: none;
 }
 .pane-side .tabs > * {
-  padding: 0 0.85rem;
+  padding: 0 1rem;
 }
 @container (min-width: 46rem) {
   .panes-in.has-side {
@@ -306,8 +302,8 @@
 }
 @media (max-width: 767px) {
   .people tr.waiting {
-    margin: 0.5rem -0.75rem;
-    padding: 0.9rem 1rem !important;
+    margin: 0.5rem -1rem;
+    padding: 1rem 1rem !important;
     background: var(--butter);
     border-radius: 16px;
   }
@@ -315,7 +311,7 @@
     padding-left: 0;
   }
   .people .waiting .actions {
-    margin-top: 0.6rem;
+    margin-top: 0.5rem;
   }
   .people button.link {
     min-height: 44px;
@@ -325,17 +321,17 @@
 /* Volunteers */
 .role-list {
   display: grid;
-  gap: 0.75rem;
+  gap: 1rem;
 }
 .role-list > li {
-  padding: 1rem 1.25rem;
+  padding: 1rem 1.5rem;
   background: #fff;
   border-radius: 20px;
   box-shadow: var(--lift);
 }
 .role-head {
   display: flex;
-  gap: 0.75rem;
+  gap: 1rem;
   align-items: center;
 }
 .role-head .link {
@@ -345,7 +341,7 @@
 .role-person {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1rem;
+  gap: 0.5rem 1rem;
   align-items: center;
   justify-content: space-between;
   padding: 0.5rem 0;
@@ -359,7 +355,7 @@
 }
 .role-person .actions > button {
   min-height: 44px;
-  padding-inline: 0.75rem;
+  padding-inline: 1rem;
   font-size: 0.92rem;
 }
 .request-list {
@@ -369,21 +365,21 @@
 .request-list li {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem 1.5rem;
+  gap: 1rem 1.5rem;
   align-items: center;
   justify-content: space-between;
-  padding: 0.9rem 0;
+  padding: 1rem 0;
 }
 .panel.requests {
-  padding: 1.25rem 1.5rem;
+  padding: 1.5rem 1.5rem;
   background: var(--butter);
 }
 .requests .request-list {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
-  gap: 0.75rem;
+  gap: 1rem;
 }
 .requests .request-list li {
-  padding: 0.9rem 1.1rem;
+  padding: 1rem 1rem;
   background: #fff;
   border-radius: 18px;
 }
@@ -403,7 +399,7 @@
 .need-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 6rem;
-  gap: 0.75rem;
+  gap: 1rem;
 }
 .need-row ~ button.link {
   justify-self: start;
@@ -413,21 +409,21 @@
   clear: both;
   padding-top: 0.5rem;
   display: grid;
-  gap: 0.6rem;
+  gap: 0.5rem;
   min-width: 0;
 }
 .session-picks .actions button {
   min-height: 44px;
-  padding: 0.35rem 1rem;
+  padding: 0.5rem 1rem;
   font-size: 0.92rem;
 }
 .session-picks h4 {
-  margin: 0.75rem 0 0;
+  margin: 1rem 0 0;
   font-size: 0.95rem;
 }
 .pick-scroll {
   max-height: 18rem;
-  padding: 0.25rem 1rem;
+  padding: 0.5rem 1rem;
   overflow-y: auto;
   background: #fff;
   border-radius: 16px;
@@ -443,13 +439,13 @@
   align-items: center;
   justify-content: space-between;
   min-height: 60px;
-  padding: 0.35rem 0;
+  padding: 0.5rem 0;
   border-top: 1px solid var(--line);
 }
 .join li > span {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 0.6rem;
+  gap: 0.5rem 0.5rem;
   align-items: center;
 }
 :is(.join, .serve-list, .role-list, .service-dates) button.link {
@@ -463,12 +459,12 @@
 .serve-list > li {
   display: grid;
   grid-template-columns: 3.4rem minmax(0, 1fr);
-  gap: 0.9rem;
+  gap: 1rem;
   align-items: start;
 }
 .serve-list > li > div {
   display: grid;
-  gap: 0.1rem;
+  gap: 0;
   justify-items: start;
   min-width: 0;
 }
@@ -478,11 +474,11 @@
 .serve-role {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1rem;
+  gap: 0.5rem 1rem;
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  margin-top: 0.4rem;
+  margin-top: 0.5rem;
 }
 .serve-role .hint {
   display: block;
@@ -490,7 +486,7 @@
 .glances {
   display: flex;
   flex-wrap: wrap;
-  gap: 1.25rem;
+  gap: 1.5rem;
 }
 .glances:empty {
   display: none;
@@ -506,7 +502,7 @@
 }
 .glances .panel,
 .panel.sky-panel {
-  padding: 1.25rem 1.5rem;
+  padding: 1.5rem 1.5rem;
 }
 .glances > .glance {
   flex: 3 1 40rem;
@@ -525,7 +521,7 @@
 }
 .notice-list {
   display: grid;
-  gap: 0.75rem;
+  gap: 1rem;
 }
 .notice-list li > * {
   display: block;
@@ -535,7 +531,7 @@
 }
 .ministry-list {
   display: grid;
-  gap: 0.75rem;
+  gap: 1rem;
 }
 .ministry-list .hint {
   display: block;
@@ -557,7 +553,7 @@ form:has(> .event-form) {
 .event-form,
 .event-form > div {
   display: grid;
-  gap: 1.25rem;
+  gap: 1.5rem;
   align-content: start;
   min-width: 0;
 }
@@ -603,12 +599,12 @@ form:has(> .event-form) {
 .halls,
 .halls > ul {
   display: grid;
-  gap: 0.6rem;
+  gap: 0.5rem;
 }
 .hall-hours {
   position: relative;
   height: 1.4rem;
-  margin: 0 1.4rem 0 0.9rem;
+  margin: 0 1.5rem 0 1rem;
   font-size: 0.8rem;
   color: var(--muted);
 }
@@ -625,7 +621,7 @@ form:has(> .event-form) {
   justify-content: stretch;
   gap: 0.5rem;
   width: 100%;
-  padding: 0.75rem 0.9rem;
+  padding: 1rem 1rem;
   text-align: left;
   font-weight: 400;
   border-color: var(--line);
@@ -638,7 +634,7 @@ form:has(> .event-form) {
 .hall-name {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
+  gap: 0.5rem 1rem;
   align-items: center;
   justify-content: space-between;
 }
@@ -666,14 +662,14 @@ form:has(> .event-form) {
 }
 .hall-list {
   display: grid;
-  gap: 0.2rem;
-  padding: 0.4rem 0.9rem 0;
+  gap: 0;
+  padding: 0.5rem 1rem 0;
   font-size: 0.92rem;
 }
 .hall-list li {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 0.75rem;
+  gap: 0 1rem;
 }
 .hall-list li > span:first-child {
   min-width: 10.5rem;
@@ -690,7 +686,7 @@ form:has(> .event-form) {
   border-radius: 4px;
 }
 .hall-key > .hall-bar {
-  margin-left: 0.75rem;
+  margin-left: 1rem;
 }
 
 /* Reports */
@@ -701,7 +697,7 @@ form:has(> .event-form) {
   display: block;
   height: 0.6rem;
   min-width: 2px;
-  margin: 2px 0;
+  margin: 0 0;
   background: #cfae74;
   border-radius: 0 4px 4px 0;
 }
