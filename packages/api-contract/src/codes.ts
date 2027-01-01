@@ -30,8 +30,6 @@ export const PERMISSIONS = {
   'settings.manage': 'Change the church name and privacy notice',
   'audit.read': 'View the audit log',
   'backup.download': 'Download full backups of the database',
-  'nxtgen.checkin': 'Drop off and pick up children at NxtGen',
-  'analytics.view': 'View trends and charts for their satellites',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 /** These reach the whole church, so they only count in a role given for the whole church. */
@@ -94,11 +92,6 @@ export const ERRORS = {
   NOT_FINISHED: [409, 'Attendance or requirements are not complete yet.'],
   DGROUP_LOOP: [409, 'That would place a leader somewhere under their own D-group.'],
   PERSON_HAS_ACCOUNT: [409, 'This person already has a staff account.'],
-  TOO_YOUNG: [422, 'Children under 13 use the account of their parent or guardian.'],
-  ALREADY_DROPPED_OFF: [409, 'This child is already in a NxtGen room.'],
-  NOT_A_PICKUP: [403, 'This person may not drop off or pick up this child. A parent or guardian can add them in the member portal.'],
-  NOT_DROPPED_OFF: [409, 'This child is not in a NxtGen room.'],
-  ROOM_TAKEN: [409, 'The room is already booked or used by an event at that time.'],
   REASON_REQUIRED: [422, 'Please give a reason.'],
   RATE_LIMITED: [429, 'Too many tries. Wait a minute and try again.'],
   INTERNAL: [500, 'Something went wrong. Nothing was saved. Try again.'],
