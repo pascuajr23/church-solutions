@@ -25,6 +25,8 @@ interface Options<N extends RouteName> {
   query?: Record<string, string | undefined>;
   body?: BodyOf<N>;
   idempotencyKey?: string;
+  /** Milliseconds. Default 15 seconds. */
+  timeout?: number;
 }
 
 /** The satellite or hub the person is working in. The server narrows every list to it. Only people with more than one choose. */
@@ -76,7 +78,7 @@ export async function call<T, N extends RouteName = RouteName>(
   name: N,
   options: Options<N> = {},
 ): Promise<T> {
-  const res = await send(name, options, 15_000);
+  const res = await send(name, options, options.timeout ?? 15_000);
   return (await res.json().catch(() => ({}))) as T;
 }
 

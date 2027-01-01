@@ -106,3 +106,18 @@ test('Cloudflare visitor header is trusted only from Cloudflare', () => {
   assert.equal(clientIp(req('172.70.1.1', '203.0.113.5')), '203.0.113.5');
   assert.equal(clientIp(req('172.70.1.1', '10.251.21.1', 'not-an-ip')), '172.70.1.1');
 });
+
+test('import reads what spreadsheets write', async () => {
+  const { parseCsv, parseMinistries } = await import('../src/attendees/import.service.js');
+  assert.deepEqual(parseCsv('\uFEFFa,b\r\n"Peña, Jr","say ""hi""\nthere"\n\nlast'), [
+    ['a', 'b'],
+    ['Peña, Jr', 'say "hi"\nthere'],
+    [''],
+    ['last'],
+  ]);
+  assert.deepEqual(parseCsv(toCsv([['x', '+63 917']])), [['x', "'+63 917"]]);
+  assert.deepEqual(parseMinistries(' Worship: Singer, Guitar ; Ushers;'), [
+    { name: 'Worship', roles: ['Singer', 'Guitar'] },
+    { name: 'Ushers', roles: [] },
+  ]);
+});

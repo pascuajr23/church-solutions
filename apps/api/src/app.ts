@@ -12,6 +12,7 @@ import { AttendanceController } from './attendance/attendance.controller.js';
 import { AttendanceService } from './attendance/attendance.service.js';
 import { AttendeesController } from './attendees/attendees.controller.js';
 import { AttendeesService } from './attendees/attendees.service.js';
+import { ImportService } from './attendees/import.service.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthService } from './auth/auth.service.js';
 import { BackupsController } from './backups/backups.controller.js';
@@ -68,6 +69,7 @@ class AppModule {
         VolunteersService,
         MinistriesService,
         DgroupsService,
+        ImportService,
         GlcService,
         AttendanceService,
         ReportsService,
@@ -148,6 +150,9 @@ export async function createApp(config: Config): Promise<NestExpressApplication>
   // Everything else keeps the small default limit. Nest skips its own parser when it finds one by name, so this is wrapped.
   const photo = express.json({ limit: '1500kb' });
   app.use('/api/v1/events/:id/banner', (req: AppRequest, res: Response, next: NextFunction) =>
+    photo(req, res, next),
+  );
+  app.use('/api/v1/attendee-import', (req: AppRequest, res: Response, next: NextFunction) =>
     photo(req, res, next),
   );
   app.setGlobalPrefix('api/v1');

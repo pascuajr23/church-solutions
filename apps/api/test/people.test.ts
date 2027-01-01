@@ -1138,3 +1138,111 @@ test('the home page lists published events only, without an account', async () =
   ok(await w.admin.send('PUT', '/settings', { ...settings, about: 'Come as you are.' }));
   assert.equal(ok(await w.anon().get('/public/settings')).about, 'Come as you are.');
 });
+
+test('people come in from a filled-in template, with their D-group, ministries and staff roles', async () => {
+  const leader = await newPerson({ firstName: 'Lea', lastName: 'Leader' });
+  await newGroup(leader.id, 'Import Group');
+  ok(
+    await w.admin.post('/ministries', {
+      branchId: w.main.id,
+      name: 'Import Team',
+      roles: ['Usher', 'Welcome'],
+    }),
+  );
+  const existing = await newPerson({ firstName: 'Old', lastName: 'Timer', birthDate: '1980-02-02' });
+
+  const template = await w.admin.get(`/attendee-import/template?branchId=${w.main.id}`);
+  assert.equal(template.status, 200);
+  assert.match(template.text, /first_name,last_name,birth_date/);
+  assert.match(template.text, /Import Group/);
+  assert.match(template.text, /Import Team: Usher, Welcome/);
+
+  const csv = [
+    template.text.split('\r\n')[0],
+    ',Nia,Nuevo,1995-03-03,09175550001,nia@example.test,,,Import Group,Import Team: Usher,Volunteer',
+    ',Kid,Nuevo,2020-01-01,,,Mama Nuevo,09175550002,,,',
+    ',Old,Timer,1980-02-02,,,,,,,',
+    ',Nia,Nuevo,1995-03-03,,,,,,,',
+    ',Bad,Date,31/01/1990,,,,,,,',
+    ',Typo,Group,1990-01-01,,,,,No Such Group,,',
+    '# a note',
+  ].join('\n');
+  const body = { branchId: w.main.id, csv };
+  const checked = ok(await w.admin.post('/attendee-import', { ...body, check: true }));
+  const statuses = (rows: { status: string }[]) => rows.map((r) => r.status);
+  assert.deepEqual(statuses(checked), ['ready', 'ready', 'duplicate', 'duplicate', 'skipped', 'skipped']);
+  assert.equal(checked[2].candidates[0].id, existing.id);
+  assert.match(checked[3].message, /line 2/);
+  assert.match(checked[4].message, /birth_date/);
+  expectError(await w.admin.post('/attendee-import', body), 'VALIDATION_FAILED');
+
+  const done = ok(await w.admin.post('/attendee-import', { ...body, consent: true }));
+  assert.deepEqual(statuses(done), ['added', 'added', 'duplicate', 'duplicate', 'skipped', 'skipped']);
+  assert.ok(done[0].churchId && done[0].setupToken);
+  const nia = await profile(done[0].attendeeId);
+  assert.equal(nia.dgroup.name, 'Import Group');
+  assert.deepEqual(
+    nia.ministries.map((m: { name: string; roles: string[] }) => [m.name, m.roles]),
+    [['Import Team', ['Usher']]],
+  );
+  assert.deepEqual(nia.staffRoles, ['Volunteer']);
+  assert.equal((await profile(done[1].attendeeId)).guardian.name, 'Mama Nuevo');
+
+  const again = ok(await w.admin.post('/attendee-import', { ...body, check: true }));
+  assert.deepEqual(statuses(again).slice(0, 2), ['duplicate', 'duplicate']);
+});
+
+test('the whole satellite downloads, and uploading it again only adds what is new', async () => {
+  const leader = await newPerson({ firstName: 'Rhea', lastName: 'Round' });
+  await newGroup(leader.id, 'Round Group');
+  ok(
+    await w.admin.post('/ministries', {
+      branchId: w.main.id,
+      name: 'Round Team',
+      roles: ['Hostess', 'Chef'],
+    }),
+  );
+  const member = await newPerson({ firstName: 'Tess', lastName: 'Trip' });
+  const exported = await w.admin.get(`/attendee-import/export?branchId=${w.main.id}`);
+  assert.equal(exported.status, 200);
+  const lines = exported.text.replace(/^\uFEFF/, '').split('\r\n');
+  const tess = lines.findIndex((l) => l.includes(member.churchId));
+  assert.ok(tess > 0);
+  // Tess gets a D-group and a ministry, and someone new is added at the end.
+  const cells = lines[tess]!.split(',');
+  cells[8] = 'Round Group';
+  cells[9] = 'Round Team: Hostess';
+  lines[tess] = cells.join(',');
+  lines.splice(tess + 1, 0, ',Una,Upload,1991-01-01,09175559999,,,,,,');
+  const body = { branchId: w.main.id, csv: lines.join('\r\n') };
+  const checked = ok(await w.admin.post('/attendee-import', { ...body, check: true }));
+  const byName = (rows: { name: string; status: string }[], n: string) =>
+    rows.find((r) => r.name === n)!.status;
+  assert.equal(byName(checked, 'Tess Trip'), 'ready');
+  assert.equal(byName(checked, 'Una Upload'), 'ready');
+  assert.equal(byName(checked, 'Rhea Round'), 'unchanged');
+  const done = ok(await w.admin.post('/attendee-import', { ...body, consent: true }));
+  assert.equal(byName(done, 'Tess Trip'), 'updated');
+  assert.equal(byName(done, 'Una Upload'), 'added');
+  assert.ok(
+    done.every((r: { status: string }) => ['added', 'updated', 'unchanged'].includes(r.status)),
+    JSON.stringify(
+      done.filter((r: { status: string }) => !['added', 'updated', 'unchanged'].includes(r.status)),
+    ),
+  );
+  const after = await profile(member.id);
+  assert.equal(after.dgroup.name, 'Round Group');
+  assert.deepEqual(
+    after.ministries.map((m: { name: string; roles: string[] }) => [m.name, m.roles]),
+    [['Round Team', ['Hostess']]],
+  );
+  const wrong = lines[tess]!.replace('Tess', 'Tessa');
+  const renamed = ok(
+    await w.admin.post('/attendee-import', {
+      branchId: w.main.id,
+      csv: [lines[0], wrong].join('\n'),
+      check: true,
+    }),
+  );
+  assert.equal(renamed[0].status, 'skipped');
+});

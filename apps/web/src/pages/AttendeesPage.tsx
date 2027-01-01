@@ -10,6 +10,7 @@ import { ErrorBanner, Headline, Skeleton } from '../components/ui';
 import { shortDate } from '../lib';
 import { useCan, useSettings } from '../session';
 import { AttendeePage } from './AttendeePage';
+import { ImportPeople } from './ImportPeople';
 import '../people.css';
 
 export const ministryText = (m: MyMinistry) =>
@@ -49,7 +50,13 @@ export function AttendeesPage() {
   return (
     <div className="people">
       <Split label="People" list={<PeopleList openId={id} />}>
-        {id === 'new' ? <NewPerson /> : id ? <AttendeePage /> : undefined}
+        {id === 'new' ? (
+          <NewPerson />
+        ) : id === 'import' ? (
+          <ImportPeople />
+        ) : id ? (
+          <AttendeePage />
+        ) : undefined}
       </Split>
     </div>
   );
@@ -74,9 +81,14 @@ function PeopleList({ openId }: { openId?: string }) {
       <div className="title-row">
         <Headline>Our people</Headline>
         {can('attendee.create') && (
-          <Link className="button primary" to="/attendees/new">
-            Add person
-          </Link>
+          <>
+            <Link className="button" to="/attendees/import">
+              Import
+            </Link>
+            <Link className="button primary" to="/attendees/new">
+              Add person
+            </Link>
+          </>
         )}
       </div>
       <div className="filters">

@@ -443,3 +443,7 @@ progress::-moz-progress-bar {
   width: 100%;
   max-width: none;
 }
+
+.import td code {
+  word-break: break-all;
+}

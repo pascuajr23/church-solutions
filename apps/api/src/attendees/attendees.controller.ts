@@ -1,11 +1,47 @@
-import { Body, Controller, Inject, Param, Query } from '@nestjs/common';
+import { Body, Controller, Inject, Param, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import type { Parsed } from '@church/api-contract';
 import { Context, type Ctx, Route } from '../lib/route.js';
 import { AttendeesService } from './attendees.service.js';
+import { ImportService } from './import.service.js';
 
 @Controller()
 export class AttendeesController {
-  constructor(@Inject(AttendeesService) private readonly attendees: AttendeesService) {}
+  constructor(
+    @Inject(AttendeesService) private readonly attendees: AttendeesService,
+    @Inject(ImportService) private readonly importer: ImportService,
+  ) {}
+
+  @Route('peopleTemplate')
+  async template(
+    @Context() ctx: Ctx,
+    @Query('branchId') branchId: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.sendCsv(res, await this.importer.template(ctx, branchId?.toString()));
+  }
+
+  @Route('exportPeople')
+  async exportPeople(
+    @Context() ctx: Ctx,
+    @Query('branchId') branchId: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.sendCsv(res, await this.importer.export(ctx, branchId?.toString()));
+  }
+
+  private sendCsv(res: Response, file: { filename: string; content: string }) {
+    res.set({
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${file.filename}"`,
+    });
+    return file.content;
+  }
+
+  @Route('importPeople')
+  importPeople(@Context() ctx: Ctx, @Body() body: Parsed<'importPeople'>) {
+    return this.importer.import(ctx, body);
+  }
 
   @Route('listAttendees')
   list(

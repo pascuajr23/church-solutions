@@ -206,6 +206,16 @@ export class AttendeesService {
     );
   }
 
+  /** Someone from elsewhere has to show their ID card, so staff learn no more than that there is a record. */
+  candidates(ctx: Ctx, matches: (Match & { branchId: string })[]): Candidate[] {
+    return matches.map((m) => {
+      const displayName = `${m.firstName} ${m.lastName}`;
+      return this.maySearch(ctx, m.branchId)
+        ? { id: m.id, churchId: m.churchId, displayName }
+        : { displayName: isMinor(m.birthDate) ? null : mask(displayName) };
+    });
+  }
+
   /** Stops two simultaneous submissions of the same person from both passing the duplicate check. */
   lockPerson(q: Query, p: Person) {
     return q('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
@@ -276,16 +286,11 @@ export class AttendeesService {
     return this.db.tx(async (q) => {
       await this.lockPerson(q, body);
       const matches = await this.findMatches(q, body);
-      if (matches.length && !body.forceReason) {
-        // Someone from elsewhere has to show their ID card, so staff learn no more than that there is a record.
-        const candidates: Candidate[] = matches.map((m) => {
-          const displayName = `${m.firstName} ${m.lastName}`;
-          return this.maySearch(ctx, m.branchId)
-            ? { id: m.id, churchId: m.churchId, displayName }
-            : { displayName: isMinor(m.birthDate) ? null : mask(displayName) };
+      if (matches.length && !body.forceReason)
+        throw new AppError('DUPLICATE_ATTENDEE_CANDIDATES', {
+          candidates: this.candidates(ctx, matches),
+          canCreate: true,
         });
-        throw new AppError('DUPLICATE_ATTENDEE_CANDIDATES', { candidates, canCreate: true });
-      }
       const issued = await this.insert(q, body, { userId: ctx.actor.id, branchId });
       await audit(
         q,

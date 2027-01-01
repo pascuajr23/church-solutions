@@ -1432,6 +1432,108 @@
         }
       }
     },
+    "/api/v1/attendee-import/template": {
+      "get": {
+        "operationId": "peopleTemplate",
+        "summary": "CSV template for adding many people at once, with the D-groups and ministries of ?branchId=",
+        "x-permission": "attendee.create",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/attendee-import/export": {
+      "get": {
+        "operationId": "exportPeople",
+        "summary": "Everyone at ?branchId= in the template columns, to add to and upload again",
+        "x-permission": "attendee.read",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/attendee-import": {
+      "post": {
+        "operationId": "importPeople",
+        "summary": "Add the people of a filled-in template. Each row is added or skipped on its own",
+        "x-permission": "attendee.create",
+        "x-event-scoped": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "branchId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "csv": {
+                    "type": "string",
+                    "maxLength": 1000000
+                  },
+                  "check": {
+                    "type": "boolean"
+                  },
+                  "consent": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "branchId",
+                  "csv"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
     "/api/v1/attendees/{id}": {
       "get": {
         "operationId": "getAttendee",
