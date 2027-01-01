@@ -1888,6 +1888,97 @@
         }
       }
     },
+    "/api/v1/attendees/{id}/children": {
+      "post": {
+        "operationId": "linkChild",
+        "summary": "Link someone, by their Church ID, as this person's child",
+        "x-permission": "attendee.write",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "churchId": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "churchId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND, ID_NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/attendees/{id}/guardian/remove": {
+      "post": {
+        "operationId": "unlinkGuardian",
+        "summary": "Take away the link to their parent or guardian; the written name and phone stay",
+        "x-permission": "attendee.write",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
     "/api/v1/attendees/{id}/guardian": {
       "post": {
         "operationId": "linkGuardian",

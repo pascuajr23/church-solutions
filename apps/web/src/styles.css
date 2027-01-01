@@ -2326,3 +2326,54 @@ dialog .share-card {
 .top .popover {
   top: calc(100% + 1rem);
 }
+
+/* Placeholders: the page's own boxes in grey, the same size as what is coming, so nothing moves when it arrives. */
+/* No box of its own: what it holds is laid out by the page exactly as the real content is. */
+.placeholder {
+  display: contents;
+}
+.placeholder .bone {
+  animation:
+    appear 0.2s 0.15s both,
+    shimmer 1.6s linear infinite;
+}
+.placeholder > div {
+  display: contents;
+}
+.bone,
+.bone.bone {
+  color: transparent !important;
+  background: linear-gradient(100deg, var(--stone-deep) 35%, #fff 50%, var(--stone-deep) 65%) 100% / 300% 100% !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  pointer-events: none;
+  user-select: none;
+  animation: shimmer 1.6s linear infinite;
+}
+span.bone {
+  display: inline-block;
+  border-radius: 0.4em;
+}
+span.bone:empty {
+  min-width: 8em;
+  min-height: 1em;
+}
+.bone.icon-bone {
+  min-width: 48px;
+}
+.bone > * {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bone {
+    animation: none;
+  }
+}
+.tabs > .bone.tab-bone {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  margin: 4px;
+  padding: 0 1rem;
+  border-radius: 999px;
+}

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useParams } from 'react-router';
 import { useApi } from '../api';
 import { Split } from '../components/Split';
-import { Loaded, Status } from '../components/ui';
+import { Bone, Loaded, Status } from '../components/ui';
 import { useCan } from '../session';
 import { AttendanceTab } from './AttendanceTab';
 import { EventActions } from './EventActions';
@@ -20,7 +20,7 @@ export function EventPage() {
   const { id = '' } = useParams();
   const can = useCan();
   const open = (
-    <Loaded of={useApi<ChurchEvent>('getEvent', { id })}>
+    <Loaded of={useApi<ChurchEvent>('getEvent', { id })} skeleton={<DetailsSkeleton />}>
       {(event) => <Details key={event.id} event={event} />}
     </Loaded>
   );
@@ -133,6 +133,86 @@ function Details({ event }: { event: ChurchEvent }) {
         </nav>
       )}
       <View event={event} />
+    </div>
+  );
+}
+
+/** An event as it will look, built from the same boxes: title and tags, buttons, options, tabs, figures, panels. */
+function DetailsSkeleton() {
+  const can = useCan();
+  return (
+    <div className="event-open">
+      <span className="back no-print">All events</span>
+      <div className="title-row">
+        <div>
+          <h1>
+            <Bone>An event name</Bone>
+          </h1>
+          <p className="tags">
+            <Bone className="status">Published</Bone>
+            <Bone className="status">Christ's Commission Fellowship</Bone>
+          </p>
+        </div>
+        <div className="actions">
+          {can('event.manage') && <Bone as="button">Edit</Bone>}
+          <Bone as="button">Check-in and check-out</Bone>
+          <Bone as="button">Open scanner</Bone>
+        </div>
+      </div>
+      {can('event.manage') && (
+        <fieldset className="event-options">
+          <legend>This event needs</legend>
+          {[
+            ['Registration', 'People sign up first'],
+            ['Check-in', 'Record who came to each session'],
+            [
+              'Check-out to authorized adults',
+              'Children go home only with a parent or someone they authorized',
+            ],
+          ].map(([label, hint]) => (
+            <div key={label} className="field check">
+              <input type="checkbox" className="bone" disabled tabIndex={-1} />
+              <label>
+                <Bone>{label}</Bone> <span className="hint">{hint}</span>
+              </label>
+            </div>
+          ))}
+        </fieldset>
+      )}
+      <nav className="tabs">
+        {['Overview', 'Volunteers', 'Attendance', 'Reports'].map((label) => (
+          <Bone key={label} className="tab-bone">
+            {label}
+          </Bone>
+        ))}
+      </nav>
+      {can('report.view') && (
+        <section className="turnout">
+          <dl className="stats">
+            {['registered', 'of them checked in (0%)', 'not here yet', 'came without registering'].map(
+              (label) => (
+                <Bone key={label} as="div">
+                  <dt>{label}</dt>
+                  <dd>0</dd>
+                </Bone>
+              ),
+            )}
+          </dl>
+        </section>
+      )}
+      <div className="overview">
+        {['When and where', 'About'].map((title) => (
+          <section key={title} className="panel">
+            <h2>{title}</h2>
+            <p>
+              <Bone>Saturday, January 2, 2027</Bone>
+            </p>
+            <p>
+              <Bone>9:00 AM – 11:00 AM, Main hall</Bone>
+            </p>
+          </section>
+        ))}
+      </div>
     </div>
   );
 }

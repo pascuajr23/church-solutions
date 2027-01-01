@@ -3,7 +3,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { Fragment, type ReactNode, useDeferredValue } from 'react';
 import { Link } from 'react-router';
 import { type ApiError, call, useApi } from '../api';
-import { ErrorBanner, Skeleton, Status } from '../components/ui';
+import { Bone, ErrorBanner, Placeholder, Status } from '../components/ui';
 import { DateTile, timeRange } from '../components/When';
 import { dateOf, longDate, time } from '../lib';
 import { ClassStatus, count } from '../glc/GlcRecords';
@@ -64,7 +64,39 @@ export function EventList({
   );
   const error = list.error ?? classes.error;
   if (error && !list.data && !classes.data) return <ErrorBanner error={error} />;
-  if (list.isLoading || classes.isLoading) return <Skeleton />;
+  if (list.isLoading || classes.isLoading)
+    return (
+      <div className={open ? 'events-lists' : 'events-lists wide'}>
+        {above && <section className="at-a-glance">{above}</section>}
+        <section>
+          <Placeholder>
+            <h2>{when === 'past' ? 'Past events' : 'Coming events'}</h2>
+            <ul className="day-list">
+              {[2, 1, 1].map((rows, i) => (
+                <li key={i}>
+                  <Bone className="when-tile">
+                    <span>JAN</span>
+                    <strong>12</strong>
+                  </Bone>
+                  <div>
+                    <h3>
+                      <Bone>Sunday, January 12, 2027</Bone>
+                    </h3>
+                    {Array.from({ length: rows }, (_, j) => (
+                      <Bone key={j} as="div" className="event-row">
+                        <strong>An event name</strong>
+                        <span className="hint">9:00 AM – 11:00 AM</span>
+                        <span className="hint">Main hall</span>
+                      </Bone>
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Placeholder>
+        </section>
+      </div>
+    );
   const events = list.data ?? [];
   const weekly = events.filter((e) => e.recurring);
   const words = q.toLowerCase();

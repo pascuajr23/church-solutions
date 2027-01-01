@@ -17,7 +17,7 @@ import { type ApiError, call, queryClient, useAction, useApi } from '../api';
 import { CardButtons, CardWithActions, Window } from '../components/IdCard';
 import { PersonFields } from '../components/PersonFields';
 import { PersonPicker } from '../components/PersonPicker';
-import { Banner, Dialog, ErrorBanner, Field, Loaded, Status } from '../components/ui';
+import { Banner, Bone, Dialog, ErrorBanner, Field, Loaded, Status } from '../components/ui';
 import { lastDgroup } from '../dgroups/lastDgroup';
 import { fieldText, readPerson, shortDate } from '../lib';
 import { useCan, useMe, useSettings } from '../session';
@@ -30,6 +30,74 @@ import { MinistriesPanel } from './person/MinistriesPanel';
 import '../people.css';
 
 const nameOf = (p: AttendeeDetail) => `${p.firstName} ${p.lastName}`;
+
+/** The same three card buttons the overview shows, as shapes until the card arrives. */
+const CardButtonBones = () => (
+  <>
+    <Bone as="button">Save picture</Bone>
+    <Bone as="button">Print</Bone>
+    <Bone as="button">Send to phone</Bone>
+  </>
+);
+
+/** A person as it will look: name, tag row, tabs, then the card, the details and the buttons in their own places. */
+function ProfileSkeleton() {
+  const can = useCan();
+  const card = can('attendee.reprint');
+  return (
+    <>
+      <div className="title-row person-head">
+        <div>
+          <h1>
+            <Bone>Firstname Lastname</Bone>
+          </h1>
+          <p className="hint">
+            <Bone>CH-XXXXX-XXXXX-X</Bone>
+          </p>
+        </div>
+      </div>
+      <p className="badges" />
+      <div className="tabs icon-tabs">
+        <Bone as="button">Overview</Bone>
+        {Array.from({ length: 6 }, (_, i) => (
+          <Bone key={i} as="button" className="icon-bone" />
+        ))}
+      </div>
+      <section className={card ? 'panel overview has-card' : 'panel overview'}>
+        {card && (
+          <div className="person-id">
+            <Bone as="div" className="id-card" />
+          </div>
+        )}
+        <dl>
+          {['Birth date', 'Phone', 'Email', 'D-group leader', 'Ministries', 'Roles'].map((label) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>
+                <Bone>Something recorded</Bone>
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <div className="actions record-actions">
+          {card && <CardButtonBones />}
+          {can('attendee.write') && (
+            <span className="wide-actions">
+              <Bone as="button">Edit details</Bone>
+              <Bone as="button">Issue new QR code</Bone>
+            </span>
+          )}
+          {can('attendee.erase') && (
+            <span className="wide-actions">
+              <Bone as="button">Merge a duplicate</Bone>
+              <Bone as="button">Delete person</Bone>
+            </span>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}
 
 export function AttendeePage() {
   const { id = '' } = useParams();
@@ -44,7 +112,7 @@ export function AttendeePage() {
       <p className="back no-print">
         <Link to="/attendees">← All people</Link>
       </p>
-      <Loaded of={useApi<AttendeeDetail>('getAttendee', { id })}>
+      <Loaded of={useApi<AttendeeDetail>('getAttendee', { id })} skeleton={<ProfileSkeleton />}>
         {(person) => <Profile key={person.id} person={person} tab={tab} onTab={setTab} />}
       </Loaded>
     </div>
@@ -139,26 +207,83 @@ function Profile({
 /** One place for family at every age: who they belong to, who to call, and for a child who may take them home. */
 function Family({ person }: { person: AttendeeDetail }) {
   const can = useCan();
+  const edits = can('attendee.write') && !person.otherSatellite;
+  const unlink = useAction('unlinkGuardian');
+  const children = person.household.filter((h) => h.relation === 'child');
+  const siblings = person.household.filter((h) => h.relation === 'sibling');
+  const g = person.guardian;
+  const remove = (childId: string) => unlink.mutate({ params: { id: childId } });
+  const row = (h: AttendeeDetail['household'][number], action?: ReactNode) => (
+    <li key={h.id} className="family-row">
+      <span>
+        <Link to={`/attendees/${h.id}`}>{h.name}</Link>
+        <span className="hint">{h.churchId}</span>
+      </span>
+      {action}
+    </li>
+  );
   return (
     <>
-      {person.household.length > 0 && (
-        <section className="panel">
-          <h2>Household</h2>
+      <section className="panel family">
+        <h2>{person.isMinor ? 'Parent or guardian' : 'Emergency contact'}</h2>
+        {g ? (
           <ul className="rows">
-            {person.household.map((h) => (
-              <li key={h.id}>
-                <Link to={`/attendees/${h.id}`}>{h.name}</Link>
+            <li className="family-row">
+              <span>
+                {g.record ? (
+                  <Link to={`/attendees/${g.record.id}`}>{g.name}</Link>
+                ) : (
+                  <strong>{g.name}</strong>
+                )}
                 <span className="hint">
-                  {{ guardian: 'Parent or guardian', child: 'Child', sibling: 'Sibling' }[h.relation]} ·{' '}
-                  {h.churchId}
+                  {g.phone && <a href={`tel:${g.phone}`}>{g.phone}</a>}
+                  {g.phone && ' · '}
+                  {g.record ? g.record.churchId : 'Written down only, not linked to their church record'}
                 </span>
-              </li>
-            ))}
+              </span>
+              {edits && g.record && (
+                <button className="link" disabled={unlink.isPending} onClick={() => remove(person.id)}>
+                  Remove link
+                </button>
+              )}
+            </li>
           </ul>
+        ) : (
+          <p className="hint">Nobody yet.</p>
+        )}
+        {edits && <LinkGuardian person={person} />}
+      </section>
+      {(!person.isMinor || children.length > 0) && (
+        <section className="panel family">
+          <h2>Children</h2>
+          {children.length ? (
+            <ul className="rows">
+              {children.map((c) =>
+                row(
+                  c,
+                  edits && (
+                    <button className="link" disabled={unlink.isPending} onClick={() => remove(c.id)}>
+                      Remove link
+                    </button>
+                  ),
+                ),
+              )}
+            </ul>
+          ) : (
+            <p className="hint">None linked.</p>
+          )}
+          {edits && !person.isMinor && <LinkChild person={person} />}
         </section>
       )}
-      {person.isMinor && person.guardian && <GuardianConsent person={person} />}
-      {can('attendee.write') && !person.otherSatellite && <LinkGuardian person={person} />}
+      {siblings.length > 0 && (
+        <section className="panel family">
+          <h2>Siblings</h2>
+          <p className="hint">Through the same parent or guardian. Change that link to change this list.</p>
+          <ul className="rows">{siblings.map((s) => row(s))}</ul>
+        </section>
+      )}
+      <ErrorBanner error={unlink.error} />
+      {person.isMinor && g && <GuardianConsent person={person} />}
       {person.isMinor && can('attendee.read') && !person.otherSatellite && <Pickups person={person} />}
       {!person.isMinor && (
         <p className="hint">
@@ -166,6 +291,37 @@ function Family({ person }: { person: AttendeeDetail }) {
         </p>
       )}
     </>
+  );
+}
+
+/** From the parent's side: their child's Church ID, scanned or typed. */
+function LinkChild({ person }: { person: AttendeeDetail }) {
+  const link = useAction('linkChild');
+  return (
+    <form
+      className="inline-form no-print"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        link.mutate(
+          {
+            params: { id: person.id },
+            body: { churchId: String(new FormData(form).get('churchId') ?? '').trim() },
+          },
+          { onSuccess: () => form.reset() },
+        );
+      }}
+    >
+      <Field
+        label="Add a child by their Church ID"
+        name="churchId"
+        hint={`${person.firstName} becomes their parent or guardian`}
+        required
+        error={link.error}
+      />
+      <button disabled={link.isPending}>Add child</button>
+      <ErrorBanner error={link.error} />
+    </form>
   );
 }
 
@@ -399,13 +555,16 @@ function RecordActions({ person, onEdit }: { person: AttendeeDetail; onEdit: () 
   });
   const erase = useAction('eraseAttendee', () => void navigate('/attendees'));
   // The same card the overview shows, from the same query, so its buttons sit here with the others.
-  const shown = useQuery<IssuedId, ApiError>({
+  const cardQuery = useQuery<IssuedId, ApiError>({
     queryKey: cardKey(person),
     queryFn: () => call('showCard', { params }),
     staleTime: 'static',
     enabled: can('attendee.reprint') && person.status === 'active',
-  }).data;
-  if (!can('attendee.write', 'attendee.erase') && !shown) return null;
+  });
+  const shown = cardQuery.data;
+  // Shapes only while the card is on its way; a card that cannot be shown leaves no gap.
+  const cardComing = can('attendee.reprint') && person.status === 'active' && cardQuery.isPending;
+  if (!can('attendee.write', 'attendee.erase') && !shown && !cardComing) return null;
   /** In the menu each is a list item, and picking one closes the menu. */
   const secondary = (close?: () => void) => {
     const item = (label: string, act: () => void) => {
@@ -433,7 +592,7 @@ function RecordActions({ person, onEdit }: { person: AttendeeDetail; onEdit: () 
   return (
     <>
       <div className="actions record-actions no-print">
-        {shown && <CardButtons card={shown} churchName={churchName} />}
+        {shown ? <CardButtons card={shown} churchName={churchName} /> : cardComing && <CardButtonBones />}
         {/* Side by side with the card on a wide screen; on a phone, one More menu keeps the page short. */}
         <div className="wide-actions">{secondary()}</div>
         {(can('attendee.write') || can('attendee.erase')) && (
@@ -554,7 +713,7 @@ function PersonCard({ person }: { person: AttendeeDetail }) {
   });
   return (
     <div className="person-id">
-      <Loaded of={card}>
+      <Loaded of={card} skeleton={<Bone as="div" className="id-card" />}>
         {(issued) => <CardWithActions card={issued} churchName={churchName} actions={false} />}
       </Loaded>
     </div>

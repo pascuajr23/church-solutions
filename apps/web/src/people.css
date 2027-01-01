@@ -255,6 +255,12 @@
 .badges:empty {
   display: none;
 }
+/* A person's tag row keeps its place, tags or not, so the tabs and panel never jump. */
+.person .badges,
+.person .badges:empty {
+  display: flex;
+  min-height: 1.75rem;
+}
 .overview {
   gap: 1.5rem 2rem;
   justify-items: stretch;
@@ -618,4 +624,19 @@ progress::-moz-progress-bar {
     width: 8px;
     height: 8px;
   }
+}
+
+/* Family: each group in its own panel, one row per person, the action at the row's end. */
+.family .family-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+.family .family-row > span {
+  display: grid;
+}
+.family .inline-form {
+  margin-top: 1rem;
 }

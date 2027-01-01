@@ -12,6 +12,16 @@ export class PortalController {
     return this.portal.linkGuardian(ctx, id, body.churchId);
   }
 
+  @Route('linkChild')
+  linkChild(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'linkGuardian'>) {
+    return this.portal.linkChild(ctx, id, body.churchId);
+  }
+
+  @Route('unlinkGuardian')
+  unlinkGuardian(@Context() ctx: Ctx, @Param('id') id: string) {
+    return this.portal.unlinkGuardian(ctx, id);
+  }
+
   @Route('myData')
   myData(@Context() ctx: Ctx) {
     return this.portal.myData(ctx);

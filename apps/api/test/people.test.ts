@@ -1497,3 +1497,23 @@ test('anyone signed in can download what is kept about them', async () => {
   assert.equal(data.people[0].record.id, me.attendeeId);
   assert.ok(Array.isArray(data.people[0].attendance));
 });
+
+test('a family is managed from either side: add a child, refuse a loop, take a link away', async () => {
+  const parent = ok(await w.admin.post('/attendees', person()));
+  const grown = ok(await w.admin.post('/attendees', person({ birthDate: '2004-02-02' })));
+  ok(await w.admin.post(`/attendees/${parent.id}/children`, { churchId: grown.churchId }));
+  let family = ok(await w.admin.get(`/attendees/${parent.id}`)).household;
+  assert.deepEqual(
+    family.map((h: { id: string; relation: string }) => [h.id, h.relation]),
+    [[grown.id, 'child']],
+  );
+  // The child cannot become their own parent's parent.
+  expectError(
+    await w.admin.post(`/attendees/${grown.id}/children`, { churchId: parent.churchId }),
+    'VALIDATION_FAILED',
+  );
+  ok(await w.admin.post(`/attendees/${grown.id}/guardian/remove`, {}));
+  family = ok(await w.admin.get(`/attendees/${parent.id}`)).household;
+  assert.equal(family.length, 0);
+  expectError(await w.admin.post(`/attendees/${grown.id}/guardian/remove`, {}), 'NOT_FOUND');
+});

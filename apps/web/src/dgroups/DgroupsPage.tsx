@@ -116,7 +116,9 @@ function Join() {
                   ? 'You can be in one D-group at a time. Moving takes you out of the one you are in now.'
                   : 'Choose the one you want to belong to. The leader accepts you first.'}
               </p>
-              {groups.length > MANY && <Search term={term} onChange={setTerm} />}
+              {/* Finds a group by its name or leader. Who is in a group is never shown here. */}
+              {groups.length > 1 && <Search term={term} onChange={setTerm} />}
+              {term && !found.length && <p>No D-group matches that search.</p>}
               <ul className="event-list">
                 {found.slice(0, all ? undefined : MANY).map((g) => (
                   <li key={g.id}>

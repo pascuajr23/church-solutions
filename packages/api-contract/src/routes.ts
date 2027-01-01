@@ -258,6 +258,23 @@ export const routes = {
     on: 'attendee',
     errors: ['NOT_FOUND'],
   },
+  linkChild: {
+    method: 'POST',
+    path: '/attendees/:id/children',
+    summary: "Link someone, by their Church ID, as this person's child",
+    access: 'attendee.write',
+    on: 'attendee',
+    body: 'linkGuardian',
+    errors: ['NOT_FOUND', 'ID_NOT_FOUND', 'VALIDATION_FAILED'],
+  },
+  unlinkGuardian: {
+    method: 'POST',
+    path: '/attendees/:id/guardian/remove',
+    summary: 'Take away the link to their parent or guardian; the written name and phone stay',
+    access: 'attendee.write',
+    on: 'attendee',
+    errors: ['NOT_FOUND'],
+  },
   linkGuardian: {
     method: 'POST',
     path: '/attendees/:id/guardian',
@@ -265,7 +282,7 @@ export const routes = {
     access: 'attendee.write',
     on: 'attendee',
     body: 'linkGuardian',
-    errors: ['NOT_FOUND', 'ID_NOT_FOUND'],
+    errors: ['NOT_FOUND', 'ID_NOT_FOUND', 'VALIDATION_FAILED'],
   },
   recordGlc: {
     method: 'PUT',

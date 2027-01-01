@@ -55,14 +55,39 @@ export const ErrorBanner = ({ error }: { error: ApiError | null | undefined }) =
 export function Loaded<T>({
   of,
   children,
+  skeleton,
 }: {
   of: UseQueryResult<T, ApiError>;
   children: (data: T) => ReactNode;
+  /** The shape of what is coming, in the same boxes, so nothing moves when it arrives. */
+  skeleton?: ReactNode;
 }) {
   if (of.data !== undefined) return children(of.data);
   if (of.error) return <ErrorBanner error={of.error} />;
-  return <Skeleton />;
+  return skeleton ? <Placeholder>{skeleton}</Placeholder> : <Skeleton />;
 }
+
+/** Wraps shapes made of the page's own layout, so screen readers hear one word and nothing inside. */
+export const Placeholder = ({ children }: { children: ReactNode }) => (
+  <div className="placeholder" role="status" aria-label={t.loading}>
+    <div aria-hidden="true">{children}</div>
+  </div>
+);
+
+/** One grey shape. Its size comes from the class of the real thing it stands in for, or from its text. */
+export const Bone = ({
+  as: Tag = 'span',
+  className = '',
+  children,
+}: {
+  as?: 'span' | 'div' | 'button';
+  className?: string;
+  children?: ReactNode;
+}) => (
+  <Tag className={`bone ${className}`} tabIndex={-1}>
+    {children}
+  </Tag>
+);
 
 /** Grey shapes in place of a page that is still coming. Screen readers hear one word. */
 export const Skeleton = ({ lines = 4 }: { lines?: number }) => (

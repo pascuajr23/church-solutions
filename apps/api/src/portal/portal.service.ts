@@ -9,7 +9,7 @@ import type {
 } from '@church/api-contract';
 import { AttendeesService } from '../attendees/attendees.service.js';
 import { audit } from '../lib/audit.js';
-import { Db } from '../lib/db.js';
+import { Db, type Query } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
 import { IN_ROOM, notify } from '../lib/notify.js';
 import { ageOn, lastDgroup, missedDgroup, missedServices, normalizePhone } from '../lib/people.js';
@@ -24,36 +24,68 @@ export class PortalService {
   ) {}
 
   /** Staff link a child to the parent's own record, so one Church ID does everything for the family. */
-  async linkGuardian(ctx: Ctx, childId: string, churchId: string) {
-    await this.db.tx(async (q) => {
-      const parent = await this.attendees.resolve(q, churchId);
-      const [child] = await q<{ firstName: string; birthDate: string }>(
-        `SELECT first_name, birth_date FROM attendees WHERE id = $1 AND status = 'active'`,
-        [childId],
-      );
-      if (!child || parent.id === childId) throw new AppError('NOT_FOUND');
-      if (ageOn(parent.birthDate) < 18) throw new AppError('ID_NOT_FOUND');
-      await q(
-        `UPDATE attendees c SET guardian_attendee_id = p.id, guardian_name = p.first_name || ' ' || p.last_name,
-           guardian_phone = COALESCE(p.phone, c.guardian_phone), guardian_consent_at = COALESCE(c.guardian_consent_at, now()),
-           guardian_consent_by = COALESCE(c.guardian_consent_by, 'staff'), updated_at = now(), updated_by = $3
-         FROM attendees p WHERE c.id = $1 AND p.id = $2`,
-        [childId, parent.id, ctx.actor.id],
-      );
-      await audit(q, ctx, 'attendee.guardian_linked', 'attendee', childId, {
-        after: { guardianId: parent.id },
-      });
-      await notify(
-        q,
-        parent.id,
-        `${child.firstName} is now linked to you`,
-        // A linked adult is someone to call, and only a child is taken home by them.
-        child.birthDate && ageOn(child.birthDate) < 18
-          ? 'You can check them in and out at events with your own Church ID.'
-          : 'You are their emergency contact, so the church may call you if something happens.',
-        '/events?view=mine',
-      );
+  linkGuardian(ctx: Ctx, childId: string, churchId: string) {
+    return this.db.tx(async (q) =>
+      this.link(q, ctx, childId, (await this.attendees.resolve(q, churchId)).id),
+    );
+  }
+
+  /** The same link made from the parent's record: the Church ID is the child's. */
+  linkChild(ctx: Ctx, parentId: string, churchId: string) {
+    return this.db.tx(async (q) => {
+      const child = await this.attendees.resolve(q, churchId);
+      const [at] = await q<{ branchId: string }>('SELECT branch_id FROM attendees WHERE id = $1', [child.id]);
+      // Changing someone's family is changing their record, so it needs the right where they belong.
+      if (!at || !ctx.actor.access.can('attendee.write', at.branchId)) throw new AppError('ID_NOT_FOUND');
+      return this.link(q, ctx, child.id, parentId);
     });
+  }
+
+  /** Takes the link away. What was written about the guardian stays, so a child still has someone to call. */
+  unlinkGuardian(ctx: Ctx, childId: string) {
+    return this.db.tx(async (q) => {
+      const rows = await q(
+        `UPDATE attendees SET guardian_attendee_id = NULL, updated_at = now(), updated_by = $2
+         WHERE id = $1 AND guardian_attendee_id IS NOT NULL RETURNING id`,
+        [childId, ctx.actor.id],
+      );
+      if (!rows.length) throw new AppError('NOT_FOUND');
+      await audit(q, ctx, 'attendee.guardian_unlinked', 'attendee', childId);
+      return {};
+    });
+  }
+
+  private async link(q: Query, ctx: Ctx, childId: string, parentId: string) {
+    const [child] = await q<{ firstName: string; birthDate: string }>(
+      `SELECT first_name, birth_date FROM attendees WHERE id = $1 AND status = 'active'`,
+      [childId],
+    );
+    const [parent] = await q<{ birthDate: string | null; guardianId: string | null }>(
+      `SELECT birth_date, guardian_attendee_id AS guardian_id FROM attendees WHERE id = $1 AND status = 'active'`,
+      [parentId],
+    );
+    if (!child || !parent || parentId === childId) throw new AppError('NOT_FOUND');
+    if (parent.birthDate && ageOn(parent.birthDate) < 18) throw new AppError('ID_NOT_FOUND');
+    // A family tree runs one way: nobody is the parent of their own parent.
+    if (parent.guardianId === childId)
+      throw new AppError('VALIDATION_FAILED', { title: 'This person is already their parent or guardian.' });
+    await q(
+      `UPDATE attendees c SET guardian_attendee_id = p.id, guardian_name = p.first_name || ' ' || p.last_name,
+         guardian_phone = COALESCE(p.phone, c.guardian_phone), guardian_consent_at = COALESCE(c.guardian_consent_at, now()),
+         guardian_consent_by = COALESCE(c.guardian_consent_by, 'staff'), updated_at = now(), updated_by = $3
+       FROM attendees p WHERE c.id = $1 AND p.id = $2`,
+      [childId, parentId, ctx.actor.id],
+    );
+    await audit(q, ctx, 'attendee.guardian_linked', 'attendee', childId, { after: { guardianId: parentId } });
+    await notify(
+      q,
+      parentId,
+      `${child.firstName} is now linked to you`,
+      child.birthDate && ageOn(child.birthDate) < 18
+        ? 'You can check them in and out at events with your own Church ID.'
+        : 'You are their emergency contact, so the church may call you if something happens.',
+      '/events?view=mine',
+    );
     return {};
   }
 

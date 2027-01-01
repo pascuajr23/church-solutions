@@ -6,7 +6,7 @@ import { type ApiError, call, useAction, useApi } from '../api';
 import { CardWithActions } from '../components/IdCard';
 import { NewAttendeeForm } from '../components/NewAttendeeForm';
 import { Split } from '../components/Split';
-import { ErrorBanner, Headline, Skeleton } from '../components/ui';
+import { Bone, ErrorBanner, Headline, Placeholder } from '../components/ui';
 import { shortDate } from '../lib';
 import { useCan, useSettings } from '../session';
 import { AttendeePage } from './AttendeePage';
@@ -164,7 +164,29 @@ function PeopleList({ openId }: { openId?: string }) {
           ))}
       </ul>
       <ErrorBanner error={list.error} />
-      {list.isPending && <Skeleton lines={7} />}
+      {list.isPending && (
+        <Placeholder>
+          <ul className="people-list">
+            {Array.from({ length: 8 }, (_, i) => (
+              <li key={i}>
+                <a>
+                  <span className="dot bone" />
+                  <span className="who">
+                    <strong>
+                      <Bone>{i % 2 ? 'Firstname Lastname' : 'First Middle Lastname'}</Bone>
+                    </strong>
+                    {!openId && (
+                      <span className="hint">
+                        <Bone>CH-XXXXX-XXXXX-X · Satellite</Bone>
+                      </span>
+                    )}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Placeholder>
+      )}
       {list.data?.length === 0 && (
         <p>
           {q || show
