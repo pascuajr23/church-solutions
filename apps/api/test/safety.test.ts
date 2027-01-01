@@ -253,3 +253,25 @@ test('bad input gets a clear answer and never a stack trace', async () => {
   assert.doesNotMatch(await broken.text(), /at |node_modules/);
   assert.equal((await fetch(`${w.origin}/health/ready`)).status, 200);
 });
+
+test('only a system administrator can test as another role, and then holds only that role', async () => {
+  const roles: { id: string; name: string }[] = ok(await w.admin.get('/roles'));
+  const head = roles.find((r) => r.name === 'Ministry Head')!;
+  const mine = new Set(ok(await w.admin.get('/auth/me')).permissions);
+  ok(await w.admin.post('/auth/view-as', { roleId: head.id, branchId: w.main.id }));
+  const testing = ok(await w.admin.get('/auth/me'));
+  assert.deepEqual(testing.viewingAs, { role: 'Ministry Head', place: w.main.name });
+  assert.ok(testing.debug.roles.some((r: { id: string }) => r.id === head.id));
+  assert.ok(testing.permissions.length < mine.size);
+  // What the role cannot do is refused, though their own roles could.
+  expectError(await w.admin.get('/roles'), 'FORBIDDEN');
+  ok(await w.admin.post('/auth/view-as/stop'));
+  assert.equal(new Set(ok(await w.admin.get('/auth/me')).permissions).size, mine.size);
+
+  const s = await w.staff('Ministry Head');
+  assert.equal(ok(await s.client.get('/auth/me')).debug, null);
+  expectError(
+    await s.client.post('/auth/view-as', { roleId: roles[0]!.id, branchId: w.main.id }),
+    'FORBIDDEN',
+  );
+});

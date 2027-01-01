@@ -54,6 +54,18 @@ export class AuthController {
     return {};
   }
 
+  @Route('viewAs')
+  async viewAs(@Context() ctx: Ctx, @Body() body: Parsed<'viewAs'>) {
+    await this.auth.viewAs(ctx, body);
+    return {};
+  }
+
+  @Route('stopViewAs')
+  async stopViewAs(@Context() ctx: Ctx) {
+    await this.auth.stopViewAs(ctx);
+    return {};
+  }
+
   @Route('changePassword')
   async changePassword(@Body() body: Parsed<'changePassword'>, @Context() ctx: Ctx) {
     await this.auth.changePassword(ctx, body);

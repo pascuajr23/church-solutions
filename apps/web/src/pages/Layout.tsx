@@ -1,5 +1,6 @@
 import { Settle } from '../components/ui';
-import type { MyVolunteering, PortalNotice } from '@church/api-contract';
+import type { AppVersion, MyVolunteering, PortalNotice } from '@church/api-contract';
+import { dateTime } from '../lib';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router';
 import { CalendarIcon, GroupIcon } from '../components/icons';
 import { choosePlace, chosenPlace, queryClient, useAction, useApi } from '../api';
@@ -9,7 +10,7 @@ import { inTree, PlacePicker } from '../components/PlacePicker';
 import { Popover } from '../components/Popover';
 import { maySatellite, maySystem } from '../admin/access';
 import { QuickSearch } from '../components/QuickSearch';
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { currentTheme, onThemeChange, toggleTheme } from '../theme';
 import { topPlaces, useCan, useHere, useMe, useSettings } from '../session';
 
@@ -51,8 +52,10 @@ export function Layout() {
           )}
         </nav>
         <QuickSearch />
+        <DebugMenu />
         <AccountMenu heads={!!heads} />
       </header>
+      <ViewingAs />
       <main>
         <Settle>
           <Outlet />
@@ -145,6 +148,118 @@ function AccountMenu({ heads }: { heads: boolean }) {
     </Popover>
   );
 }
+/** After a switch everything is loaded again, as the new role would see it. */
+const restart = () => {
+  choosePlace('');
+  location.assign('/events');
+};
+
+/** System administrators only: test the app as any role at any place, then switch back. */
+function DebugMenu() {
+  const { debug, viewingAs } = useMe();
+  const [place, setPlace] = useState('');
+  const view = useAction('viewAs', restart);
+  const stop = useAction('stopViewAs', restart);
+  if (!debug) return null;
+  const at = place || debug.places[0]?.id || '';
+  return (
+    <Popover className="debug-menu" label="Debug menu" button={<span className="debug-label">Debug</span>}>
+      {() => (
+        <div className="debug-body">
+          <p className="hint">
+            {viewingAs ? `Testing as ${viewingAs.role} at ${viewingAs.place}.` : 'Using your own roles.'} Only
+            you see this menu, and each switch is logged.
+          </p>
+          <label>
+            At
+            <select value={at} onChange={(e) => setPlace(e.target.value)}>
+              {debug.places.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <ul>
+            {debug.roles.map((r) => (
+              <li key={r.id}>
+                <button
+                  disabled={view.isPending}
+                  aria-current={viewingAs?.role === r.name || undefined}
+                  onClick={() => view.mutate({ body: { roleId: r.id, branchId: at } })}
+                >
+                  {r.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {viewingAs && (
+            <button className="primary" disabled={stop.isPending} onClick={() => stop.mutate({})}>
+              Back to my own roles
+            </button>
+          )}
+          <About version={debug.version} />
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+/** Which commit is running and since when, to match the live site to git. */
+function About({ version: v }: { version: AppVersion }) {
+  const released = v.commit !== 'dev';
+  return (
+    <section className="debug-about" aria-label="About this version">
+      <h2>About this version</h2>
+      <dl>
+        <dt>Commit</dt>
+        <dd>
+          {released ? (
+            <a href={`${REPO}/commit/${v.commit}`} target="_blank" rel="noreferrer">
+              <code>{v.commit.slice(0, 7)}</code>
+            </a>
+          ) : (
+            'Not a release (local build)'
+          )}
+          {v.subject && <span className="hint">{v.subject}</span>}
+        </dd>
+        {v.committedAt && (
+          <>
+            <dt>Committed</dt>
+            <dd>{dateTime(v.committedAt)}</dd>
+          </>
+        )}
+        {v.builtAt && (
+          <>
+            <dt>Built</dt>
+            <dd>{dateTime(v.builtAt)}</dd>
+          </>
+        )}
+        <dt>Live since</dt>
+        <dd>{dateTime(v.startedAt)}</dd>
+      </dl>
+    </section>
+  );
+}
+const REPO = 'https://github.com/pascuajr23/church-solutions';
+
+/** While testing as another role, a bar on every page says so and switches back. */
+function ViewingAs() {
+  const { viewingAs } = useMe();
+  const stop = useAction('stopViewAs', restart);
+  if (!viewingAs) return null;
+  return (
+    <div className="viewing-as no-print" role="status">
+      <span>
+        Testing as <strong>{viewingAs.role}</strong> at {viewingAs.place}
+      </span>
+      <button disabled={stop.isPending} onClick={() => stop.mutate({})}>
+        Back to my own roles
+      </button>
+    </div>
+  );
+}
+
 /** Their own record opens only when they may read people at their home satellite. */
 const atHome = (me: ReturnType<typeof useMe>) => me.places.some((p) => p.id === me.home.id);
 

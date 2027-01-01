@@ -51,6 +51,9 @@ h2,
   font-family: var(--display);
   font-weight: 500;
   text-wrap: balance;
+  /* Headings break between words only, never inside one. */
+  overflow-wrap: normal;
+  hyphens: manual;
 }
 h1 {
   font-size: clamp(2rem, 5vw, 2.9rem);
@@ -69,7 +72,6 @@ h2 {
   line-height: 0.95;
   letter-spacing: -0.02em;
   color: var(--gold);
-  overflow-wrap: anywhere;
 }
 a {
   color: inherit;
@@ -647,6 +649,77 @@ dd {
   left: auto;
   right: 0;
 }
+/* System administrators only: the debug menu stands apart from the real navigation. */
+.debug-menu {
+  flex: none;
+}
+.debug-menu > button {
+  min-height: 40px;
+  padding: 0 1rem;
+  background: var(--butter);
+  border-color: var(--butter-edge);
+  font-size: 0.9rem;
+}
+.debug-menu .popover {
+  left: auto;
+  right: 0;
+  width: min(24rem, calc(100vw - 2rem));
+}
+@media (max-width: 767px) {
+  .debug-menu > button {
+    padding: 0 0.5rem;
+  }
+}
+.debug-body {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.5rem;
+}
+.debug-body label {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+}
+.debug-about {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.debug-about h2 {
+  font-size: 1rem;
+}
+.debug-about dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 1rem;
+  font-size: 0.9rem;
+}
+.debug-about dl > * {
+  margin: 0;
+}
+.debug-about dt {
+  color: var(--muted);
+}
+.debug-about dd {
+  display: grid;
+  overflow-wrap: anywhere;
+}
+.viewing-as {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem 1rem;
+  background: var(--butter);
+  border-bottom: 1px solid var(--butter-edge);
+}
+.viewing-as button {
+  min-height: 40px;
+  padding: 0 1rem;
+}
 /* The account menu is short, so it shows whole; only long lists such as the satellites scroll. */
 .account .popover ul {
   max-height: none;
@@ -1054,12 +1127,21 @@ section > :is(dl, table, form) {
   box-sizing: border-box;
   width: min(17rem, 100%);
   aspect-ratio: 54 / 85.6;
+  position: relative;
   margin-inline: auto;
-  border: 1px solid var(--line);
   border-radius: 5.9% / 3.7%;
   overflow: hidden;
   background: var(--card);
   box-shadow: var(--lift);
+}
+/* A white outline, like the lines between the panes, drawn over the window so its rounded corners stay whole. */
+.id-card.id-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid #fff;
+  border-radius: inherit;
+  pointer-events: none;
 }
 .id-card .window {
   flex: none;
@@ -2055,14 +2137,19 @@ section > :is(dl, table, form) {
   letter-spacing: -0.03em;
 }
 .notice {
-  max-height: 14rem;
-  padding: 1rem 1.5rem;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
+  overflow: hidden;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 16px;
   font-size: 1rem;
+}
+/* The text scrolls inside the box and fades out in its padding, so no line is cut in half at an edge. */
+.notice > p {
+  max-height: 14rem;
+  padding: 1rem 1.5rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  mask-image: linear-gradient(transparent, #000 1rem, #000 calc(100% - 1rem), transparent);
 }
 .upload {
   position: relative;
@@ -2710,14 +2797,6 @@ button.link.quiet {
 .self-new select {
   min-height: 56px;
   font-size: 1.1rem;
-}
-.self-new .notice {
-  max-height: 9rem;
-  overflow: auto;
-  padding: 1rem 1.5rem;
-  border-radius: 16px;
-  background: var(--stone);
-  font-size: 0.95rem;
 }
 .self-new fieldset:not(.choices) {
   border: 0;

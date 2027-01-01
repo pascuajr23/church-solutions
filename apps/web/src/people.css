@@ -109,6 +109,9 @@
 }
 .people .title-row > .actions {
   width: auto;
+  /* Select, Import and Add person stay on one line; the headline gives up room instead. */
+  flex-wrap: nowrap;
+  flex: none;
 }
 .people-list {
   display: grid;
@@ -160,7 +163,6 @@
 }
 .split.has-open .people .title-row,
 .people .split.has-open .title-row {
-  flex-wrap: nowrap;
   align-items: center;
 }
 .people .split.has-open .title-row :is(button, .button) {
@@ -581,7 +583,6 @@ progress::-moz-progress-bar {
 /* On a phone the list tools are as compact as beside an open person: two short rows and a one-line key. */
 @media (max-width: 767px) {
   .people .title-row {
-    flex-wrap: nowrap;
     align-items: center;
   }
   .people .title-row :is(button, .button) {

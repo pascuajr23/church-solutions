@@ -100,7 +100,7 @@ function AddReminder({ eventId }: { eventId: string }) {
         Details
         <textarea name="body" maxLength={2000} rows={4} />
       </label>
-      <label className="check">
+      <label className="tick">
         <input type="checkbox" name="public" />
         Show on the public info page
       </label>

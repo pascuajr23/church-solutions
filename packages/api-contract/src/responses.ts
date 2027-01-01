@@ -18,6 +18,22 @@ export interface Me {
   places: Place[];
   mfaEnabled: boolean;
   csrfToken: string;
+  /** A system administrator testing the app with one role at one place. */
+  viewingAs: { role: string; place: string } | null;
+  /** The debug menu's choices: only for system administrators, and there while they test as another role. */
+  debug: {
+    roles: { id: string; name: string }[];
+    places: { id: string; name: string }[];
+    version: AppVersion;
+  } | null;
+}
+/** The commit that is running, and since when. Times are ISO strings; `commit` is "dev" outside a release. */
+export interface AppVersion {
+  commit: string;
+  subject: string;
+  committedAt: string | null;
+  builtAt: string | null;
+  startedAt: string;
 }
 export type BranchKind = 'church' | 'hub' | 'satellite';
 export interface Place {

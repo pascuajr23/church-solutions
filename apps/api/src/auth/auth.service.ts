@@ -12,6 +12,14 @@ import { rateLimit } from '../lib/rate-limit.js';
 import type { Actor, Ctx } from '../lib/route.js';
 
 export const COOKIE = 'church_session';
+/** Set in the image by CI. The start time says when this version went live here. */
+const VERSION = {
+  commit: process.env.APP_COMMIT || 'dev',
+  subject: process.env.APP_SUBJECT ?? '',
+  committedAt: process.env.APP_COMMITTED_AT || null,
+  builtAt: process.env.APP_BUILT_AT || null,
+  startedAt: new Date().toISOString(),
+};
 const MAX_FAILURES = 5;
 let decoyHash: Promise<string> | undefined;
 
@@ -115,24 +123,45 @@ export class AuthService {
     if (!token) return null;
     const sessionHash = hashToken(token);
     const [row] = await this.db.query<
-      Omit<Actor, 'permissions' | 'access'> & { grants: Grant[]; duties: Permission[] }
+      Omit<Actor, 'permissions' | 'access' | 'viewingAs'> & {
+        grants: Grant[];
+        duties: Permission[];
+        viewingAs: Actor['viewingAs'] | null;
+      }
     >(
       `WITH seen AS (UPDATE sessions SET last_seen_at = now()
-         WHERE token_hash = $1 AND last_seen_at BETWEEN now() - interval '30 minutes' AND now() - interval '1 minute')
+         WHERE token_hash = $1 AND last_seen_at BETWEEN now() - interval '30 minutes' AND now() - interval '1 minute'),
+       admin AS (SELECT EXISTS (SELECT 1 FROM sessions s JOIN user_roles ur ON ur.user_id = s.user_id
+         JOIN roles r ON r.id = ur.role_id AND r.is_system WHERE s.token_hash = $1) AS yes),
+       -- Testing as one role counts only for a system administrator, and then nothing else they hold counts.
+       viewing AS (SELECT r.id AS role_id, r.name AS role, b.id AS branch_id, b.name AS place
+         FROM sessions s JOIN roles r ON r.id = s.view_as_role_id JOIN branches b ON b.id = s.view_as_branch_id, admin
+         WHERE s.token_hash = $1 AND admin.yes)
        SELECT u.id, u.email, u.full_name, u.attendee_id, a.branch_id AS home_branch_id, s.csrf_token, $1 AS session_hash,
-         COALESCE((SELECT json_agg(json_build_object('permission', p.permission, 'branchId', p.branch_id))
-                   FROM user_permissions p WHERE p.user_id = u.id), '[]') AS grants,
-         ARRAY(SELECT DISTINCT permission FROM event_duties d WHERE d.user_id = u.id) AS duties
+         (SELECT yes FROM admin) AS is_system_admin,
+         (SELECT json_build_object('role', role, 'place', place) FROM viewing) AS viewing_as,
+         CASE WHEN EXISTS (SELECT 1 FROM viewing)
+           THEN COALESCE((SELECT json_agg(json_build_object('permission', rp.permission, 'branchId', v.branch_id))
+                          FROM viewing v JOIN role_permissions rp ON rp.role_id = v.role_id), '[]')
+           ELSE COALESCE((SELECT json_agg(json_build_object('permission', p.permission, 'branchId', p.branch_id))
+                          FROM user_permissions p WHERE p.user_id = u.id), '[]') END AS grants,
+         CASE WHEN EXISTS (SELECT 1 FROM viewing) THEN '{}'::text[]
+           ELSE ARRAY(SELECT DISTINCT permission FROM event_duties d WHERE d.user_id = u.id) END AS duties
        FROM sessions s JOIN users u ON u.id = s.user_id JOIN attendees a ON a.id = u.attendee_id
        WHERE s.token_hash = $1 AND s.last_seen_at > now() - interval '30 minutes' AND s.created_at > now() - interval '12 hours'
          AND u.status = 'active'`,
       [sessionHash],
     );
     if (!row) return null;
-    const { grants, duties, ...actor } = row;
+    const { grants, duties, viewingAs, ...actor } = row;
     const access = new Access(grants, await this.branchTree(), actor.homeBranchId, place);
     // On registration or check-in duty they need the pages for it. What they may open is decided per event.
-    return { ...actor, access, permissions: new Set([...access.permissions, ...duties]) };
+    return {
+      ...actor,
+      viewingAs: viewingAs ?? undefined,
+      access,
+      permissions: new Set([...access.permissions, ...duties]),
+    };
   }
 
   async me(actor: Actor): Promise<Me> {
@@ -160,14 +189,52 @@ export class AuthService {
         managesAccounts: actor.access.can('user.manage', p.id),
       })),
       ...row!,
+      viewingAs: actor.viewingAs ?? null,
+      debug: actor.isSystemAdmin
+        ? {
+            roles: await this.db.query('SELECT id, name FROM roles ORDER BY is_system DESC, lower(name)'),
+            places: await this.db.query(
+              `SELECT id, name FROM branches WHERE is_active ORDER BY kind <> 'church', kind <> 'hub', lower(name)`,
+            ),
+            version: VERSION,
+          }
+        : null,
     };
+  }
+
+  /** Debug menu: a system administrator tests the app with one role at one place, until they stop or sign out. */
+  async viewAs(ctx: Ctx, { roleId, branchId }: Parsed<'viewAs'>) {
+    const { actor } = ctx;
+    if (!actor.isSystemAdmin) throw new AppError('FORBIDDEN');
+    await this.db.tx(async (q) => {
+      const [found] = await q(
+        `SELECT 1 FROM roles r, branches b WHERE r.id = $1 AND b.id = $2 AND b.is_active`,
+        [roleId, branchId],
+      );
+      if (!found) throw new AppError('NOT_FOUND');
+      await q('UPDATE sessions SET view_as_role_id = $2, view_as_branch_id = $3 WHERE token_hash = $1', [
+        actor.sessionHash,
+        roleId,
+        branchId,
+      ]);
+      await audit(q, ctx, 'user.view_as', 'role', roleId, { after: { branchId } });
+    });
+  }
+
+  async stopViewAs(ctx: Ctx) {
+    const { actor } = ctx;
+    await this.db.tx(async (q) => {
+      await q('UPDATE sessions SET view_as_role_id = NULL, view_as_branch_id = NULL WHERE token_hash = $1', [
+        actor.sessionHash,
+      ]);
+      if (actor.viewingAs) await audit(q, ctx, 'user.view_as_stopped', 'user', actor.id);
+    });
   }
 
   logout(actor: Actor) {
     return this.db.query('DELETE FROM sessions WHERE token_hash = $1', [actor.sessionHash]);
   }
 
-  /** Creates a one-time password link, valid for 3 days. Older unused links stop working. */
   /** A link an admin hands over lasts days; one sent by email on request lasts an hour, as an inbox can be read by others. */
   async createLink(q: Query, userId: string, lasts: '3 days' | '1 hour' = '3 days'): Promise<string> {
     const token = newToken();

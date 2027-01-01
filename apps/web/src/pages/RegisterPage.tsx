@@ -316,9 +316,11 @@ export function NewPerson({
         )}
         <fieldset>
           <legend>{t.privacyTitle}</legend>
-          <p className="prose notice" tabIndex={0} role="region" aria-label={t.privacyTitle}>
-            {settings.privacyNotice}
-          </p>
+          <div className="notice">
+            <p className="prose" tabIndex={0} role="region" aria-label={t.privacyTitle}>
+              {settings.privacyNotice}
+            </p>
+          </div>
           <p>
             <Link to="/privacy" target="_blank">
               {t.readFull}

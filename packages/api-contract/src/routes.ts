@@ -50,6 +50,20 @@ export const routes = {
   },
   me: { method: 'GET', path: '/auth/me', summary: 'Current user and permissions', access: 'session' },
   logout: { method: 'POST', path: '/auth/logout', summary: 'Sign out', access: 'session' },
+  viewAs: {
+    method: 'POST',
+    path: '/auth/view-as',
+    summary: 'System administrators only: act with one role at one place, to test what it can do',
+    access: 'session',
+    body: 'viewAs',
+    errors: ['FORBIDDEN', 'NOT_FOUND'],
+  },
+  stopViewAs: {
+    method: 'POST',
+    path: '/auth/view-as/stop',
+    summary: 'Go back to your own roles',
+    access: 'session',
+  },
   changePassword: {
     method: 'POST',
     path: '/auth/password/change',

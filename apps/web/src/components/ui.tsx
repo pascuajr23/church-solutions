@@ -13,6 +13,7 @@ import {
   useState,
 } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
+import { useLocation } from 'react-router';
 import type { ApiError } from '../api';
 import { t } from '../strings';
 
@@ -103,25 +104,44 @@ export function useShown(of: { data: unknown; isLoading: boolean }) {
     const most = setTimeout(() => setLate(true), MOST_WAIT);
     return () => clearTimeout(most);
   }, [shown]);
-  const show = of.data !== undefined && (shown || !page || page.held === 0 || late);
+  // Once the page has appeared, a part drawn afresh (or opened later) shows as soon as it has its data.
+  const show = of.data !== undefined && (shown || !page || page.held === 0 || late || page.appeared());
   useEffect(() => {
-    if (show) setShown(true);
-  }, [show]);
+    if (!show) return;
+    setShown(true);
+    page?.appear();
+  }, [show, page]);
   return show;
 }
 
 /** Nobody waits longer than this for the slowest part of a page. */
 const MOST_WAIT = 4000;
-const PageLoad = createContext<{ held: number; hold: () => () => void } | null>(null);
+const PageLoad = createContext<{
+  held: number;
+  hold: () => () => void;
+  appeared: () => boolean;
+  appear: () => void;
+} | null>(null);
 
 /** Keeps every loader of a page on its placeholder until all have their data, then everything appears at once. */
 export function Settle({ children }: { children: ReactNode }) {
   const [held, setHeld] = useState(0);
+  const { pathname } = useLocation();
+  // The address that has appeared: another address starts waiting again.
+  const shownAt = useRef<string | null>(null);
   const hold = useCallback(() => {
     setHeld((n) => n + 1);
     return () => setHeld((n) => n - 1);
   }, []);
-  const value = useMemo(() => ({ held, hold }), [held, hold]);
+  const value = useMemo(
+    () => ({
+      held,
+      hold,
+      appeared: () => shownAt.current === pathname,
+      appear: () => void (shownAt.current = pathname),
+    }),
+    [held, hold, pathname],
+  );
   return <PageLoad.Provider value={value}>{children}</PageLoad.Provider>;
 }
 
