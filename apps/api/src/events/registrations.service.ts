@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Availability, EventStatus, MyRegistrations, Parsed, Registration } from '@church/api-contract';
 import { AttendeesService } from '../attendees/attendees.service.js';
 import { eventAccess } from '../lib/access.js';
+import { allowed } from '../lib/approval.js';
 import { audit } from '../lib/audit.js';
 import { Db, PAGE_SIZE, type Query, toPage, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -99,7 +100,9 @@ export class RegistrationsService {
         at && (at.may.has('registration.manage') || access.can('registration.manage', at.branchId));
       if (!at || !(here || access.canUnder('registration.manage', at.branchId)))
         throw new AppError(access.holdsAny(['registration.manage']) ? 'NOT_FOUND' : 'FORBIDDEN');
-      if (body.overrideReason && !at.may.has('registration.override')) throw new AppError('FORBIDDEN');
+      const approved = body.overrideReason
+        ? await allowed(q, at.may, eventId, 'registration.override', body.approvedBy)
+        : null;
       const event = await this.lockEvent(q, { id: eventId });
       const attendeeId = body.attendeeId ?? (await this.attendees.resolve(q, body.credential ?? '')).id;
       const [person] = await q<{ branchId: string; displayName: string }>(
@@ -117,7 +120,10 @@ export class RegistrationsService {
       this.assertOpen(event, !!body.overrideReason);
       const id = await this.insert(q, eventId, attendeeId, 'assisted', ctx.actor.id);
       if (body.overrideReason)
-        await audit(q, ctx, 'registration.override', 'registration', id, { reason: body.overrideReason });
+        await audit(q, ctx, 'registration.override', 'registration', id, {
+          reason: body.overrideReason,
+          after: approved && { approvedBy: approved.userId, approver: approved.name },
+        });
       return { id, displayName: person.displayName };
     });
   }

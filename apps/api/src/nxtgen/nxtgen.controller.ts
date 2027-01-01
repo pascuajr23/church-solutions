@@ -27,6 +27,16 @@ export class NxtgenController {
     return this.nxtgen.dropOff(ctx, id, body);
   }
 
+  @Route('nxtgenRelease')
+  release(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'nxtgenRelease'>) {
+    return this.nxtgen.release(ctx, id, body);
+  }
+
+  @Route('nxtgenPickers')
+  pickers(@Param('id') id: string, @Param('childId') childId: string) {
+    return this.nxtgen.pickers(id, childId);
+  }
+
   @Route('nxtgenPickUp')
   pickUp(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'nxtgenPickUp'>) {
     return this.nxtgen.pickUp(ctx, id, body);

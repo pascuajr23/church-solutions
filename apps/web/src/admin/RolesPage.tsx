@@ -1,7 +1,7 @@
 import { CHURCH_WIDE, type Permission, PERMISSIONS, type Role } from '@church/api-contract';
 import { useState } from 'react';
 import { useAction, useApi } from '../api';
-import { Dialog, Field, Loaded } from '../components/ui';
+import { CardBones, Dialog, Field, Loaded } from '../components/ui';
 import { fieldText } from '../lib';
 
 type Prefix = Permission extends `${infer P}.${string}` ? P : never;
@@ -45,7 +45,7 @@ export function Roles() {
           New role
         </button>
       </div>
-      <Loaded of={useApi<Role[]>('listRoles')}>
+      <Loaded of={useApi<Role[]>('listRoles')} skeleton={<CardBones n={6} />}>
         {(roles) => (
           <ul className="cards">
             {roles.map((r) => (

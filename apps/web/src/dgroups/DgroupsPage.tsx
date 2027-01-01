@@ -2,7 +2,7 @@ import type { DgroupSummary, OpenDgroup } from '@church/api-contract';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useAction, useApi } from '../api';
-import { ErrorBanner, Headline, Loaded, Banner } from '../components/ui';
+import { Banner, ErrorBanner, Headline, Loaded, RowBones } from '../components/ui';
 import { useMe } from '../session';
 import { DgroupDialog } from './DgroupDialog';
 import { LedGroups } from './DgroupPage';
@@ -103,7 +103,7 @@ function Join() {
       {join.isSuccess && join.variables?.body?.dgroupId && (
         <Banner tone="good">Your request was sent. You join once the leader accepts.</Banner>
       )}
-      <Loaded of={useApi<OpenDgroup[]>('listOpenDgroups')}>
+      <Loaded of={useApi<OpenDgroup[]>('listOpenDgroups')} skeleton={<RowBones action="Ask to join" />}>
         {(groups) => {
           const member = groups.some((g) => g.joined);
           const found = groups

@@ -430,20 +430,27 @@ export const schemas = {
       .max(50),
   }),
 
-  register: z.object({
-    attendeeId: z.uuid().optional(),
-    credential: credential.optional(),
-    overrideReason: reason.optional(),
-  }),
-  checkIn: z.object({
-    /** May be left out when the event has one session. */
-    sessionId: z.uuid().optional(),
-    method: z.enum(['qr', 'barcode', 'manual']),
-    credential: credential.optional(),
-    attendeeId: z.uuid().optional(),
-    stationLabel: z.string().trim().max(60).optional(),
-    overrideReason: reason.optional(),
-  }),
+  register: z
+    .object({
+      attendeeId: z.uuid().optional(),
+      credential: credential.optional(),
+      overrideReason: reason.optional(),
+      /** The scanned card of someone who may allow what the signed-in person may not, always with a reason. */
+      approvedBy: credential.optional(),
+    })
+    .refine((b) => !b.approvedBy || b.overrideReason, { path: ['overrideReason'], error: 'Give a reason' }),
+  checkIn: z
+    .object({
+      /** May be left out when the event has one session. */
+      sessionId: z.uuid().optional(),
+      method: z.enum(['qr', 'barcode', 'manual']),
+      credential: credential.optional(),
+      attendeeId: z.uuid().optional(),
+      stationLabel: z.string().trim().max(60).optional(),
+      overrideReason: reason.optional(),
+      approvedBy: credential.optional(),
+    })
+    .refine((b) => !b.approvedBy || b.overrideReason, { path: ['overrideReason'], error: 'Give a reason' }),
   uploadReportTemplate: z.object({
     name: text(120),
     fileName: z
@@ -498,7 +505,27 @@ export const schemas = {
     childIds: z.array(z.uuid()).min(1, 'Choose a child').max(20),
   }),
   /** Only a scanned QR code, so nobody takes a child home by typing someone else's number. */
-  nxtgenPickUp: z.object({ credential, childIds: z.array(z.uuid()).min(1, 'Choose a child').max(20) }),
+  nxtgenPickUp: z
+    .object({
+      credential: credential.optional(),
+      /** Chosen by name from who may take the child, instead of a scanned card: needs checkin.by_name. */
+      adultId: z.uuid().optional(),
+      childIds: z.array(z.uuid()).min(1, 'Choose a child').max(20),
+      /** A ministry head's scanned card: lets someone else take the child, or releases them with nobody named. */
+      approvedBy: credential.optional(),
+      overrideReason: reason.optional(),
+    })
+    .refine((b) => !(b.credential && b.adultId), {
+      path: ['credential'],
+      error: 'Scan the adult, or choose them',
+    })
+    .refine((b) => b.approvedBy || b.overrideReason || b.credential || b.adultId, {
+      path: ['credential'],
+      error: 'Scan the adult taking them',
+    })
+    .refine((b) => !b.approvedBy || b.overrideReason, { path: ['overrideReason'], error: 'Give a reason' }),
+  /** Staff check out children still inside: one left behind, or everyone at the end of the service. */
+  nxtgenRelease: z.object({ childIds: z.array(z.uuid()).min(1).max(500), reason }),
   requestBooking: z
     .object({ title: text(120), startsAt: z.iso.datetime(), endsAt: z.iso.datetime() })
     .refine((b) => b.endsAt > b.startsAt, { path: ['endsAt'], error: 'Must be after the start' }),

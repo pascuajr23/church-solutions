@@ -286,15 +286,6 @@
 .person-id .actions {
   justify-content: center;
 }
-/* Icon tabs: the open one grows to show its name. */
-.person .icon-tabs > button {
-  gap: 0.5rem;
-}
-.person .icon-tabs > button:not([aria-pressed='true']) {
-  justify-content: center;
-  min-width: 48px;
-  padding: 0;
-}
 /* On a phone the tabs stay one row that scrolls sideways, so the record starts right under them. */
 @media (max-width: 767px) {
   .person .icon-tabs {

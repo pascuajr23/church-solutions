@@ -12,7 +12,7 @@ import { useAction, useApi } from '../api';
 import { PersonPicker } from '../components/PersonPicker';
 import { type NewLink, SignInLink } from '../components/SignInLink';
 import { inTree, PlacePicker } from '../components/PlacePicker';
-import { Dialog, ErrorBanner, Field, Loaded, Status } from '../components/ui';
+import { Dialog, ErrorBanner, Field, Loaded, Status, TableBones } from '../components/ui';
 import { dateTime, fieldText } from '../lib';
 import { useCan, useHere, useMe } from '../session';
 
@@ -73,7 +73,10 @@ export function Accounts({
           </button>
         </div>
       )}
-      <Loaded of={users}>
+      <Loaded
+        of={users}
+        skeleton={<TableBones cols={['Name', 'Church ID', 'Email', 'Roles', 'Last sign-in', 'Status']} />}
+      >
         {(all) => {
           const list = all.filter(
             (u) =>

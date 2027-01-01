@@ -563,6 +563,22 @@ export class AttendeesService {
     return row;
   }
 
+  /** The same person as resolve gives, found by their record ID. */
+  async byId(q: Query, id: string) {
+    const [row] = await q<{
+      id: string;
+      churchId: string;
+      firstName: string;
+      lastName: string;
+      birthDate: string;
+    }>(
+      `SELECT id, church_id, first_name, last_name, birth_date FROM attendees WHERE id = $1 AND status = 'active'`,
+      [id],
+    );
+    if (!row) throw new AppError('ID_NOT_FOUND');
+    return row;
+  }
+
   /** Only the QR code, so nobody acts for someone else by typing their Church ID. */
   async resolveScanned(q: Query, credential: string) {
     if (!credential.startsWith(QR_PREFIX)) throw new AppError('SCAN_REQUIRED');

@@ -245,7 +245,13 @@ test('a volunteer on registration or check-in duty can do that work until the da
   ok(await desk!.client.post(`/events/${id}/registrations`, { credential: member.churchId }));
   expectError(await door!.client.post(`/events/${id}/registrations`, { attendeeId: guest.id }), 'FORBIDDEN');
   const search = `/events/${id}/check-in-search?q=${guest.displayName.split(' ')[0]}`;
-  assert.equal(ok(await door!.client.get(search))[0].attendeeId, guest.id);
+  // Check-in duty scans cards only; registration duty may also find people by name.
+  expectError(await door!.client.get(search), 'FORBIDDEN');
+  expectError(
+    await door!.client.post(`/events/${id}/check-ins`, { method: 'manual', attendeeId: guest.id }),
+    'FORBIDDEN',
+  );
+  assert.equal(ok(await desk!.client.get(search))[0].attendeeId, guest.id);
   ok(await door!.client.post(`/events/${id}/check-ins`, { method: 'qr', credential: guest.token }));
   ok(await desk!.client.post(`/events/${id}/check-ins`, { method: 'manual', attendeeId: member.id }));
   for (const { client } of [door!, desk!]) {
@@ -263,9 +269,9 @@ test('a volunteer on registration or check-in duty can do that work until the da
       [session!.id, hours],
     );
   await ended(20);
-  ok(await door!.client.get(search));
+  ok(await desk!.client.get(search));
   await ended(30);
-  expectError(await door!.client.get(search), 'FORBIDDEN');
+  expectError(await desk!.client.get(search), 'FORBIDDEN');
   expectError(await door!.client.get(`/events/${id}`), 'FORBIDDEN');
 });
 
@@ -295,7 +301,8 @@ test('nobody hands out duty they do not hold themselves', async () => {
   expectError(await decide(coordinator.client), 'NOT_FOUND');
   expectError(await decide(hubCoordinator.client), 'FORBIDDEN');
   ok(await decide(w.admin));
-  ok(await coordinator.client.get(`/events/${north.id}/check-in-search?q=Test`));
+  // Check-in duty scans only: finding people by name is for a Check-in lead.
+  expectError(await coordinator.client.get(`/events/${north.id}/check-in-search?q=Test`), 'FORBIDDEN');
 });
 
 test('people from another satellite serve when they ask, or when someone may choose from elsewhere', async () => {

@@ -1,6 +1,7 @@
 import type { AttendeeSummary, Body, ChurchEvent, IssuedId } from '@church/api-contract';
 import { useDeferredValue, useState } from 'react';
 import { useAction, useApi } from '../api';
+import { CameraIcon, SearchIcon, UserPlusIcon } from '../components/icons';
 import { CardWithActions } from '../components/IdCard';
 import { NewAttendeeForm } from '../components/NewAttendeeForm';
 import { Scanner } from '../components/Scanner';
@@ -16,6 +17,7 @@ interface Chosen {
   card?: IssuedId;
 }
 const MODES = { search: 'Find a person', scan: 'Scan an ID', new: 'New person' };
+const MODE_ICONS = { search: SearchIcon, scan: CameraIcon, new: UserPlusIcon };
 
 /** Stays open after each person, so a queue can be helped without going back. */
 export function RegisterPanel({ event }: { event: ChurchEvent }) {
@@ -31,11 +33,14 @@ export function RegisterPanel({ event }: { event: ChurchEvent }) {
   const { error } = register;
   const refused = error && ['EVENT_FULL', 'EVENT_CLOSED', 'EVENT_NOT_OPEN'].includes(error.code);
 
-  const send = (person: Chosen, overrideReason?: string) => {
+  const send = (person: Chosen, overrideReason?: string, approvedBy?: string) => {
     setChosen(person);
     setTerm('');
-    register.mutate({ params: { id: event.id }, body: { ...person.who, overrideReason } });
+    register.mutate({ params: { id: event.id }, body: { ...person.who, overrideReason, approvedBy } });
   };
+  // Without the right, a ministry head, pastor or admin allows it once by scanning their own card here.
+  const direct = mayAt(event)('registration.override');
+  const [approver, setApprover] = useState('');
   const open = (next: keyof typeof MODES) => {
     setMode(next);
     setChosen(null);
@@ -48,12 +53,22 @@ export function RegisterPanel({ event }: { event: ChurchEvent }) {
   return (
     <>
       {!chosen?.card && (
-        <div className="tabs" role="group" aria-label="How to register someone">
-          {modes.map((m) => (
-            <button key={m} aria-pressed={mode === m} onClick={() => open(m)}>
-              {MODES[m]}
-            </button>
-          ))}
+        <div className="tabs icon-tabs" role="group" aria-label="How to register someone">
+          {modes.map((m) => {
+            const Icon = MODE_ICONS[m];
+            return (
+              <button
+                key={m}
+                aria-pressed={mode === m}
+                aria-label={MODES[m]}
+                title={MODES[m]}
+                onClick={() => open(m)}
+              >
+                <Icon />
+                {mode === m && <span>{MODES[m]}</span>}
+              </button>
+            );
+          })}
         </div>
       )}
       {chosen && (
@@ -68,22 +83,41 @@ export function RegisterPanel({ event }: { event: ChurchEvent }) {
           ) : (
             <ErrorBanner error={error} />
           )}
-          {refused && mayAt(event)('registration.override') && (
-            <button onClick={() => setForcing(true)}>Register {chosen.name ?? 'them'} anyway</button>
-          )}
+          {refused &&
+            (direct ? (
+              <button onClick={() => setForcing(true)}>Register {chosen.name ?? 'them'} anyway</button>
+            ) : (
+              <button className="link quiet" onClick={() => setForcing(true)}>
+                Override…
+              </button>
+            ))}
         </>
       )}
       {forcing && (
         <Dialog
           title="Register anyway"
           confirm="Register"
-          onClose={() => setForcing(false)}
-          onConfirm={(form) => {
+          onClose={() => {
             setForcing(false);
-            send(chosen!, fieldText(form, 'reason'));
+            setApprover('');
+          }}
+          onConfirm={(form) => {
+            if (!direct && !approver) return;
+            setForcing(false);
+            setApprover('');
+            send(chosen!, fieldText(form, 'reason'), approver || undefined);
           }}
         >
           <Reason />
+          {!direct &&
+            (approver ? (
+              <p>Their card is scanned.</p>
+            ) : (
+              <>
+                <p>A ministry head, pastor or admin scans their own ID card:</p>
+                <Scanner onScan={(text, isQr) => isQr && setApprover(text)} />
+              </>
+            ))}
         </Dialog>
       )}
       {chosen?.card ? (

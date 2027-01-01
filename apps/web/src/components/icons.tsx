@@ -82,3 +82,46 @@ export const HomeIcon = icon(
     <path d="M10 20v-5h4v5" />
   </>,
 );
+export const InfoIcon = icon(
+  <>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 11v5.5M12 7.5v.5" />
+  </>,
+);
+export const ClipboardIcon = icon(
+  <>
+    <rect x="5" y="4.5" width="14" height="16.5" rx="2.5" />
+    <path d="M9 4.5V3.5h6v1M9 11h6M9 15h4" />
+  </>,
+);
+export const CheckCircleIcon = icon(
+  <>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="m8.5 12.3 2.4 2.4 4.6-4.9" />
+  </>,
+);
+export const ChartIcon = icon(<path d="M4 20h16M7 16.5v-4M12 16.5V7M17 16.5v-7" />);
+export const ScanIcon = icon(
+  <>
+    <path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" />
+    <path d="M8 8.5v7M11 8.5v7M14 8.5v7M17 8.5v7" />
+  </>,
+);
+export const CameraIcon = icon(
+  <>
+    <path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2L9.2 5h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z" />
+    <circle cx="12" cy="12.5" r="3.5" />
+  </>,
+);
+export const SearchIcon = icon(
+  <>
+    <circle cx="10.5" cy="10.5" r="6" />
+    <path d="m15 15 5 5" />
+  </>,
+);
+export const UserPlusIcon = icon(
+  <>
+    <circle cx="10" cy="8" r="4" />
+    <path d="M3 20.5a7 7 0 0 1 14 0M19 8v6M16 11h6" />
+  </>,
+);

@@ -166,3 +166,65 @@ export function Headline({ children }: { children: string }) {
     </h1>
   );
 }
+
+/** Loading shapes drawn with the boxes the real lists use, so nothing moves when they arrive. */
+export const CardBones = ({ n = 4 }: { n?: number }) => (
+  <ul className="cards">
+    {Array.from({ length: n }, (_, i) => (
+      <li key={i} className="panel">
+        <h3>
+          <Bone>A name of a group</Bone>
+        </h3>
+        <p>
+          <Bone>Some of what it has</Bone>
+        </p>
+        <p className="hint">
+          <Bone>Who leads it, how many</Bone>
+        </p>
+      </li>
+    ))}
+  </ul>
+);
+export const TableBones = ({ cols, rows = 6 }: { cols: string[]; rows?: number }) => (
+  <table>
+    <thead>
+      <tr>
+        {cols.map((c) => (
+          <th key={c}>{c}</th>
+        ))}
+      </tr>
+    </thead>
+    <tbody>
+      {Array.from({ length: rows }, (_, i) => (
+        <tr key={i}>
+          {cols.map((c) => (
+            <td key={c}>
+              <Bone>{c}</Bone>
+            </td>
+          ))}
+        </tr>
+      ))}
+    </tbody>
+  </table>
+);
+export const RowBones = ({ n = 4, action }: { n?: number; action?: string }) => (
+  <ul className="event-list">
+    {Array.from({ length: n }, (_, i) => (
+      <li key={i}>
+        <div>
+          <h3>
+            <Bone>A name here</Bone>
+          </h3>
+          <p className="hint">
+            <Bone>Who leads it, and how many</Bone>
+          </p>
+        </div>
+        {action && (
+          <div className="actions">
+            <Bone as="button">{action}</Bone>
+          </div>
+        )}
+      </li>
+    ))}
+  </ul>
+);

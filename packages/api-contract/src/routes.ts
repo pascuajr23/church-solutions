@@ -980,7 +980,7 @@ export const routes = {
     summary: 'Register an existing attendee',
     access: 'registration.manage',
     body: 'register',
-    errors: [...registerErrors, 'ID_NOT_FOUND'],
+    errors: [...registerErrors, 'ID_NOT_FOUND', 'NOT_AN_APPROVER', 'SCAN_REQUIRED'],
   },
   cancelRegistration: {
     method: 'POST',
@@ -1038,6 +1038,8 @@ export const routes = {
       'CHECKIN_NOT_OPEN',
       'EVENT_CANCELLED',
       'SESSION_REQUIRED',
+      'NOT_AN_APPROVER',
+      'SCAN_REQUIRED',
     ],
   },
   checkInSearch: {
@@ -1045,7 +1047,7 @@ export const routes = {
     path: '/events/:id/check-in-search',
     summary:
       'Find a registrant by name, or anyone when the event has no registration; ?session= shows who is already in',
-    access: 'checkin.perform',
+    access: 'checkin.by_name',
     eventScoped: true,
   },
   requestCheckIn: {
@@ -1428,6 +1430,23 @@ export const routes = {
     body: 'nxtgenDropOff',
     errors: ['ID_NOT_FOUND', 'NOT_A_PICKUP', 'ALREADY_DROPPED_OFF', 'CHECKIN_NOT_OPEN', 'NOT_FOUND'],
   },
+  nxtgenRelease: {
+    method: 'POST',
+    path: '/events/:id/nxtgen/release',
+    summary:
+      'Check out children still inside without an adult, with a reason: one left behind, or everyone after the service',
+    access: ['checkin.by_name', 'attendance.override'],
+    eventScoped: true,
+    body: 'nxtgenRelease',
+    errors: ['NOT_DROPPED_OFF'],
+  },
+  nxtgenPickers: {
+    method: 'GET',
+    path: '/events/:id/nxtgen/pickers/:childId',
+    summary: 'Who may take a child home, to choose by name when their card cannot be scanned',
+    access: 'checkin.by_name',
+    eventScoped: true,
+  },
   nxtgenPickUp: {
     method: 'POST',
     path: '/events/:id/nxtgen/pick-up',
@@ -1435,7 +1454,14 @@ export const routes = {
     access: ['nxtgen.checkin', 'checkin.perform'],
     eventScoped: true,
     body: 'nxtgenPickUp',
-    errors: ['SCAN_REQUIRED', 'ID_NOT_FOUND', 'NOT_A_PICKUP', 'NOT_DROPPED_OFF'],
+    errors: [
+      'SCAN_REQUIRED',
+      'ID_NOT_FOUND',
+      'NOT_A_PICKUP',
+      'NOT_DROPPED_OFF',
+      'FORBIDDEN',
+      'NOT_AN_APPROVER',
+    ],
   },
 
   listRooms: {

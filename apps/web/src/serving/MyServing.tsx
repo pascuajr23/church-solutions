@@ -15,7 +15,7 @@ type OpenSlot = MyVolunteering['open'][number];
 
 const when = (s: ServingSlot) => `${longDate(s.startsAt)}, ${time(s.startsAt)}`;
 const slotLabel = (s: ServingSlot) => `${s.role}, ${s.sessionName ? `${s.sessionName}, ` : ''}${when(s)}`;
-const DOOR = ['Registration', 'Check-in'];
+const DOOR = ['Registration', 'Check-in', 'Check-in lead'];
 const FIRST = 6;
 
 /** Date, role and place of one time someone serves. */

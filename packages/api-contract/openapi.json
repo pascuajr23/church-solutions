@@ -620,6 +620,7 @@
                         "audit.read",
                         "backup.download",
                         "nxtgen.checkin",
+                        "checkin.by_name",
                         "analytics.view",
                         "care.manage",
                         "care.private"
@@ -717,6 +718,7 @@
                         "audit.read",
                         "backup.download",
                         "nxtgen.checkin",
+                        "checkin.by_name",
                         "analytics.view",
                         "care.manage",
                         "care.private"
@@ -7105,6 +7107,11 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 500
+                  },
+                  "approvedBy": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 200
                   }
                 }
               }
@@ -7122,13 +7129,16 @@
             "description": "UNAUTHENTICATED"
           },
           "403": {
-            "description": "FORBIDDEN"
+            "description": "FORBIDDEN, NOT_AN_APPROVER"
           },
           "404": {
             "description": "ID_NOT_FOUND"
           },
           "409": {
             "description": "EVENT_NOT_OPEN, EVENT_CLOSED, EVENT_CANCELLED, EVENT_FULL, ALREADY_REGISTERED"
+          },
+          "422": {
+            "description": "SCAN_REQUIRED"
           }
         }
       }
@@ -7463,6 +7473,11 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 500
+                  },
+                  "approvedBy": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 200
                   }
                 },
                 "required": [
@@ -7483,7 +7498,7 @@
             "description": "UNAUTHENTICATED"
           },
           "403": {
-            "description": "FORBIDDEN"
+            "description": "FORBIDDEN, NOT_AN_APPROVER"
           },
           "404": {
             "description": "ID_NOT_FOUND"
@@ -7492,7 +7507,7 @@
             "description": "DUPLICATE_CHECKIN, CHECKIN_NOT_OPEN, EVENT_CANCELLED"
           },
           "422": {
-            "description": "NOT_REGISTERED, SESSION_REQUIRED"
+            "description": "NOT_REGISTERED, SESSION_REQUIRED, SCAN_REQUIRED"
           }
         }
       }
@@ -7501,7 +7516,7 @@
       "get": {
         "operationId": "checkInSearch",
         "summary": "Find a registrant by name, or anyone when the event has no registration; ?session= shows who is already in",
-        "x-permission": "checkin.perform",
+        "x-permission": "checkin.by_name",
         "x-event-scoped": true,
         "parameters": [
           {
@@ -10110,6 +10125,116 @@
         }
       }
     },
+    "/api/v1/events/{id}/nxtgen/release": {
+      "post": {
+        "operationId": "nxtgenRelease",
+        "summary": "Check out children still inside without an adult, with a reason: one left behind, or everyone after the service",
+        "x-permission": [
+          "checkin.by_name",
+          "attendance.override"
+        ],
+        "x-event-scoped": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "childIds": {
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "childIds",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "409": {
+            "description": "NOT_DROPPED_OFF"
+          }
+        }
+      }
+    },
+    "/api/v1/events/{id}/nxtgen/pickers/{childId}": {
+      "get": {
+        "operationId": "nxtgenPickers",
+        "summary": "Who may take a child home, to choose by name when their card cannot be scanned",
+        "x-permission": "checkin.by_name",
+        "x-event-scoped": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "childId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
     "/api/v1/events/{id}/nxtgen/pick-up": {
       "post": {
         "operationId": "nxtgenPickUp",
@@ -10142,6 +10267,11 @@
                     "minLength": 5,
                     "maxLength": 200
                   },
+                  "adultId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
                   "childIds": {
                     "minItems": 1,
                     "maxItems": 20,
@@ -10151,10 +10281,19 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     }
+                  },
+                  "approvedBy": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 200
+                  },
+                  "overrideReason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
                   }
                 },
                 "required": [
-                  "credential",
                   "childIds"
                 ]
               }
@@ -10172,7 +10311,7 @@
             "description": "UNAUTHENTICATED"
           },
           "403": {
-            "description": "FORBIDDEN, NOT_A_PICKUP"
+            "description": "FORBIDDEN, NOT_A_PICKUP, NOT_AN_APPROVER"
           },
           "404": {
             "description": "ID_NOT_FOUND"

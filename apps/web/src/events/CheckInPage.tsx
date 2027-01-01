@@ -1,8 +1,9 @@
 import './events.css';
 import type { Body, CheckInMatch, ChurchEvent } from '@church/api-contract';
-import { type FormEvent, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiError, call, queryClient, useAction, useApi } from '../api';
+import { CameraIcon, SearchIcon } from '../components/icons';
 import { Scanner } from '../components/Scanner';
 import { Dialog, Loaded, Reason } from '../components/ui';
 import { dateTime, fieldText, time } from '../lib';
@@ -19,6 +20,12 @@ interface Result {
   retry?: { scan: Scan; key: string };
   /** Still in: they leave only with an adult allowed to take them. */
   leave?: { childId: string; name: string };
+  /** Refused by a rule a ministry head may set aside once: with a reason, and their card scanned here. */
+  override?: Override;
+}
+interface Override {
+  what: string;
+  run: (approvedBy: string | undefined, reason: string) => Promise<void>;
 }
 const STATION = 'stationLabel';
 const readStation = () => localStorage.getItem(STATION) ?? '';
@@ -33,9 +40,6 @@ interface Waiting {
 const QUEUE = 'checkinQueue';
 const readQueue = (): Waiting[] => JSON.parse(localStorage.getItem(QUEUE) ?? '[]') as Waiting[];
 const writeQueue = (list: Waiting[]) => localStorage.setItem(QUEUE, JSON.stringify(list));
-/** A phone or tablet without a keyboard starts on its camera; a laptop starts ready for a USB scanner. */
-const touchOnly = () => matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
-
 function refusal(e: ApiError, scan: Scan, key: string): Result {
   const { displayName: name, checkedInAt, attendeeId, inRoom } = e.problem;
   // A child scanned again while still inside is leaving: the next scan is the adult taking them.
@@ -75,8 +79,9 @@ export function CheckInPage() {
 function Kiosk({ event }: { event: ChurchEvent }) {
   const params = { id: event.id };
   const may = mayAt(event);
-  const input = useRef<HTMLInputElement>(null);
-  const [mode, setMode] = useState<'scan' | 'camera' | 'search'>(() => (touchOnly() ? 'camera' : 'scan'));
+  // The card is scanned: by the camera, or by a USB scanner on this same screen. Finding someone by name is a step up.
+  const byName = may('checkin.by_name');
+  const [mode, setMode] = useState<'camera' | 'search'>('camera');
   const [waiting, setWaiting] = useState(() => readQueue().filter((w) => w.eventId === event.id).length);
   const [unsent, setUnsent] = useState<{ name: string; title: string }[]>([]);
   const [busy, setBusy] = useState(false);
@@ -85,6 +90,20 @@ function Kiosk({ event }: { event: ChurchEvent }) {
   /** Checking a child out: the next scan is the adult taking them. */
   const [leaving, setLeaving] = useState<Result['leave'] | null>(null);
   const [station, setStation] = useState(readStation);
+  const [approving, setApproving] = useState<Override | null>(null);
+  const [why, setWhy] = useState('');
+  const finish = (approvedBy: string | undefined) => {
+    if (!approving || !why.trim()) return;
+    const { run } = approving;
+    setApproving(null);
+    setWhy('');
+    void run(approvedBy, why.trim());
+  };
+  // The card scanned while an override waits is the approver's, once a reason is written.
+  const approve = async (credential: string) => {
+    if (why.trim()) finish(credential);
+    else setResult({ tone: 'warn', title: 'Write the reason first', detail: 'Then scan the card again.' });
+  };
   const totals = useApi<ChurchEvent>('getEvent', params, undefined, 15_000).data ?? event;
   const working = useRef(false);
 
@@ -103,16 +122,23 @@ function Kiosk({ event }: { event: ChurchEvent }) {
     sessions.at(-1)!;
   const sessionId = session.id;
 
-  const checkOut = async (credential: string) => {
+  const checkOut = async (credential: string) => checkOutTo({ credential });
+  const checkOutTo = async (adult: {
+    credential?: string;
+    adultId?: string;
+    approvedBy?: string;
+    overrideReason?: string;
+  }) => {
     if (working.current || !leaving) return;
     working.current = true;
     setBusy(true);
     try {
-      await call('nxtgenPickUp', { params, body: { credential, childIds: [leaving.childId] } });
+      await call('nxtgenPickUp', { params, body: { ...adult, childIds: [leaving.childId] } });
       setResult({ tone: 'good', title: 'Checked out', name: leaving.name });
       setLeaving(null);
     } catch (e) {
       const error = e instanceof ApiError ? e : new ApiError({});
+      const blocked = error.code === 'NOT_A_PICKUP' || error.code === 'SCAN_REQUIRED';
       setResult({
         tone: 'bad',
         title:
@@ -122,6 +148,19 @@ function Kiosk({ event }: { event: ChurchEvent }) {
               ? 'Scan their ID card, a typed ID is not enough'
               : error.message,
         detail: 'Scan a parent or an adult they authorized.',
+        override:
+          blocked && !adult.approvedBy
+            ? {
+                what: `${leaving.name} leaves with this adult`,
+                run: (approvedBy, overrideReason) =>
+                  checkOutTo({
+                    credential: adult.credential,
+                    adultId: adult.adultId,
+                    approvedBy,
+                    overrideReason,
+                  }),
+              }
+            : undefined,
       });
     } finally {
       working.current = false;
@@ -147,6 +186,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
           name: done.displayName,
           detail: time(done.checkedInAt),
         });
+
         void queryClient.invalidateQueries({ queryKey: ['getEvent'] });
       } catch (e) {
         const error = e instanceof ApiError ? e : new ApiError({});
@@ -163,17 +203,21 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         }
         if (error.code === 'UNAUTHENTICATED') void queryClient.invalidateQueries({ queryKey: ['me'] });
         const refused = refusal(error, scan, key);
+        if ((error.code === 'NOT_REGISTERED' || error.code === 'CHECKIN_NOT_OPEN') && !scan.approvedBy)
+          refused.override = {
+            what: `${refused.name ?? 'They'}: ${refused.title.toLowerCase()}`,
+            run: (approvedBy, overrideReason) => send({ ...scan, approvedBy, overrideReason }),
+          };
         if (refused.leave) {
           setLeaving(refused.leave);
           setResult(null);
-          if (mode === 'search') setMode('scan');
         } else setResult(refused);
       } finally {
         working.current = false;
         setBusy(false);
       }
     },
-    [event.id, sessionId, mode],
+    [event.id, sessionId],
   );
 
   // Sends what was saved offline, oldest first, whenever the connection comes back, and every half minute.
@@ -219,7 +263,6 @@ function Kiosk({ event }: { event: ChurchEvent }) {
 
   // A USB scanner types fast and ends with Enter. Caught here too, so it works while the camera is showing.
   useEffect(() => {
-    if (mode !== 'camera') return;
     let typed = '';
     let last = 0;
     const onKey = (e: KeyboardEvent) => {
@@ -231,9 +274,11 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         const credential = typed.trim();
         typed = '';
         if (!result && !asking)
-          void (leaving
-            ? checkOut(credential)
-            : send({ method: credential.startsWith('CHV1:') ? 'qr' : 'barcode', credential }));
+          void (approving
+            ? approve(credential)
+            : leaving
+              ? checkOut(credential)
+              : send({ method: credential.startsWith('CHV1:') ? 'qr' : 'barcode', credential }));
       } else if (e.key.length === 1) typed += e.key;
     };
     addEventListener('keydown', onKey);
@@ -246,19 +291,6 @@ function Kiosk({ event }: { event: ChurchEvent }) {
     const timer = setTimeout(() => setResult(null), result.tone === 'good' ? 1500 : 2500);
     return () => clearTimeout(timer);
   }, [result]);
-
-  // Barcode scanners type like a keyboard, so the box takes focus back whenever nothing else needs it.
-  useEffect(() => {
-    if (mode === 'scan' && !result && !asking && !busy) input.current?.focus();
-  }, [mode, result, asking, busy]);
-
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const credential = input.current!.value.trim();
-    input.current!.value = '';
-    if (credential && leaving) void checkOut(credential);
-    else if (credential) void send({ method: credential.startsWith('CHV1:') ? 'qr' : 'barcode', credential });
-  };
 
   return (
     <main className="kiosk">
@@ -290,58 +322,108 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         note={(s) => `${s.checkedInCount} in`}
       />
 
-      <div className="tabs" role="group" aria-label="How to check in">
-        {(
-          [
-            ['scan', 'Scanner or typing'],
-            ['camera', 'Camera'],
-            ['search', 'Search by name'],
-          ] as const
-        ).map(([m, label]) => (
-          <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      {byName && (
+        <div className="tabs icon-tabs" role="group" aria-label="How to check in">
+          {(
+            [
+              ['camera', 'Scan the ID card', CameraIcon],
+              ['search', 'Search by name', SearchIcon],
+            ] as const
+          ).map(([m, label, Icon]) => (
+            <button
+              key={m}
+              aria-pressed={mode === m}
+              aria-label={label}
+              title={label}
+              onClick={() => setMode(m)}
+            >
+              <Icon />
+              {mode === m && <span>{label}</span>}
+            </button>
+          ))}
+        </div>
+      )}
 
-      {leaving && (
+      {leaving && !approving && (
         <div className="result warn leaving" role="status">
           <p className="result-title">Checking out {leaving.name}</p>
           <p>
             Now scan the ID card of the parent, guardian or an adult they authorized, such as an older
             sibling.
           </p>
+          {byName && (
+            <Pickers
+              eventId={event.id}
+              childId={leaving.childId}
+              busy={busy}
+              onPick={(adultId) => void checkOutTo({ adultId })}
+            />
+          )}
           <div className="actions">
             <button onClick={() => setLeaving(null)}>Cancel</button>
+            <button
+              className="link quiet"
+              onClick={() =>
+                setApproving({
+                  what: `${leaving.name} leaves with nobody scanned`,
+                  run: (approvedBy, overrideReason) => checkOutTo({ approvedBy, overrideReason }),
+                })
+              }
+            >
+              Override…
+            </button>
           </div>
         </div>
       )}
-      {mode === 'scan' && (
-        <form onSubmit={submit} className="scan-box">
-          <label htmlFor="credential">
-            {leaving ? "Scan the guardian's ID" : 'Scan or type a Church ID'}
+      {approving && (
+        <div className="result warn leaving" role="status">
+          <p className="result-title">Override</p>
+          <p>{approving.what}</p>
+          <label className="override-reason">
+            Reason
+            <input
+              value={why}
+              maxLength={300}
+              onChange={(e) => setWhy(e.target.value)}
+              placeholder="Why it is allowed"
+            />
           </label>
-          <input
-            id="credential"
-            ref={input}
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            placeholder="Ready to scan"
-          />
-          <button className="primary big" disabled={busy}>
-            {leaving ? 'Check out' : 'Check in'}
-          </button>
-        </form>
+          {may('attendance.override') ? null : (
+            <p>Then a ministry head, pastor or admin scans their own ID card here.</p>
+          )}
+          <div className="actions">
+            {may('attendance.override') && (
+              <button className="primary" disabled={!why.trim() || busy} onClick={() => finish(undefined)}>
+                Allow
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setApproving(null);
+                setWhy('');
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
       )}
-      {mode === 'camera' && (
+      {(mode === 'camera' || leaving || approving) && (
         <Scanner
+          unavailable="The camera is not available. Allow camera access in your browser, or use a USB barcode scanner."
           onScan={(credential, isQr) =>
             !result &&
             !asking &&
-            void (leaving ? checkOut(credential) : send({ method: isQr ? 'qr' : 'barcode', credential }))
+            void (approving
+              ? approve(credential)
+              : leaving
+                ? checkOut(credential)
+                : send({ method: isQr ? 'qr' : 'barcode', credential }))
           }
         />
+      )}
+      {mode === 'camera' && (
+        <p className="hint">A USB barcode scanner works on this screen too: just scan.</p>
       )}
       {mode === 'search' && !leaving && (
         <NameSearch
@@ -412,6 +494,17 @@ function Kiosk({ event }: { event: ChurchEvent }) {
                 </button>
               )}
               {result.tone === 'bad' && <button onClick={() => setResult(null)}>Next person</button>}
+              {result.override && (
+                <button
+                  className="link quiet"
+                  onClick={() => {
+                    setApproving(result.override!);
+                    setResult(null);
+                  }}
+                >
+                  Override…
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -537,5 +630,45 @@ function NameSearch({
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Without their card: who may take the child, to choose by name. Shown only to staff trusted to check out by name. */
+function Pickers({
+  eventId,
+  childId,
+  busy,
+  onPick,
+}: {
+  eventId: string;
+  childId: string;
+  busy: boolean;
+  onPick: (adultId: string) => void;
+}) {
+  const list = useApi<{ id: string; name: string; relation: string }[]>('nxtgenPickers', {
+    id: eventId,
+    childId,
+  });
+  return (
+    <Loaded of={list}>
+      {(adults) =>
+        adults.length ? (
+          <>
+            <p>No card? Choose who is taking them, after checking who they are:</p>
+            <ul className="pickers">
+              {adults.map((a) => (
+                <li key={a.id}>
+                  <button disabled={busy} onClick={() => onPick(a.id)}>
+                    {a.name} <span className="hint">{a.relation}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p>Nobody is linked to take them home. Ask a parent to authorize someone under Events, Mine.</p>
+        )
+      }
+    </Loaded>
   );
 }

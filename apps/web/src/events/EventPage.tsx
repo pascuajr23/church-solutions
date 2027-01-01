@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useParams } from 'react-router';
 import { useApi } from '../api';
 import { Split } from '../components/Split';
+import { ChartIcon, CheckCircleIcon, ClipboardIcon, GroupIcon, InfoIcon } from '../components/icons';
 import { Bone, Loaded, Status } from '../components/ui';
 import { useCan } from '../session';
 import { AttendanceTab } from './AttendanceTab';
@@ -57,6 +58,14 @@ export function SideList({ open }: { open: string }) {
   );
 }
 
+const SECTION_ICONS: Record<string, typeof InfoIcon> = {
+  overview: InfoIcon,
+  registrations: ClipboardIcon,
+  volunteers: GroupIcon,
+  attendance: CheckCircleIcon,
+  reports: ChartIcon,
+};
+
 function Details({ event }: { event: ChurchEvent }) {
   const { tab = 'overview' } = useParams();
   const top = useRef<HTMLDivElement>(null);
@@ -81,7 +90,10 @@ function Details({ event }: { event: ChurchEvent }) {
     {
       key: 'attendance',
       label: 'Attendance',
-      show: event.checkin && may('event.manage', 'report.export', 'attendance.override'),
+      // Leads see it too at events with guardian check-out: the rooms and who is still inside.
+      show:
+        (event.checkin && may('event.manage', 'report.export', 'attendance.override')) ||
+        (event.checkout && may('checkin.by_name')),
       view: AttendanceTab,
     },
     { key: 'reports', label: 'Reports', show: may('report.export', 'report.view'), view: ReportsTab },
@@ -118,13 +130,27 @@ function Details({ event }: { event: ChurchEvent }) {
         <EventOptions event={event} />
       )}
       {tabs.length > 1 && (
-        <nav className="tabs no-print" aria-label="Event sections" ref={row}>
-          {tabs.map((t) => (
-            <NavLink key={t.key} end to={`/events/${event.id}${t.key === 'overview' ? '' : '/' + t.key}`}>
-              {t.label}
-              {t.key === 'volunteers' && <PendingRequests eventId={event.id} />}
-            </NavLink>
-          ))}
+        <nav className="tabs icon-tabs no-print" aria-label="Event sections" ref={row}>
+          {tabs.map((t) => {
+            const Icon = SECTION_ICONS[t.key]!;
+            return (
+              <NavLink
+                key={t.key}
+                end
+                to={`/events/${event.id}${t.key === 'overview' ? '' : '/' + t.key}`}
+                aria-label={t.label}
+                title={t.label}
+              >
+                {({ isActive }) => (
+                  <>
+                    <Icon />
+                    {isActive && <span>{t.label}</span>}
+                    {t.key === 'volunteers' && <PendingRequests eventId={event.id} />}
+                  </>
+                )}
+              </NavLink>
+            );
+          })}
         </nav>
       )}
       <View event={event} />
@@ -159,7 +185,10 @@ function DetailsSkeleton() {
           {[
             ['Registration', 'People sign up first'],
             ['Check-in', 'Record who came to each session'],
-            ['Guardian check-out', 'Children go home only with a parent or someone they authorized'],
+            [
+              'Guardian check-out',
+              'For any event with children: they leave only after the scanner reads their guardian or an adult they authorized',
+            ],
           ].map(([label, hint]) => (
             <div key={label} className="field check">
               <input type="checkbox" className="bone" disabled tabIndex={-1} />
@@ -170,11 +199,10 @@ function DetailsSkeleton() {
           ))}
         </fieldset>
       )}
-      <nav className="tabs">
-        {['Overview', 'Volunteers', 'Attendance', 'Reports'].map((label) => (
-          <Bone key={label} className="tab-bone">
-            {label}
-          </Bone>
+      <nav className="tabs icon-tabs">
+        <Bone className="tab-bone">Overview</Bone>
+        {[1, 2, 3].map((i) => (
+          <Bone key={i} className="tab-bone icon-bone" />
         ))}
       </nav>
       {can('report.view') && (

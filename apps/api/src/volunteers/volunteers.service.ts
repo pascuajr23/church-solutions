@@ -62,8 +62,9 @@ export const NEEDS = `volunteer_needs n JOIN events e ON e.id = n.event_id JOIN 
     SELECT 1 FROM volunteer_needs d WHERE d.session_id = s.id AND lower(d.role) = lower(n.role))))`;
 /** What someone with these roles may do at the event, from the event_duties view. */
 const DUTIES: Record<string, Permission[]> = {
-  registration: ['registration.manage', 'checkin.perform'],
+  registration: ['registration.manage', 'checkin.perform', 'checkin.by_name'],
   'check-in': ['checkin.perform'],
+  'check-in lead': ['checkin.perform', 'checkin.by_name'],
 };
 
 @Injectable()

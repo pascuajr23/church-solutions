@@ -1,7 +1,7 @@
 import type { Archive, ChurchEvent } from '@church/api-contract';
 import { useState } from 'react';
 import { urlFor, useAction, useApi } from '../api';
-import { ErrorBanner, Loaded } from '../components/ui';
+import { ErrorBanner, Loaded, TableBones } from '../components/ui';
 import { dateOf, dateTime } from '../lib';
 import { Link } from 'react-router';
 import { ReportTemplates } from './EventReport';
@@ -77,7 +77,10 @@ function Attendance({ event }: { event: ChurchEvent }) {
       <section className="panel">
         <h2>Saved attendance copies</h2>
         <p>A copy is saved by itself after check-in closes. Save another one if you correct records later.</p>
-        <Loaded of={useApi<Archive[]>('listArchives', params)}>
+        <Loaded
+          of={useApi<Archive[]>('listArchives', params)}
+          skeleton={<TableBones cols={['Saved', 'People', 'Type', 'File']} rows={3} />}
+        >
           {(list) =>
             list.length ? (
               <table>

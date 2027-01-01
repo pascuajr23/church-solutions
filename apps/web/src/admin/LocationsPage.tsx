@@ -1,7 +1,7 @@
 import type { Location } from '@church/api-contract';
 import { useState } from 'react';
 import { useAction, useApi } from '../api';
-import { Dialog, ErrorBanner, Field, Loaded } from '../components/ui';
+import { CardBones, Dialog, ErrorBanner, Field, Loaded } from '../components/ui';
 import { fieldText } from '../lib';
 import { LocationCalendar } from './LocationCalendar';
 
@@ -23,7 +23,7 @@ export function Locations({ placeId }: { placeId: string }) {
           Add location
         </button>
       </div>
-      <Loaded of={locations}>
+      <Loaded of={locations} skeleton={<CardBones />}>
         {() =>
           own.length ? (
             <>

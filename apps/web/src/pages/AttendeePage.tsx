@@ -2,6 +2,7 @@ import type { AttendeeDetail, AttendeeSummary, Branch, IssuedId, Pickup } from '
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from 'react';
 import { Popover } from '../components/Popover';
+import { LABELS, type LabelSize, printLabel } from '../components/Label';
 import {
   BookIcon,
   CalendarIcon,
@@ -81,16 +82,13 @@ function ProfileSkeleton() {
         </dl>
         <div className="actions record-actions">
           {card && <CardButtonBones />}
-          {can('attendee.write') && (
+          {can('attendee.write', 'attendee.erase') && (
             <span className="wide-actions">
-              <Bone as="button">Edit details</Bone>
-              <Bone as="button">Issue new QR code</Bone>
-            </span>
-          )}
-          {can('attendee.erase') && (
-            <span className="wide-actions">
-              <Bone as="button">Merge a duplicate</Bone>
-              <Bone as="button">Delete person</Bone>
+              {can('attendee.write') && <Bone as="button">Edit details</Bone>}
+              <Bone as="button">Print label</Bone>
+              {can('attendee.write') && <Bone as="button">Issue new QR code</Bone>}
+              {can('attendee.erase') && <Bone as="button">Merge a duplicate</Bone>}
+              {can('attendee.erase') && <Bone as="button">Delete person</Bone>}
             </span>
           )}
         </div>
@@ -545,7 +543,7 @@ function RecordActions({ person, onEdit }: { person: AttendeeDetail; onEdit: () 
   const params = { id: person.id };
   const can = useCan();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<'view' | 'rotate' | 'erase' | 'merge'>('view');
+  const [mode, setMode] = useState<'view' | 'rotate' | 'erase' | 'merge' | 'label'>('view');
   const { churchName } = useSettings();
   const [card, setCard] = useState<IssuedId | null>(null);
   const rotate = useAction<'rotateQr', IssuedId>('rotateQr', (issued) => {
@@ -582,6 +580,7 @@ function RecordActions({ person, onEdit }: { person: AttendeeDetail; onEdit: () 
     };
     return [
       can('attendee.write') && item('Edit details', onEdit),
+      person.status === 'active' && item('Print label', () => setMode('label')),
       can('attendee.write') && item('Issue new QR code', () => setMode('rotate')),
       can('attendee.erase') &&
         person.status === 'active' &&
@@ -609,6 +608,9 @@ function RecordActions({ person, onEdit }: { person: AttendeeDetail; onEdit: () 
         </div>
       )}
       {mode === 'merge' && <Merge person={person} onClose={() => setMode('view')} />}
+      {mode === 'label' && (
+        <PrintLabel person={person} churchName={churchName} onClose={() => setMode('view')} />
+      )}
       {mode === 'rotate' && (
         <Dialog
           title="Issue a new QR code"
@@ -780,5 +782,48 @@ function Edit({ person, onClose }: { person: AttendeeDetail; onClose: () => void
         </button>
       </div>
     </form>
+  );
+}
+
+/** A sticker for a label printer, when one is needed: a name tag for an event, or a child's tag with who takes them. */
+function PrintLabel({
+  person,
+  churchName,
+  onClose,
+}: {
+  person: AttendeeDetail;
+  churchName: string;
+  onClose: () => void;
+}) {
+  const [size, setSize] = useState<LabelSize>(
+    () => (localStorage.getItem('labelSize') as LabelSize | null) ?? 'brother',
+  );
+  return (
+    <Dialog
+      title="Print label"
+      confirm="Print"
+      onClose={onClose}
+      onConfirm={() => {
+        localStorage.setItem('labelSize', size);
+        printLabel(size, {
+          name: `${person.firstName} ${person.lastName}`,
+          churchId: person.churchId,
+          line: person.isMinor && person.guardian ? `Goes home with ${person.guardian.name}` : churchName,
+        });
+        onClose();
+      }}
+    >
+      <p>Their name, and their Church ID as a barcode that scans like the card.</p>
+      <label className="field">
+        Label size
+        <select value={size} onChange={(e) => setSize(e.target.value as LabelSize)}>
+          {Object.entries(LABELS).map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </label>
+    </Dialog>
   );
 }

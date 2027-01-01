@@ -2,7 +2,7 @@ import type { MinistrySummary } from '@church/api-contract';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAction, useApi } from '../api';
-import { Dialog, Field, Loaded } from '../components/ui';
+import { CardBones, Dialog, Field, Loaded } from '../components/ui';
 import { fieldText } from '../lib';
 import { useCan } from '../session';
 
@@ -42,7 +42,7 @@ export function Ministries({ placeId }: { placeId: string }) {
 }
 
 const List = ({ placeId }: { placeId: string }) => (
-  <Loaded of={useApi<MinistrySummary[]>('listMinistries')}>
+  <Loaded of={useApi<MinistrySummary[]>('listMinistries')} skeleton={<CardBones />}>
     {(all) => {
       const list = all.filter((m) => m.branchId === placeId);
       return list.length ? (

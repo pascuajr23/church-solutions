@@ -153,10 +153,63 @@ test('only parents and the people they name pick children up, by scanning their 
     await desk.client.post(`${base}/pick-up`, { credential: stranger.token, childIds: [child.id] }),
     'NOT_A_PICKUP',
   );
-  ok(await desk.client.post(`${base}/pick-up`, { credential: parent.token, childIds: [child.id] }));
+  // Without a card: NxtGen personnel scan only; staff trusted with it choose the adult from who may take the child.
+  expectError(await desk.client.get(`${base}/pickers/${child.id}`), 'FORBIDDEN');
+  expectError(
+    await desk.client.post(`${base}/pick-up`, { adultId: parent.id, childIds: [child.id] }),
+    'FORBIDDEN',
+  );
+  const pickers = ok(await w.admin.get(`${base}/pickers/${child.id}`));
+  assert.equal(pickers[0].id, parent.id);
+  expectError(
+    await w.admin.post(`${base}/pick-up`, { adultId: stranger.id, childIds: [child.id] }),
+    'NOT_A_PICKUP',
+  );
+  ok(await w.admin.post(`${base}/pick-up`, { adultId: parent.id, childIds: [child.id] }));
+  // Checked out, so the list is no way to look the family up any more.
+  assert.deepEqual(ok(await w.admin.get(`${base}/pickers/${child.id}`)), []);
   const after = await w.admin.post(`/events/${event.id}/check-ins`, scan);
   assert.equal((after.body as { inRoom?: boolean }).inRoom, false);
   assert.ok(titles.some((t: string) => t.includes('checked in to Kids')));
+
+  // Past the rules only with the right, or a card of someone who has it at this event, scanned with a reason.
+  const late = await kid();
+  ok(await w.admin.post(`/events/${event.id}/check-ins`, { ...scan, attendeeId: late.id }));
+  const card = async (role: string) =>
+    ok(await w.admin.post(`/attendees/${(await w.staff(role)).attendeeId}/qr/rotate`)).token as string;
+  const out = { credential: stranger.token, childIds: [late.id], overrideReason: 'Aunt, the parent phoned' };
+  expectError(await desk.client.post(`${base}/pick-up`, out), 'FORBIDDEN');
+  expectError(
+    await desk.client.post(`${base}/pick-up`, { ...out, approvedBy: stranger.token }),
+    'NOT_AN_APPROVER',
+  );
+  expectError(
+    await desk.client.post(`${base}/pick-up`, { ...out, approvedBy: stranger.churchId }),
+    'SCAN_REQUIRED',
+  );
+  // A ministry head with nothing to do with this event cannot allow things at it.
+  expectError(
+    await desk.client.post(`${base}/pick-up`, { ...out, approvedBy: await card('Ministry Head') }),
+    'NOT_AN_APPROVER',
+  );
+  const off = { registration: false, checkin: true, checkout: false };
+  expectError(await w.admin.send('PUT', `/events/${event.id}/options`, off), 'VALIDATION_FAILED');
+  ok(
+    await desk.client.post(`${base}/pick-up`, { ...out, approvedBy: await card('Satellite Administrator') }),
+  );
+  const row = ok(await desk.client.get(base)).find((k: { childId: string }) => k.childId === late.id);
+  assert.equal(row.releaseReason, 'Aunt, the parent phoned');
+  // Left behind after the service: staff with the right check them out, with a reason.
+  const left = await kid();
+  ok(await w.admin.post(`/events/${event.id}/check-ins`, { ...scan, attendeeId: left.id }));
+  const release = { childIds: [left.id], reason: 'End of service, parent called' };
+  expectError(await desk.client.post(`${base}/release`, release), 'FORBIDDEN');
+  assert.deepEqual(ok(await w.admin.post(`${base}/release`, release)), { released: 1 });
+  expectError(await w.admin.post(`${base}/release`, release), 'NOT_DROPPED_OFF');
+  // Someone with the right needs no card: a reason is enough, and nobody need be named.
+  const alone = await kid();
+  ok(await w.admin.post(`/events/${event.id}/check-ins`, { ...scan, attendeeId: alone.id }));
+  ok(await w.admin.post(`${base}/pick-up`, { childIds: [alone.id], overrideReason: 'Parent phoned' }));
 
   ok(await portal.post(`/my/family/${child.id}/pickups/remove`, { attendeeId: brother.id }));
   assert.equal(

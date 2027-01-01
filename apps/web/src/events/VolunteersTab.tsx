@@ -396,7 +396,11 @@ const useRequests = (eventId: string) =>
 /** Only shown on the Volunteers tab, so only people who manage the event ask the server for it. */
 export function PendingRequests({ eventId }: { eventId: string }) {
   const count = useRequests(eventId).data?.filter((r) => r.status === 'pending').length;
-  return count ? <>&nbsp;({count} to approve)</> : null;
+  return count ? (
+    <span className="tab-count" aria-label={`${count} to approve`}>
+      {count}
+    </span>
+  ) : null;
 }
 
 function Requests({ event }: { event: ChurchEvent }) {

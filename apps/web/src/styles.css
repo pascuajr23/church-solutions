@@ -2384,3 +2384,76 @@ span.bone:empty {
   padding: 0 1rem;
   border-radius: 999px;
 }
+
+/* Icon tabs, on every page: the open one grows to show its name, the rest are icons named for screen readers. */
+.icon-tabs > * {
+  position: relative;
+  gap: 0.5rem;
+}
+.icon-tabs > :not([aria-pressed='true'], .active) {
+  justify-content: center;
+  min-width: 48px;
+  padding: 0;
+}
+.tab-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.25rem;
+  color: #fff;
+  background: var(--ruby);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.icon-tabs > :not([aria-pressed='true'], .active) .tab-count {
+  position: absolute;
+  top: 2px;
+  right: 0;
+}
+
+/* One column that never grows past the screen: Safari widens an auto column to fit a tab row's full length. */
+main,
+.events-page,
+.event-open,
+.kiosk,
+.person,
+.split-open {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Who may take a child home, to choose by name when there is no card. */
+.pickers {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pickers button {
+  width: 100%;
+  justify-content: space-between;
+  background: #fff;
+}
+
+/* An override is there when needed, never offered: small and plain, below the usual choices. */
+button.link.quiet {
+  flex-basis: 100%;
+  justify-content: center;
+  min-height: 40px;
+  color: inherit;
+  font-size: 0.85rem;
+  font-weight: 400;
+  opacity: 0.7;
+}
+.override-reason {
+  display: grid;
+  gap: 0.25rem;
+  width: min(100%, 24rem);
+  margin: 0 auto;
+  text-align: left;
+}
+.override-reason input {
+  min-height: 48px;
+}

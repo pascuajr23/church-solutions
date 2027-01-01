@@ -913,6 +913,8 @@ export interface NxtgenKid {
   /** Null while still checked in. */
   pickedAt: string | null;
   pickedBy: string | null;
+  /** Checked out by staff past the usual rules: why. */
+  releaseReason: string | null;
 }
 export interface Room {
   id: string;

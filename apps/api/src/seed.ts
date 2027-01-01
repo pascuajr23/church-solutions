@@ -19,6 +19,7 @@ const ROLES: Record<string, Permission[]> = {
     'registration.override',
     'checkin.perform',
     'attendance.override',
+    'checkin.by_name',
     'attendance.correct',
     'location.manage',
     'dgroup.manage',
@@ -45,6 +46,7 @@ const ROLES: Record<string, Permission[]> = {
     'registration.override',
     'checkin.perform',
     'attendance.override',
+    'checkin.by_name',
     'report.view',
     'report.export',
   ],
@@ -79,6 +81,14 @@ const ROLES: Record<string, Permission[]> = {
     'checkin.perform',
   ],
   'Check-in Personnel': ['attendee.search_limited', 'event.read', 'event.all', 'checkin.perform'],
+  // Check-in personnel given the step up: they may also check people in and out by name.
+  'Check-in Lead': [
+    'attendee.search_limited',
+    'event.read',
+    'event.all',
+    'checkin.perform',
+    'checkin.by_name',
+  ],
   // Looks after people and ministry, and may bring in volunteers from other satellites. No accounts or settings.
   Pastor: [
     'attendee.read',
@@ -93,6 +103,7 @@ const ROLES: Record<string, Permission[]> = {
     'registration.manage',
     'checkin.perform',
     'attendance.override',
+    'checkin.by_name',
     'dgroup.manage',
     'ministry.manage',
     'glc.manage',

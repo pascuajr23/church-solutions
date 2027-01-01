@@ -31,6 +31,7 @@ export const PERMISSIONS = {
   'audit.read': 'View the audit log',
   'backup.download': 'Download full backups of the database',
   'nxtgen.checkin': 'Check children in and out to authorized adults',
+  'checkin.by_name': 'Check in and out by name, without scanning an ID card',
   'analytics.view': 'View trends and charts for their satellites',
   'care.manage': 'Read and follow up prayer and care requests for the care team',
   'care.private': 'Also read prayer and care requests meant for pastors only',
@@ -64,6 +65,7 @@ export const ERRORS = {
   CODE_TAKEN: [409, 'That code is already in use.'],
   ALREADY_REGISTERED: [409, 'Already registered for this event.'],
   DUPLICATE_ATTENDEE_CANDIDATES: [409, 'We may already have a record for this person.'],
+  NOT_AN_APPROVER: [403, 'This card cannot allow it. Scan the card of a ministry head, pastor or admin.'],
   SCAN_REQUIRED: [
     422,
     'Scan the QR code on your Church ID, or upload a picture of it. Typing the number is not enough.',

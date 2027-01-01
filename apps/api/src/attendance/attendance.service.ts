@@ -11,6 +11,7 @@ import type {
 } from '@church/api-contract';
 import { AttendeesService } from '../attendees/attendees.service.js';
 import { eventAccess } from '../lib/access.js';
+import { allowed } from '../lib/approval.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -100,10 +101,26 @@ export class AttendanceService {
     };
   }
 
-  checkIn(ctx: Ctx, eventId: string, body: Parsed<'checkIn'>, key?: string): Promise<CheckInResult> {
+  /** byLeader: a D-group leader checking in their own members, which their own route already allows. */
+  checkIn(
+    ctx: Ctx,
+    eventId: string,
+    body: Parsed<'checkIn'>,
+    key?: string,
+    byLeader = false,
+  ): Promise<CheckInResult> {
     return this.db.tx(async (q) => {
-      if (body.overrideReason && !(await eventAccess(q, ctx.actor, eventId))?.may.has('attendance.override'))
-        throw new AppError('FORBIDDEN');
+      const may =
+        body.overrideReason || body.method === 'manual'
+          ? (await eventAccess(q, ctx.actor, eventId))?.may
+          : undefined;
+      // Admitting past a rule needs the right, or a ministry head's card scanned here to allow it once.
+      const approved = body.overrideReason
+        ? await allowed(q, may, eventId, 'attendance.override', body.approvedBy)
+        : // Picked by name, not scanned: only staff trusted to check in without a card.
+          body.method === 'manual' && !byLeader
+          ? await allowed(q, may, eventId, 'checkin.by_name', body.approvedBy)
+          : null;
       const { sessionId, needsRegistration } = await this.openSession(
         q,
         eventId,
@@ -167,7 +184,14 @@ export class AttendanceService {
         ],
       );
       if (body.overrideReason)
-        await audit(q, ctx, 'attendance.override', 'attendance', record.id, { reason: body.overrideReason });
+        await audit(q, ctx, 'attendance.override', 'attendance', record.id, {
+          reason: body.overrideReason,
+          after: approved && { approvedBy: approved.userId, approver: approved.name },
+        });
+      else if (approved)
+        await audit(q, ctx, 'attendance.by_name_allowed', 'attendance', record.id, {
+          after: { approvedBy: approved.userId, approver: approved.name },
+        });
       return { status: 'CHECKED_IN', displayName, checkedInAt };
     });
   }
@@ -233,12 +257,18 @@ export class AttendanceService {
           [uuidv7(), eventId, attendeeId, ctx.actor.id],
         );
       try {
-        await this.checkIn(ctx, eventId, {
-          sessionId: body.sessionId,
-          attendeeId,
-          method: 'manual',
-          stationLabel: 'D-group leader',
-        });
+        await this.checkIn(
+          ctx,
+          eventId,
+          {
+            sessionId: body.sessionId,
+            attendeeId,
+            method: 'manual',
+            stationLabel: 'D-group leader',
+          },
+          undefined,
+          true,
+        );
         checkedIn++;
       } catch (e) {
         if (!(e instanceof AppError && e.message === 'DUPLICATE_CHECKIN')) throw e;
