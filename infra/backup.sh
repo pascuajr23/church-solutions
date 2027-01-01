@@ -26,11 +26,11 @@ drill() {
   [ -n "$latest" ] || return 0
   [ -f /backups/drill.json ] && [ -z "$(find /backups/drill.json -mtime +6)" ] && return 0
   people=''
-  if dropdb --if-exists -d postgres church_drill && createdb -d postgres church_drill &&
+  if dropdb --if-exists --maintenance-db=postgres church_drill && createdb --maintenance-db=postgres church_drill &&
     pg_restore --no-owner --no-acl -d church_drill "$latest" 2>/tmp/drill.log; then
     people=$(psql -d church_drill -Atc 'SELECT count(*) FROM attendees' 2>/dev/null)
   fi
-  dropdb --if-exists -d postgres church_drill
+  dropdb --if-exists --maintenance-db=postgres church_drill
   ok=false
   [ -n "$people" ] && ok=true
   printf '{"checkedAt":"%s","file":"%s","ok":%s,"people":%s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(basename "$latest")" \
