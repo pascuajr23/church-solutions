@@ -5,7 +5,7 @@ import { chosenPlace, useAction, useApi } from '../api';
 import { PersonPicker } from '../components/PersonPicker';
 import { Banner, ErrorBanner, Field, Headline } from '../components/ui';
 import { timeRange } from '../components/When';
-import { addDays, fieldText, fromInput, longDate, toInput } from '../lib';
+import { addDays, fieldText, fromInput, longDate, toInput, endFor } from '../lib';
 import { useMe } from '../session';
 import '../people.css';
 
@@ -204,7 +204,9 @@ export function ClassForm({ glc, onClose }: { glc?: GlcClass; onClose: (id?: str
                     required
                     step={900}
                     value={r.from}
-                    onChange={(e) => change(r.key, { from: e.target.value })}
+                    onChange={(e) =>
+                      change(r.key, { from: e.target.value, to: endFor(e.target.value, r.to) })
+                    }
                   />
                 </label>
                 <label>

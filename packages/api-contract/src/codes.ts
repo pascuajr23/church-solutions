@@ -98,7 +98,7 @@ export const ERRORS = {
   ALREADY_DROPPED_OFF: [409, 'This child is already checked in.'],
   NOT_A_PICKUP: [
     403,
-    'This person is not authorized for this child. A parent or guardian can authorize them in the member portal.',
+    'This person is not authorized for this child. A parent or guardian can authorize them under Events, Mine.',
   ],
   NOT_DROPPED_OFF: [409, 'This child is not checked in here.'],
   ROOM_TAKEN: [409, 'The room is already booked or used by an event at that time.'],

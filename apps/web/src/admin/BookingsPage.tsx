@@ -11,7 +11,7 @@ export function BookingsPage() {
   return (
     <>
       <Headline>Room bookings</Headline>
-      <p className="hint">Members ask from their portal. Rooms you manage are booked at once from yours.</p>
+      <p className="hint">Members ask under Events, Mine. Rooms you manage are booked at once from there.</p>
       <ErrorBanner error={decide.error ?? cancel.error} />
       <Loaded of={bookings}>
         {(list) =>

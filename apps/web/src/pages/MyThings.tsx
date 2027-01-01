@@ -2,47 +2,16 @@ import type { FamilyChild, MyProfile, PortalNotice, Room, RoomBooking } from '@c
 import { type FormEvent, useState } from 'react';
 import { Link } from 'react-router';
 import { useAction, useApi } from '../api';
-import { Banner, ErrorBanner, Field, Headline, Loaded, Status } from '../components/ui';
-import { MyGlc } from '../glc/MyGlc';
+import { Banner, ErrorBanner, Field, Loaded, Status } from '../components/ui';
 import { dateRange, dateTime, fieldText, fromInput, shortDate } from '../lib';
-import { useMe } from '../session';
 import '../people.css';
 
-/** Every signed-in person's own page: notices, their details, their children and their room bookings. */
-export function PortalPage() {
-  const me = useMe();
-  return (
-    <>
-      <Headline>{`Welcome, ${me.fullName.split(' ')[0]}`}</Headline>
-      <div className="columns">
-        <Notices />
-        <Profile />
-      </div>
-      <Family />
-      <Bookings />
-      <MyGlc />
-      <section className="panel">
-        <h2>More for you</h2>
-        <ul className="plain-links">
-          <li>
-            <Link to="/events">Events, serving and my schedule</Link>
-          </li>
-          <li>
-            <Link to="/dgroups">My D-group</Link>
-          </li>
-          <li>
-            <Link to="/account">Password and two-step sign-in</Link>
-          </li>
-        </ul>
-      </section>
-    </>
-  );
-}
-
-function Notices() {
+/** The signed-in person's own things, shown with their serving on the events page. */
+export function Notices() {
   const notices = useApi<PortalNotice[]>('myNotifications');
   const read = useAction('readNotifications');
   const unread = notices.data?.filter((n) => !n.read).length ?? 0;
+  if (!notices.data?.length) return null;
   return (
     <section className="panel">
       <div className="title-row">
@@ -74,7 +43,7 @@ function Notices() {
   );
 }
 
-function Profile() {
+export function Profile() {
   const profile = useApi<MyProfile>('myProfile');
   const save = useAction('updateMyProfile');
   return (
@@ -133,7 +102,7 @@ function Profile() {
 }
 
 /** Only for parents whose children staff linked to them. */
-function Family() {
+export function Family() {
   const family = useApi<FamilyChild[]>('myFamily');
   if (!family.data?.length) return null;
   return (
@@ -209,7 +178,7 @@ function Child({ child }: { child: FamilyChild }) {
   );
 }
 
-function Bookings() {
+export function Bookings() {
   const rooms = useApi<Room[]>('listRooms');
   const mine = useApi<RoomBooking[]>('myBookings');
   const [roomId, setRoomId] = useState('');

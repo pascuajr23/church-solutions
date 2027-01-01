@@ -7083,7 +7083,7 @@
     "/api/v1/my/notifications": {
       "get": {
         "operationId": "myNotifications",
-        "summary": "Notices in the member portal, newest first",
+        "summary": "Your own notices, newest first",
         "x-permission": "session",
         "x-event-scoped": false,
         "parameters": [],

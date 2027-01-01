@@ -41,7 +41,7 @@ export class PortalService {
         parent.id,
         `${child.firstName} is now linked to you`,
         'You can check them in and out at events with your own Church ID.',
-        '/portal',
+        '/events?view=mine',
       );
     });
     return {};

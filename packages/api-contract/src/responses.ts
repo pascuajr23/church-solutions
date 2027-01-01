@@ -675,7 +675,7 @@ export interface Archive {
   rowCount: number;
   automatic: boolean;
 }
-/** A notice in the member portal. */
+/** A notice for one person, shown under Events, Mine. */
 export interface PortalNotice {
   id: string;
   title: string;

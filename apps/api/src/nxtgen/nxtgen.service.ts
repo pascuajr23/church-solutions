@@ -136,6 +136,6 @@ export class NxtgenService {
       'SELECT guardian_attendee_id AS guardian_id FROM attendees WHERE id = $1',
       [childId],
     );
-    if (row?.guardianId) await notify(q, row.guardianId, title, body, '/portal');
+    if (row?.guardianId) await notify(q, row.guardianId, title, body, '/events?view=mine');
   }
 }

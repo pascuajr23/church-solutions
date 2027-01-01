@@ -49,7 +49,7 @@ export function EventOptions({ event }: { event: ChurchEvent }) {
 
 /**
  * Check-in and check-out for an event with the switch on. The adult shows their own Church ID: parents, and whoever
- * the parent named in the portal. Check-out needs the ID scanned, not typed, so nobody takes a child with a number
+ * the parent named under Events, Mine. Check-out needs the ID scanned, not typed, so nobody takes a child with a number
  * they overheard.
  */
 export function CheckoutPage() {
@@ -139,7 +139,7 @@ function Desk({ event }: { event: ChurchEvent }) {
           </h3>
           {!found.children.length && (
             <Banner tone="warn">
-              No children are linked to this person. A parent can authorize them in the member portal.
+              No children are linked to this person. A parent can authorize them under Events, Mine.
             </Banner>
           )}
           <ul className="kids">

@@ -4,6 +4,7 @@ import { useAction } from '../api';
 import { Banner, Dialog, ErrorBanner, Field, Headline } from '../components/ui';
 import { fieldText } from '../lib';
 import { useMe } from '../session';
+import { Profile } from './MyThings';
 
 export function AccountPage() {
   const me = useMe();
@@ -34,6 +35,7 @@ export function AccountPage() {
     <>
       <Headline>My account</Headline>
       <div className="columns">
+        <Profile />
         <section className="panel">
           <h2>{me.fullName}</h2>
           <dl>

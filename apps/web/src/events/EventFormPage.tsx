@@ -4,7 +4,7 @@ import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } fr
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { type ApiError, chosenPlace, useAction, useApi } from '../api';
 import { ErrorBanner, Field, Headline, Loaded } from '../components/ui';
-import { addDays, fieldText, fromInput, longDate, toInput, WEEKDAYS } from '../lib';
+import { addDays, fieldText, fromInput, longDate, toInput, WEEKDAYS, endFor } from '../lib';
 import { ClassForm } from '../glc/ClassForm';
 import { useCan, useMe } from '../session';
 import { comingDates, heldOn, PlaceField, type Slot, weeklySlots } from './PlaceField';
@@ -412,7 +412,9 @@ function EventForm({ event }: { event?: ChurchEvent }) {
                   name={`sessions.${i}.startsAt`}
                   type="datetime-local"
                   value={row.startsAt}
-                  onChange={(e) => change(row.key, { startsAt: e.target.value })}
+                  onChange={(e) =>
+                    change(row.key, { startsAt: e.target.value, endsAt: endFor(e.target.value, row.endsAt) })
+                  }
                   required
                   error={error}
                 />
@@ -556,6 +558,10 @@ function WeeklyForm({ event }: { event?: ChurchEvent }) {
                   name={`weeklyTimes.${i}.startTime`}
                   type="time"
                   defaultValue={row.startTime}
+                  onChange={(e) => {
+                    const ends = e.currentTarget.form?.elements.namedItem(`weeklyTimes.${i}.endTime`);
+                    if (ends instanceof HTMLInputElement) ends.value = endFor(e.target.value, ends.value);
+                  }}
                   required
                   error={error}
                 />

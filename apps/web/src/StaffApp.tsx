@@ -15,7 +15,6 @@ import { MinistryPage } from './ministries/MinistryPage';
 import { AccountPage } from './pages/AccountPage';
 import { AttendeesPage } from './pages/AttendeesPage';
 import { Layout } from './pages/Layout';
-import { PortalPage } from './pages/PortalPage';
 import { LoginPage, SetPasswordPage } from './pages/LoginPages';
 import { RequireLogin } from './session';
 
@@ -37,6 +36,7 @@ const MOVED = {
   '/admin/audit-log': '/satellite/audit',
   '/admin/roles': '/system/roles',
   '/admin/settings': '/system/church',
+  '/portal': '/events?view=mine',
 };
 
 export default function StaffApp() {
@@ -59,7 +59,6 @@ export default function StaffApp() {
           </RequireLogin>
         }
       >
-        <Route path="/portal" element={<PortalPage />} />
         <Route path="/checkout/:id" element={<CheckoutPage />} />
         <Route path="/account" element={<AccountPage />} />
         <Route path="/bookings" element={<BookingsPage />} />

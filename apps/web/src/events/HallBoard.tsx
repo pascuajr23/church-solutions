@@ -51,8 +51,11 @@ export function HallBoard({
           const here = booked
             .filter((b) => b.locationId === l.id)
             .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
-          const clash = (b: Booking) => own.some((s) => overlaps(s, b));
+          const busy = (b: Booking) => own.some((s) => overlaps(s, b));
+          // Only the hall the event uses can clash. Another hall being busy is just for choosing.
+          const clash = (b: Booking) => chosen === l.id && busy(b);
           const clashes = here.some(clash);
+          const taken = here.some(busy);
           return (
             <li key={l.id}>
               <button
@@ -64,8 +67,8 @@ export function HallBoard({
                 <span className="hall-name">
                   <strong>{l.name}</strong>
                   {own.length > 0 && (
-                    <span className={`status plain ${clashes ? 'bad' : 'good'}`}>
-                      {clashes ? 'Clash' : 'Free at your time'}
+                    <span className={`status plain ${clashes ? 'bad' : taken ? '' : 'good'}`}>
+                      {clashes ? 'Clash' : taken ? 'Busy at your time' : 'Free at your time'}
                     </span>
                   )}
                 </span>

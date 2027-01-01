@@ -8,7 +8,7 @@ import { fieldText } from '../lib';
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const from = (useLocation().state as { from?: string } | null)?.from ?? '/portal';
+  const from = (useLocation().state as { from?: string } | null)?.from ?? '/events';
   const [entering, setEntering] = useState(false);
   const login = useAction('login', async () => {
     setEntering(true);

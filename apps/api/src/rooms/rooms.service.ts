@@ -127,7 +127,13 @@ export class RoomsService {
       await q(`UPDATE room_bookings SET status = 'cancelled' WHERE id = $1`, [id]);
       await audit(q, ctx, 'booking.cancelled', 'location', row.locationId, { before: { id } });
       if (row.requestedBy !== ctx.actor.id && row.attendeeId)
-        await notify(q, row.attendeeId, `Your booking "${row.title}" was cancelled`, null, '/portal');
+        await notify(
+          q,
+          row.attendeeId,
+          `Your booking "${row.title}" was cancelled`,
+          null,
+          '/events?view=mine',
+        );
     });
     return {};
   }
@@ -152,7 +158,7 @@ export class RoomsService {
           row.attendeeId,
           `Your booking "${row.title}" was ${approve ? 'approved' : 'declined'}`,
           null,
-          '/portal',
+          '/events?view=mine',
         );
     });
     return {};

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useAction } from '../api';
 import { Dialog, ErrorBanner, Field } from '../components/ui';
 import { DateTile, timeRange } from '../components/When';
-import { dayAndTime, fieldText, fromInput, longDate, sessionLabel, toInput } from '../lib';
+import { dayAndTime, fieldText, fromInput, longDate, sessionLabel, toInput, endFor } from '../lib';
 
 const SHOWN = 6;
 
@@ -108,6 +108,10 @@ export function ServiceDates({ event, editable }: { event: ChurchEvent; editable
                 name="startsAt"
                 type="datetime-local"
                 defaultValue={toInput(asking.session.startsAt)}
+                onChange={(e) => {
+                  const ends = e.currentTarget.form?.elements.namedItem('endsAt');
+                  if (ends instanceof HTMLInputElement) ends.value = endFor(e.target.value, ends.value);
+                }}
                 required
                 error={change.error}
               />

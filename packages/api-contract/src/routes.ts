@@ -958,7 +958,7 @@ export const routes = {
   myNotifications: {
     method: 'GET',
     path: '/my/notifications',
-    summary: 'Notices in the member portal, newest first',
+    summary: 'Your own notices, newest first',
     access: 'session',
   },
   readNotifications: {

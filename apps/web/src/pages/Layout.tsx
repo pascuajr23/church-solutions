@@ -15,9 +15,11 @@ export function Layout() {
   const { churchName } = useSettings();
   // Not polled: a request every minute would keep an unattended screen signed in.
   const mine = useApi<MyVolunteering>('myVolunteering').data;
-  const unread = mine?.notices.length;
   const heads = mine?.ministries.some((m) => m.isHead);
-  const notices = useApi<PortalNotice[]>('myNotifications').data?.filter((n) => !n.read).length;
+  // Serving notices and the others both show on their own events page.
+  const unread =
+    (mine?.notices.length ?? 0) +
+    (useApi<PortalNotice[]>('myNotifications').data?.filter((n) => !n.read).length ?? 0);
   return (
     <div className="shell">
       <header className="top no-print">
@@ -28,16 +30,7 @@ export function Layout() {
         <PlaceSwitcher />
         <nav aria-label="Main">
           <NavLink
-            to="/portal"
-            aria-label={
-              notices ? `My portal, ${notices} unread ${notices === 1 ? 'notice' : 'notices'}` : undefined
-            }
-          >
-            My portal
-            {!!notices && <span className="count">{notices}</span>}
-          </NavLink>
-          <NavLink
-            to="/events"
+            to={unread ? '/events?view=mine' : '/events'}
             aria-label={
               unread ? `Events, ${unread} unread ${unread === 1 ? 'notice' : 'notices'}` : undefined
             }
@@ -46,7 +39,6 @@ export function Layout() {
             {!!unread && <span className="count">{unread}</span>}
           </NavLink>
           {can('attendee.read') && <NavLink to="/attendees">People</NavLink>}
-          {can('analytics.view') && <NavLink to="/analytics">Analytics</NavLink>}
         </nav>
         <AccountMenu heads={!!heads} />
       </header>
@@ -101,6 +93,7 @@ function AccountMenu({ heads }: { heads: boolean }) {
     ['/dgroups', 'My D-group', true],
     ['/account', 'My account', true],
     ['/bookings', 'Room bookings', can('location.manage')],
+    ['/analytics', 'Analytics', can('analytics.view')],
     ['/satellite', 'Satellite settings', maySatellite(can) || heads],
     ['/system', can('role.manage') ? 'System settings' : 'Satellites', maySystem(can)],
   ];

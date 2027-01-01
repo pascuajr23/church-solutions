@@ -2,6 +2,7 @@ import './events.css';
 import { Link, useSearchParams } from 'react-router';
 import { Headline } from '../components/ui';
 import { MyGlc } from '../glc/MyGlc';
+import { Bookings, Family, Notices } from '../pages/MyThings';
 import { Elsewhere } from '../serving/Elsewhere';
 import { Glance, MyServing } from '../serving/MyServing';
 import { useCan } from '../session';
@@ -13,7 +14,7 @@ const VIEWS = {
   upcoming: 'Coming',
   calendar: 'Calendar',
   past: 'Past',
-  mine: 'My serving',
+  mine: 'Mine',
   attend: 'Register',
 };
 type View = keyof typeof VIEWS | 'elsewhere';
@@ -57,8 +58,11 @@ export function EventsPage() {
       </div>
       {view === 'mine' ? (
         <>
+          <Notices />
           <MyServing />
+          <Family />
           <MyGlc />
+          <Bookings />
         </>
       ) : view === 'attend' ? (
         <Attend />

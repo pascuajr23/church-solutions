@@ -65,6 +65,17 @@ export function isMinor(birthDate: string) {
   return `${Number(birthDate.slice(0, 4)) + 18}${birthDate.slice(4)}` > today;
 }
 
+/**
+ * The end to offer once a start is picked: an hour-long slot ending at :59, so 9:00 PM ends 9:59 PM.
+ * Keeps an end that is already after the start. Works on "HH:MM" and "YYYY-MM-DDTHH:MM" alike.
+ */
+export function endFor(start: string, end: string) {
+  if (!start || (end && end > start && end.length === start.length)) return end;
+  const at = start.length > 5 ? new Date(`${start}:00Z`) : new Date(`2000-01-01T${start}:00Z`);
+  const shown = new Date(at.getTime() + 59 * 60_000).toISOString().slice(0, 16);
+  return start.length > 5 ? shown : shown.slice(11);
+}
+
 export const fieldText = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
 
 /** Reads the shared person fields. The server checks every value again. */

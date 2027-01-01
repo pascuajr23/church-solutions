@@ -1,6 +1,6 @@
 import { type Query, uuidv7 } from './db.js';
 
-/** Puts a notice in someone's member portal. There is no email or text message. */
+/** Puts a notice on someone's events page, under Mine. There is no email or text message. */
 export function notify(
   q: Query,
   attendeeId: string,
