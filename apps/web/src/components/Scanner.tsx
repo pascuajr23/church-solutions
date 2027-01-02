@@ -37,20 +37,27 @@ export function Scanner({
         // The phone's own barcode reader where it has one (most Android phones): faster, and fine in dim rooms.
         experimentalFeatures: { useBarCodeDetectorIfSupported: true },
       });
+      const handle = (text: string, isQr: boolean) => {
+        const now = Date.now();
+        if (text === last.text && now - last.at < 3000) return void (last.at = now);
+        Object.assign(last, { text, at: now });
+        latest.current(text, isQr);
+      };
       const running = reader.start(
         camera ? { deviceId: { exact: camera } } : { facingMode: facing },
         {
           fps: 10,
           // Square: it fits a phone screen below the header, whichever way the camera's picture comes.
           aspectRatio: 1,
+          // HD where the camera has it: a card held at arm's length from a webcam needs the pixels.
+          videoConstraints: {
+            ...(camera ? { deviceId: { exact: camera } } : { facingMode: facing }),
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
           qrbox: (w: number, h: number) => ({ width: Math.floor(w * 0.85), height: Math.floor(h * 0.7) }),
         },
-        (text, result) => {
-          const now = Date.now();
-          if (text === last.text && now - last.at < 3000) return void (last.at = now);
-          Object.assign(last, { text, at: now });
-          latest.current(text, result.result.format?.format === Formats.QR_CODE);
-        },
+        (text, result) => handle(text, result.result.format?.format === Formats.QR_CODE),
         undefined,
       );
       stop = () => running.then(() => reader.stop()).catch(() => {});
@@ -68,6 +75,8 @@ export function Scanner({
         }
         throw error;
       }
+      const video = document.querySelector<HTMLVideoElement>(`#${id} video`);
+      if (video) void sharpScan(video, () => stopped, handle, Formats);
       // Only listed, never opened: asking for a camera again here cuts the picture off on iPhones and many Android phones.
       // Their names are readable now that access is given.
       const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
@@ -113,6 +122,71 @@ export function Scanner({
       )}
     </>
   );
+}
+
+type Formats = typeof import('html5-qrcode').Html5QrcodeSupportedFormats;
+const quiet = { log() {}, warn() {}, logError() {}, logErrors() {} };
+
+/**
+ * A second reader beside the library's own, which only reads a screen-sized copy of the picture.
+ * This one reads the middle of the camera's full picture, so a small or far card still has the pixels,
+ * and keeps the camera focused and its exposure fitted to a white card.
+ */
+async function sharpScan(
+  video: HTMLVideoElement,
+  stopped: () => boolean,
+  handle: (text: string, isQr: boolean) => void,
+  Formats: Formats,
+) {
+  const { Html5QrcodeShim } = await import('html5-qrcode/esm/code-decoder.js');
+  const decoder = new Html5QrcodeShim([Formats.QR_CODE, Formats.CODE_128], true, false, quiet);
+  const track = (video.srcObject as MediaStream | null)?.getVideoTracks()[0];
+  const caps = (track?.getCapabilities?.() ?? {}) as Record<string, unknown>;
+  if ((caps.focusMode as string[] | undefined)?.includes('continuous'))
+    void track!
+      .applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] })
+      .catch(() => {});
+  // Exposure where the camera lets it be set (most Android phones, some webcams in Chrome), else brightness.
+  const key = ['exposureCompensation', 'brightness'].find((k) => caps[k]) as string | undefined;
+  const range = key && (caps[key] as { min: number; max: number; step?: number });
+  let level = key ? ((track!.getSettings() as Record<string, number>)[key] ?? 0) : 0;
+  const canvas = document.createElement('canvas');
+  const g = canvas.getContext('2d', { willReadFrequently: true })!;
+  while (!stopped()) {
+    await new Promise((done) => setTimeout(done, 100));
+    const { videoWidth: w, videoHeight: h } = video;
+    if (!w || !h) continue;
+    // The middle square at full resolution, at most 1000 pixels, so phones without a native reader keep up.
+    const side = Math.min(w, h);
+    const size = Math.min(side, 1000);
+    canvas.width = canvas.height = size;
+    g.drawImage(video, (w - side) / 2, (h - side) / 2, side, side, 0, 0, size, size);
+    const found = await decoder.decodeAsync(canvas).catch(() => null);
+    if (found) {
+      handle(found.text, found.format?.format === Formats.QR_CODE);
+      continue;
+    }
+    if (!range) continue;
+    const light = brightness(g.getImageData(size / 4, size / 4, size / 2, size / 2).data);
+    // A white card fills the middle and washes out: step the exposure down; step back up in a dim room.
+    const step = (range.step || (range.max - range.min) / 20) * (light > 200 ? -1 : light < 70 ? 1 : 0);
+    const next = Math.min(range.max, Math.max(range.min, level + step));
+    if (next !== level) {
+      level = next;
+      void track!
+        .applyConstraints({ advanced: [{ [key!]: next } as MediaTrackConstraintSet] })
+        .catch(() => {});
+    }
+  }
+}
+
+/** Average light of RGBA pixels, 0 to 255, from every 16th pixel. */
+export function brightness(pixels: Uint8ClampedArray) {
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < pixels.length; i += 64, count++)
+    sum += pixels[i] * 0.3 + pixels[i + 1] * 0.59 + pixels[i + 2] * 0.11;
+  return count ? sum / count : 0;
 }
 
 /** Finds the QR code in a photo or screenshot, without sending the picture anywhere. Null when there is none. */

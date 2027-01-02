@@ -72,10 +72,8 @@ export function SessionTabs({
       {sessions.map((s) => (
         <button type="button" key={s.id} aria-pressed={value === s.id} onClick={() => onChange(s.id)}>
           <strong>{s.name ?? dayOnly(s.startsAt)}</strong>
-          <span>
-            {s.name && `${dayOnly(s.startsAt)}, `}
-            {time(s.startsAt)}
-          </span>
+          {s.name && <span>{dayOnly(s.startsAt)}</span>}
+          <span>{time(s.startsAt)}</span>
           {note && <span className="session-note">{note(s)}</span>}
         </button>
       ))}
