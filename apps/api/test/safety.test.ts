@@ -120,7 +120,8 @@ test('five wrong passwords lock the account', async () => {
   const s = await w.staff('Check-in Personnel');
   const bad = () => w.anon().post('/auth/login', { email: s.email, password: 'wrong' });
   for (let i = 0; i < 5; i++) expectError(await bad(), 'INVALID_LOGIN');
-  expectError(await bad(), 'ACCOUNT_LOCKED');
+  // A wrong password still returns INVALID_LOGIN so lockout does not reveal whether an email exists.
+  expectError(await bad(), 'INVALID_LOGIN');
   expectError(await w.anon().login(s.email), 'ACCOUNT_LOCKED');
 });
 
