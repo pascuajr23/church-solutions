@@ -598,9 +598,8 @@ function Kiosk({ event }: { event: ChurchEvent }) {
                   </button>
                 </>
               )}
-              {(result.tone === 'bad' || result.leaveEvent) && (
-                <button onClick={() => setResult(null)}>Next person</button>
-              )}
+              {/* Every result has a way back to the start; Undo brings its own. */}
+              {!result.undo && <button onClick={() => setResult(null)}>Next person</button>}
               {result.override && (
                 <button
                   className="link quiet"
