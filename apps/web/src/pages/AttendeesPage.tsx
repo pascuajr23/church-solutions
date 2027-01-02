@@ -1,3 +1,4 @@
+import { FillField, type Fillable } from '../components/FillField';
 import type {
   Attendee,
   AttendeeDetail,
@@ -99,7 +100,8 @@ function PeopleList({ openId }: { openId?: string }) {
   const can = useCan();
   const [term, setTerm] = useState('');
   const q = useDeferredValue(term);
-  const [show, setShow] = useState('');
+  // The data quality page links here with one gap chosen.
+  const [show, setShow] = useState(() => new URLSearchParams(location.search).get('show') ?? '');
   const dgroups = DGROUP.includes(show);
   const list = useInfiniteQuery<Page<Attendee>, ApiError, Attendee[], string[], string | undefined>({
     queryKey: ['listAttendees', q, show],
@@ -129,6 +131,11 @@ function PeopleList({ openId }: { openId?: string }) {
               <button aria-pressed={!!picked} onClick={() => setPicked(picked ? null : new Map())}>
                 {picked ? 'Done' : 'Select'}
               </button>
+            )}
+            {can('attendee.write') && (
+              <Link className="button" to="/data-quality">
+                Data quality
+              </Link>
             )}
             <Link className="button" to="/attendees/import">
               Import
@@ -160,7 +167,11 @@ function PeopleList({ openId }: { openId?: string }) {
               <option value="no-sex">Male or female not recorded</option>
               <option value="no-birth">Birth date not recorded</option>
               <option value="no-phone">No phone to reach them</option>
+              <option value="no-email">No email</option>
               <option value="no-guardian">Children without a guardian</option>
+              <option value="no-pickup">Children nobody may pick up by card</option>
+              <option value="guardian-no-contact">Guardians with no phone or email</option>
+              <option value="bad-contact">Phone or email that is not valid</option>
               <option value="duplicates">Possible duplicates to merge</option>
             </optgroup>
             <optgroup label="D-groups">
@@ -287,6 +298,11 @@ function PeopleList({ openId }: { openId?: string }) {
               {show === 'no-sex' && can('attendee.write') && (
                 <SetSex id={p.id} onDone={() => void list.refetch()} />
               )}
+              {FILL[show] && can('attendee.write') && (
+                <span className="set-sex">
+                  <FillField id={p.id} field={FILL[show]} onDone={() => void list.refetch()} />
+                </span>
+              )}
             </li>
           ))}
       </ul>
@@ -306,6 +322,9 @@ function PeopleList({ openId }: { openId?: string }) {
     </>
   );
 }
+
+/** Gaps that can be filled in straight from the list. */
+const FILL: Record<string, Fillable> = { 'no-birth': 'birthDate', 'no-phone': 'phone', 'no-email': 'email' };
 
 /** One tap each, so older records can be filled in while going down the list. */
 function SetSex({ id, onDone }: { id: string; onDone: () => void }) {

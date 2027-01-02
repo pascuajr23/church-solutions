@@ -204,6 +204,33 @@ export interface Attendee extends AttendeeSummary {
   /** Null without an active staff account. */
   staffRoles: string[] | null;
 }
+/** What a record may be missing, as the people list filters name them. */
+export type DataGap =
+  | 'no-birth'
+  | 'no-sex'
+  | 'no-phone'
+  | 'no-email'
+  | 'no-guardian'
+  | 'no-pickup'
+  | 'guardian-no-contact'
+  | 'bad-contact'
+  | 'duplicates';
+export interface DataQuality {
+  places: {
+    branchId: string;
+    branchName: string;
+    people: number;
+    complete: number;
+    gaps: Record<DataGap, number>;
+    /** The last 12 weeks that were counted, oldest first; a week is counted when someone opens the page. */
+    weeks: { week: string; people: number; complete: number }[];
+  }[];
+}
+/** Two active records that are likely the same person. */
+export interface DuplicatePair {
+  first: Attendee;
+  second: Attendee;
+}
 export interface AttendeeDetail extends Attendee {
   history: {
     eventId: string;
@@ -294,6 +321,61 @@ export interface DgroupMeeting {
   attendeeIds: string[];
   recordedBy: string | null;
 }
+/** A device running the scanner, as it last reported. */
+export interface Station {
+  deviceId: string;
+  eventId: string;
+  eventName: string;
+  satelliteName: string;
+  label: string | null;
+  staff: string | null;
+  waiting: number;
+  lastSyncAt: string | null;
+  seenAt: string;
+  /** connected: heard from in the last 2 minutes and online; offline: it said so; silent: not heard from since seenAt. */
+  state: 'connected' | 'offline' | 'silent';
+}
+export interface SyncConflict {
+  id: string;
+  eventId: string;
+  eventName: string;
+  station: string | null;
+  attendeeId: string | null;
+  who: string | null;
+  code: string;
+  title: string;
+  scannedAt: string;
+  sentAt: string;
+  staff: string | null;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+}
+export interface SystemStatus {
+  /** Down is never answered: the page shows it when this cannot be reached. */
+  state: 'live' | 'degraded';
+  reasons: string[];
+  checkedAt: string;
+  databaseMs: number;
+  lastBackupAt: string | null;
+  drill: BackupDrill | null;
+  errorsLastHour: number;
+  stations: { connected: number; offline: number; waiting: number };
+  conflictsToReview: number;
+  /** Texts cost money: how many went today (Manila), the daily cap, whether texting is set up, and (system admins only) PhilSMS units left. */
+  texts: { today: number; limit: number; on: boolean; unitsLeft: number | null };
+}
+export interface MessageLogEntry {
+  id: string;
+  channel: 'sms' | 'email' | 'notice';
+  /** first_timer, password_reset, password_link, report or notice. */
+  purpose: string;
+  recipient: string;
+  attendeeId: string | null;
+  body: string;
+  status: 'sent' | 'failed' | 'opted_out';
+  detail: string | null;
+  createdAt: string;
+}
 export interface BackupDrill {
   checkedAt: string;
   file: string;
@@ -351,6 +433,10 @@ export interface EventSession {
   startsAt: string;
   endsAt: string;
   checkedInCount: number;
+  /** A room and limit of its own; empty follows the event. */
+  locationId: string | null;
+  locationName: string | null;
+  capacity: number | null;
   /** Which date of which weekly time this is. Empty for one-time events. */
   weeklyTimeId: string | null;
   serviceDate: string | null;
@@ -387,6 +473,8 @@ export interface Volunteer {
   answer: 'pending' | 'accepted';
   /** Scanned in at this session. Null when the event has no check-in. */
   checkedIn?: boolean | null;
+  /** Weeks in a row they served just before this one. From 4, they need a rest. */
+  weeksInARow?: number;
 }
 /** What filling a month did. */
 export interface ReportTemplate {
@@ -429,10 +517,12 @@ export interface Approvals {
   /** Volunteer requests waiting, by event. */
   volunteers: { eventId: string; eventName: string; waiting: number }[];
 }
-/** A saved team for an event, put on any dates in one go. */
+/** A saved team, put on any dates in one go. */
 export interface VolunteerTeam {
   id: string;
   name: string;
+  /** Belongs to the satellite, so every event there has it; otherwise only this event. */
+  shared: boolean;
   members: { attendeeId: string; displayName: string; role: string }[];
 }
 export interface TeamResult {
@@ -699,6 +789,15 @@ export interface EventSummary {
   bannerVersion: string | null;
   assigned: boolean;
 }
+/** An event kept to start new ones from. */
+export interface EventTemplate {
+  id: string;
+  name: string;
+  kind: ChurchEvent['kind'];
+  recurring: boolean;
+  branchName: string;
+  sessionCount: number;
+}
 export interface ChurchEvent {
   id: string;
   eventCode: string;
@@ -718,6 +817,8 @@ export interface ChurchEvent {
   timezone: string;
   /** Held every week, with volunteers but no registration or check-in. startsAt is then the next session. */
   recurring: boolean;
+  /** Offered under "Start from a template" when making an event. */
+  template: boolean;
   /** People register first. Never for recurring events. */
   registration: boolean;
   /** People are checked in at each session. */
@@ -947,6 +1048,27 @@ export interface ReportSummary {
   volunteers: number;
   /** Everyone checked in, by their age on the day, youngest first. */
   ageGroups: AgeGroupCount[];
+  /** Null: no child was checked in to a kids room. */
+  kids: KidsReport | null;
+}
+/** Kids rooms at a service, or over every date of the event. */
+export interface KidsReport {
+  children: number;
+  pickedUp: number;
+  /** Checked out by staff with a reason, with no adult named. */
+  released: number;
+  refused: number;
+  /** Rooms at a session with more children than their adults may watch. */
+  breaches: number;
+  rooms: {
+    sessionStartsAt: string;
+    room: string;
+    children: number;
+    /** Null: nobody counted the adults. */
+    adults: number | null;
+    perAdult: number | null;
+    breach: boolean;
+  }[];
 }
 export interface CheckOutResult {
   displayName: string;
@@ -963,6 +1085,54 @@ export interface CheckInResult {
   volunteerRole: string | null;
   /** Sessions of a recurring event attended in a row, this one included. 0 when the event is not recurring. */
   streak: number;
+  /** A child's allergies, medical and custody notes, for kids staff. Null when there are none or they may not see them. */
+  care?: ChildCare | null;
+}
+export interface ChildCare {
+  allergies: string | null;
+  medical: string | null;
+  custody: string | null;
+}
+export interface KidRoom {
+  name: string;
+  capacity: number | null;
+  perAdult: number | null;
+  minAge: number | null;
+  maxAge: number | null;
+  /** Children in it now. */
+  children: number;
+  /** Adults the room's lead counted at this session. Null: not counted yet. */
+  adults: number | null;
+}
+export interface KidBoard {
+  /** The session held now, or the last one today. Null: none today. */
+  session: { id: string; name: string | null; startsAt: string; endsAt: string } | null;
+  rooms: KidRoom[];
+  /** Still checked in after their session ended, with who to call. */
+  stillHere: {
+    childId: string;
+    name: string;
+    room: string;
+    sessionEndedAt: string;
+    guardian: string | null;
+    guardianPhone: string | null;
+  }[];
+}
+/** One child leaving, or an adult turned away. */
+export interface PickupEntry {
+  kind: 'pickup' | 'refused';
+  childId: string;
+  child: string;
+  eventName: string;
+  room: string | null;
+  droppedAt: string | null;
+  droppedBy: string | null;
+  /** Null: still inside. For a refusal, when it happened. */
+  at: string | null;
+  /** The adult who took them, or was turned away; "Staff: …" when staff checked them out. */
+  by: string | null;
+  station: string | null;
+  releaseReason: string | null;
 }
 export interface CheckInMatch {
   attendeeId: string;
@@ -990,6 +1160,7 @@ export interface Dashboard {
   pendingRequests: number;
   /** Registered and attended for each satellite people came from. Empty when they all came from one. */
   satellites: { name: string; registered: number; attended: number }[];
+  kids: KidsReport | null;
 }
 export interface Archive {
   id: string;
@@ -1022,7 +1193,8 @@ export interface MyProfile {
   churchId: string;
   firstName: string;
   lastName: string;
-  birthDate: string;
+  /** Null on records made from an account, until the office fills it in. */
+  birthDate: string | null;
   phone: string | null;
   email: string | null;
   homeName: string;
@@ -1046,6 +1218,8 @@ export interface FamilyChild {
   birthDate: string;
   pickups: Pickup[];
   inRoom: InRoom | null;
+  /** Allergies and medical notes staff keep. Custody notes are not shown here. */
+  care: { allergies: string | null; medical: string | null } | null;
 }
 export interface NxtgenChild {
   id: string;
@@ -1104,6 +1278,11 @@ export interface Analytics {
   };
   /** Active people at each step of growth, now: came, in a D-group, finished a GLC course, serving, leading a D-group. */
   growth: { came: number; inDgroup: number; glc: number; serving: number; leading: number };
+  /**
+   * First-timers of the period (at least 4 weeks ago), how many came again within 8 weeks (an event or a D-group),
+   * and how many came back to their D-group after 7 weeks or more away. Weekly services are not tracked.
+   */
+  retention: { firstTimers: number; stayed: number; cameBack: number };
   /** Came at least 3 weeks in the 11 before, but not in the last 3. */
   drifting: number;
   /** Monday of each week, YYYY-MM-DD. First-timers and volunteers are people, counted once a week. */
@@ -1155,4 +1334,95 @@ export interface Problem {
   /** DUPLICATE_ATTENDEE_CANDIDATES. When canCreate is false, staff must help. */
   candidates?: Candidate[];
   canCreate?: boolean;
+}
+
+export type Pattern = 'regular' | 'slipping' | 'away' | 'back' | 'new' | 'none';
+/** From D-group meetings: weekly services are not tracked. */
+export interface AttendancePattern {
+  pattern: Pattern;
+  /** The last D-group meeting they came to. */
+  lastAt: string | null;
+  weeksAway: number | null;
+  /** D-group meetings they came to in the last year. */
+  weeksCame: number;
+  /** Their group's latest meetings they missed, one after another. */
+  missedInARow: number;
+}
+export interface CareList {
+  people: {
+    attendeeId: string;
+    name: string;
+    churchId: string;
+    phone: string | null;
+    branchId: string;
+    branchName: string;
+    pattern: Pattern;
+    lastAt: string | null;
+    weeksAway: number | null;
+    weeksCame: number;
+    missedInARow: number;
+    dgroupName: string | null;
+    /** Their D-group leader was asked first; they are here as the leader was not told or did not reach them within a month. */
+    leader: { name: string; notifiedAt: string; told: boolean } | null;
+    assignedTo: { id: string; name: string } | null;
+    assignedAt: string | null;
+    reachedAt: string | null;
+    lastNoteAt: string | null;
+  }[];
+  /** Who may be given people to care for. */
+  carers: { id: string; name: string }[];
+  places: { branchId: string; branchName: string; counts: Record<Pattern, number> }[];
+}
+export interface DgroupHealth {
+  id: string;
+  name: string;
+  branchId: string;
+  branchName: string;
+  leaderId: string | null;
+  leaderName: string | null;
+  members: number;
+  /** In the last 8 weeks. */
+  meetings: number;
+  lastMetAt: string | null;
+  joined: number;
+  left: number;
+  /** No meeting in 3 weeks. */
+  quiet: boolean;
+}
+export interface MyDgroupCare {
+  groups: {
+    id: string;
+    name: string;
+    members: {
+      attendeeId: string;
+      name: string;
+      phone: string | null;
+      pattern: Pattern;
+      lastAt: string | null;
+      weeksAway: number | null;
+      lastDgroupAt: string | null;
+      missedDgroup: boolean;
+      /** When the leader was told they are slipping, and when the leader reached them. */
+      toldAt: string | null;
+      reachedAt: string | null;
+      needsVisit: boolean;
+    }[];
+  }[];
+}
+export interface MessageChoices {
+  texts: boolean;
+  notices: boolean;
+  /** Null when the person gets no report emails anyway. */
+  reports: boolean | null;
+}
+/** Someone whose notices could not reach them, with what those notices said. */
+export interface ToCall {
+  attendeeId: string;
+  name: string;
+  phone: string | null;
+  guardianPhone: string | null;
+  branchName: string;
+  /** No account: notices cannot reach them at all. Otherwise they turned notices off. */
+  reason: 'no_account' | 'notices_off';
+  notices: { title: string; at: string }[];
 }

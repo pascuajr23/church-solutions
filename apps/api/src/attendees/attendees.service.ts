@@ -6,6 +6,8 @@ import type {
   AttendeeDetail,
   AttendeeSummary,
   Candidate,
+  DataQuality,
+  DuplicatePair,
   Guardian,
   IssuedId,
   Parsed,
@@ -77,6 +79,30 @@ const SEARCH: Permission[] = [
   'volunteer.manage',
   'glc.manage',
 ];
+/** Young enough that someone must take them home. */
+const CHILD = `a.status = 'active' AND a.birth_date > current_date - make_interval(years => (SELECT pickup_min_age FROM settings))`;
+/** Another active record b that is likely person a, unless staff said they are not. */
+const SAME_PERSON = `b.id <> a.id AND b.status = 'active' AND (
+    (lower(b.first_name) = lower(a.first_name) AND lower(b.last_name) = lower(a.last_name) AND b.birth_date IS NOT DISTINCT FROM a.birth_date)
+    OR b.phone_normalized = a.phone_normalized AND lower(b.first_name) = lower(a.first_name))
+  AND NOT EXISTS (SELECT 1 FROM attendee_not_duplicates n WHERE n.first_id = LEAST(a.id, b.id) AND n.second_id = GREATEST(a.id, b.id))`;
+/** Gaps the data quality page counts; a record with none of them is complete. */
+const validPhone = (col: string) => `COALESCE(${col} ~ '^\\+?[0-9 ().-]+$' AND (
+  regexp_replace(${col}, '\\D', '', 'g') ~ '^(0|63)?9[0-9]{9}$'
+  OR regexp_replace(${col}, '\\D', '', 'g') ~ '^(0|63)[2-8][0-9]{7,9}$'
+  OR (${col} LIKE '+%' AND regexp_replace(${col}, '\\D', '', 'g') ~ '^[1-9][0-9]{7,14}$'
+      AND regexp_replace(${col}, '\\D', '', 'g') !~ '^63')), true)`;
+const GAPS = [
+  'no-birth',
+  'no-sex',
+  'no-phone',
+  'no-email',
+  'no-guardian',
+  'no-pickup',
+  'guardian-no-contact',
+  'bad-contact',
+  'duplicates',
+] as const;
 const SHOW: Record<string, string> = {
   staff: `EXISTS (SELECT 1 FROM users u WHERE u.attendee_id = a.id AND u.status = 'active')`,
   volunteers: `(EXISTS (SELECT 1 FROM ministry_members m WHERE m.attendee_id = a.id) OR EXISTS (SELECT 1 FROM session_volunteers v WHERE v.attendee_id = a.id))`,
@@ -85,11 +111,17 @@ const SHOW: Record<string, string> = {
   // Details to fix: each opens the person, where it is put right.
   'no-birth': `a.status = 'active' AND a.birth_date IS NULL`,
   'no-phone': `a.status = 'active' AND a.phone IS NULL AND a.guardian_phone IS NULL AND a.guardian_attendee_id IS NULL`,
-  'no-guardian': `a.status = 'active' AND a.guardian_attendee_id IS NULL
-    AND a.birth_date > current_date - make_interval(years => (SELECT pickup_min_age FROM settings))`,
-  duplicates: `a.status = 'active' AND EXISTS (SELECT 1 FROM attendees b WHERE b.id <> a.id AND b.status = 'active' AND (
-    (lower(b.first_name) = lower(a.first_name) AND lower(b.last_name) = lower(a.last_name) AND b.birth_date IS NOT DISTINCT FROM a.birth_date)
-    OR b.phone_normalized = a.phone_normalized AND lower(b.first_name) = lower(a.first_name)))`,
+  'no-guardian': `${CHILD} AND a.guardian_attendee_id IS NULL`,
+  duplicates: `a.status = 'active' AND EXISTS (SELECT 1 FROM attendees b WHERE ${SAME_PERSON})`,
+  'no-email': `a.status = 'active' AND a.email IS NULL AND a.guardian_attendee_id IS NULL`,
+  // Entered before numbers were checked: the same rule as isValidPhone in the contract, and a plain email shape.
+  'bad-contact': `a.status = 'active' AND (NOT ${validPhone('a.phone')} OR NOT ${validPhone('a.guardian_phone')}
+    OR a.email !~ '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')`,
+  // A child nobody may take home by scanning a card: no guardian record and no one else allowed.
+  'no-pickup': `${CHILD} AND a.guardian_attendee_id IS NULL AND NOT EXISTS (SELECT 1 FROM pickup_people p WHERE p.child_id = a.id)`,
+  'guardian-no-contact': `${CHILD} AND COALESCE(
+    (SELECT g.phone IS NULL AND g.email IS NULL FROM attendees g WHERE g.id = a.guardian_attendee_id),
+    a.guardian_name IS NOT NULL AND a.guardian_phone IS NULL)`,
   'no-dgroup': `a.status = 'active' AND NOT EXISTS (SELECT 1 FROM dgroup_members m WHERE m.attendee_id = a.id) AND NOT EXISTS (SELECT 1 FROM dgroups g WHERE g.leader_attendee_id = a.id)`,
   'at-dgroup': `a.status = 'active' AND NOT ${dgroupLate('a')}`,
   'dgroup-late': `a.status = 'active' AND ${dgroupLate('a')}`,
@@ -134,6 +166,115 @@ export class AttendeesService {
     @Inject(Db) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
+
+  /** Gaps in the records of each place they may change, worked out when asked. */
+  async quality(ctx: Ctx): Promise<DataQuality> {
+    const places = await this.db.query<Omit<DataQuality['places'][number], 'weeks'>>(
+      `SELECT b.id AS branch_id, b.name AS branch_name, count(*)::int AS people,
+         count(*) FILTER (WHERE NOT (${GAPS.map((g) => `COALESCE(${SHOW[g]}, false)`).join(' OR ')}))::int AS complete,
+         json_build_object(${GAPS.map((g) => `'${g}', count(*) FILTER (WHERE ${SHOW[g]})`).join(', ')}) AS gaps
+       FROM attendees a JOIN branches b ON b.id = a.branch_id
+       WHERE a.status = 'active' AND a.branch_id = ANY($1) GROUP BY b.id, b.name ORDER BY lower(b.name)`,
+      [ctx.actor.access.units('attendee.write')],
+    );
+    // This week's count is kept, so the trend builds up as the page is used.
+    const weeks = await this.db.tx(async (q) => {
+      for (const p of places)
+        await q(
+          `INSERT INTO data_quality_weeks (branch_id, week, people, complete, gaps)
+           VALUES ($1, date_trunc('week', now() AT TIME ZONE 'Asia/Manila')::date, $2, $3, $4)
+           ON CONFLICT (branch_id, week) DO UPDATE SET people = $2, complete = $3, gaps = $4`,
+          [p.branchId, p.people, p.complete, JSON.stringify(p.gaps)],
+        );
+      return q<{ branchId: string; week: string; people: number; complete: number }>(
+        `SELECT branch_id, to_char(week, 'YYYY-MM-DD') AS week, people, complete FROM data_quality_weeks
+         WHERE branch_id = ANY($1) AND week > current_date - 84 ORDER BY week`,
+        [places.map((p) => p.branchId)],
+      );
+    });
+    return {
+      places: places.map((p) => ({
+        ...p,
+        weeks: weeks.filter((w) => w.branchId === p.branchId).map(({ branchId: _, ...w }) => w),
+      })),
+    };
+  }
+
+  /** Likely pairs, each once, the older record first. */
+  async duplicatePairs(ctx: Ctx): Promise<DuplicatePair[]> {
+    const rows = await this.db.query<{ a: string; b: string }>(
+      `SELECT a.id AS a, b.id AS b FROM attendees a JOIN attendees b ON a.id < b.id AND ${SAME_PERSON}
+       WHERE a.status = 'active' AND a.branch_id = ANY($1) AND b.branch_id = ANY($1)
+       ORDER BY a.id LIMIT 50`,
+      [ctx.actor.access.units('attendee.write')],
+    );
+    const ids = [...new Set(rows.flatMap((r) => [r.a, r.b]))];
+    const people = new Map(
+      (
+        await this.db.query<Row>(
+          `SELECT ${COLUMNS} FROM attendees a JOIN branches b ON b.id = a.branch_id WHERE a.id = ANY($1)`,
+          [ids],
+        )
+      ).map((r) => [r.id, present(r)]),
+    );
+    return rows.map((r) => ({ first: people.get(r.a)!, second: people.get(r.b)! }));
+  }
+
+  notDuplicates(ctx: Ctx, firstId: string, secondId: string) {
+    const [low, high] = [firstId, secondId].sort();
+    return this.db.tx(async (q) => {
+      const found = await q<{ branchId: string }>(
+        `SELECT branch_id FROM attendees WHERE id = ANY($1) AND status = 'active'`,
+        [[low, high]],
+      );
+      if (
+        low === high ||
+        found.length !== 2 ||
+        found.some((p) => !ctx.actor.access.can('attendee.write', p.branchId))
+      )
+        throw new AppError('NOT_FOUND');
+      await q(
+        'INSERT INTO attendee_not_duplicates (first_id, second_id, decided_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+        [low, high, ctx.actor.id],
+      );
+      await audit(q, ctx, 'attendee.not_duplicate', 'attendee', low, { after: { other: high } });
+    });
+  }
+
+  /** Fills in only what is empty, so nothing already on the record is overwritten from a list. */
+  fill(ctx: Ctx, id: string, body: Parsed<'fillAttendee'>) {
+    return this.db.tx(async (q) => {
+      const [before] = await q<{
+        birthDate: string | null;
+        sex: string | null;
+        phone: string | null;
+        email: string | null;
+        guardianName: string | null;
+      }>(
+        `SELECT birth_date, sex, phone, email, guardian_name FROM attendees WHERE id = $1 AND status = 'active' FOR UPDATE`,
+        [id],
+      );
+      if (!before) throw new AppError('NOT_FOUND');
+      const birthDate = before.birthDate ?? body.birthDate ?? null;
+      if (!before.birthDate && body.birthDate && isMinor(birthDate) && !before.guardianName)
+        throw new AppError('GUARDIAN_REQUIRED');
+      const phone = before.phone ?? body.phone ?? null;
+      await q(
+        `UPDATE attendees SET birth_date = $2, sex = $3, phone = $4, phone_normalized = $5, email = $6, updated_at = now(), updated_by = $7
+         WHERE id = $1`,
+        [
+          id,
+          birthDate,
+          before.sex ?? body.sex ?? null,
+          phone,
+          normalizePhone(phone),
+          before.email ?? body.email ?? null,
+          ctx.actor.id,
+        ],
+      );
+      await audit(q, ctx, 'attendee.updated', 'attendee', id, { before, after: body });
+    });
+  }
 
   async list(ctx: Ctx, q = '', cursor?: string, show = '') {
     const idBody = parseChurchId(q);

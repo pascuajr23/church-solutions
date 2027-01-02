@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import type Mail from 'nodemailer/lib/mailer/index.js';
+import { logEmail } from './message-log.js';
 
 const user = process.env.GMAIL_USER;
 // Without both settings (local dev, tests) no email is sent.
@@ -21,14 +22,22 @@ export async function sendEmail(
   to: string | string[],
   subject: string,
   text: string,
-  more: Pick<Mail.Options, 'html' | 'attachments'> = {},
+  more: Pick<Mail.Options, 'html' | 'attachments' | 'headers'> = {},
+  purpose = 'email',
 ): Promise<boolean> {
-  if (!mail) return false;
+  const log = (status: 'sent' | 'failed', detail: string | null) =>
+    logEmail({ purpose, recipient: [to].flat().join(', '), body: subject, status, detail });
+  if (!mail) {
+    log('failed', 'Email is not set up here');
+    return false;
+  }
   try {
     await mail.sendMail({ from: `Church Solutions <${user}>`, to, subject, text, ...more });
+    log('sent', null);
     return true;
   } catch (e) {
     console.error('email failed:', (e as Error).message);
+    log('failed', (e as Error).message);
     return false;
   }
 }
@@ -95,5 +104,6 @@ export function sendLink(to: string, name: string, token: string, lasts = '3 day
     reset ? 'Reset your Church Solutions password' : 'Your Church Solutions sign-in link',
     `Hello ${name},\n\nYour sign-in email is ${to}.\n\nUse this link to choose your password and sign in. It works once, for ${lasts}. Please do not forward it.\n\n${link}\n\nIf you did not ask for this, ignore this email: your password stays the same.\n`,
     { html },
+    reset ? 'password_reset' : 'password_link',
   );
 }

@@ -1,5 +1,5 @@
 import type { Body } from '@church/api-contract';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiError, call, queryClient } from '../api';
 
 type Scan = Body<'checkIn'>;
@@ -36,6 +36,48 @@ export const clearOfflineQueue = () => localStorage.removeItem(QUEUE);
 export const saveScan = (eventId: string, scan: Scan, key: string) =>
   writeQueue([...readQueue(), { eventId, scan, key, at: new Date().toISOString() }]);
 
+const DEVICE = 'stationDevice';
+const LAST_SYNC = 'stationLastSync';
+/** This device, so the stations page can tell one scanner from another. */
+export function deviceId() {
+  let id = localStorage.getItem(DEVICE);
+  if (!id) localStorage.setItem(DEVICE, (id = crypto.randomUUID()));
+  return id;
+}
+export const lastSync = () => localStorage.getItem(LAST_SYNC);
+
+/** Tells the stations page how this scanner is every half minute, and whenever the connection changes. */
+export function useHeartbeat(eventId: string, stationLabel: () => string | undefined) {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const beat = () => {
+      setOnline(navigator.onLine);
+      if (!navigator.onLine) return;
+      void call('stationHeartbeat', {
+        params: { id: eventId },
+        body: {
+          deviceId: deviceId(),
+          label: stationLabel(),
+          waiting: readQueue().filter((w) => w.eventId === eventId).length,
+          lastSyncAt: lastSync(),
+          online: navigator.onLine,
+        },
+      }).catch(() => {});
+    };
+    beat();
+    addEventListener('online', beat);
+    addEventListener('offline', beat);
+    const timer = setInterval(beat, 30_000);
+    return () => {
+      removeEventListener('online', beat);
+      removeEventListener('offline', beat);
+      clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventId]);
+  return online;
+}
+
 const RETRYABLE = new Set(['NETWORK', 'UNAUTHENTICATED', 'CSRF_FAILED', 'INTERNAL', 'RATE_LIMITED']);
 
 /** Sends what was saved offline, oldest first, whenever the connection comes back, and every half minute. */
@@ -54,7 +96,7 @@ export function useSendSaved(
           try {
             await call('checkIn', {
               params: { id: w.eventId },
-              body: { ...w.scan, stationLabel: stationLabel() },
+              body: { ...w.scan, stationLabel: stationLabel(), queuedAt: w.at, deviceId: deviceId() },
               idempotencyKey: w.key,
             });
           } catch (e) {
@@ -69,6 +111,7 @@ export function useSendSaved(
             }
           }
           writeQueue(readQueue().filter((x) => x.key !== w.key));
+          localStorage.setItem(LAST_SYNC, new Date().toISOString());
           on.sent();
         }
         void queryClient.invalidateQueries({ queryKey: ['getEvent'] });

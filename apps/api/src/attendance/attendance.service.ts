@@ -19,6 +19,7 @@ import type {
 import { AttendeesService } from '../attendees/attendees.service.js';
 import { eventAccess } from '../lib/access.js';
 import { allowed } from '../lib/approval.js';
+import { assertRoomOpen, careOf } from '../lib/kids.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -142,6 +143,23 @@ export class AttendanceService {
   /** The partial unique index decides races between stations; the loser gets the winner's record back. */
   private async insert(q: Query, eventId: string, attendeeId: string, r: NewRecord) {
     const id = uuidv7();
+    // A session with a limit of its own, such as a breakout room, takes one at a time; an approved override may go past it.
+    const [limit] = await q<{ capacity: number | null }>(
+      'SELECT capacity FROM event_sessions WHERE id = $1',
+      [r.sessionId],
+    );
+    if (limit?.capacity && !r.reason) {
+      await q('SELECT 1 FROM event_sessions WHERE id = $1 FOR UPDATE', [r.sessionId]);
+      const [{ taken, mine }] = await q<{ taken: number; mine: boolean }>(
+        `SELECT count(*)::int AS taken, bool_or(attendee_id = $2) AS mine FROM attendance_records
+         WHERE session_id = $1 AND status = 'valid'`,
+        [r.sessionId, attendeeId],
+      );
+      if (!mine && taken >= limit.capacity)
+        throw new AppError('EVENT_FULL', {
+          title: `This session is full: all ${limit.capacity} places are taken.`,
+        });
+    }
     const [created] = await q<{ checkedInAt: Date }>(
       `INSERT INTO attendance_records (id, event_id, attendee_id, event_registration_id, method, checked_in_by, checked_in_at, station_label, override_reason, idempotency_key, session_id)
        VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, now()), $8, $9, $10, $11)
@@ -340,12 +358,14 @@ export class AttendanceService {
           ...(await this.greeting(q, eventId, sessionId, attendeeId)),
         });
       // At an event with check-out, a child checked in here can only leave with an adult allowed to take them.
-      await q(
+      if (body.stationLabel) await assertRoomOpen(q, eventId, body.stationLabel, attendeeId);
+      const kid = await q(
         `INSERT INTO kid_checkins (id, event_id, session_id, child_id, room, dropped_by, dropped_staff)
          SELECT $1, e.id, $3, a.id, COALESCE($5, 'Check-in'), COALESCE($6, a.guardian_attendee_id, a.id), $7
          FROM events e, attendees a WHERE e.id = $2 AND e.checkout AND a.id = $4
            AND a.birth_date > current_date - interval '18 years'
-           AND NOT EXISTS (SELECT 1 FROM kid_checkins k WHERE k.event_id = e.id AND k.child_id = a.id AND k.picked_at IS NULL)`,
+           AND NOT EXISTS (SELECT 1 FROM kid_checkins k WHERE k.event_id = e.id AND k.child_id = a.id AND k.picked_at IS NULL)
+         RETURNING id`,
         [
           uuidv7(),
           eventId,
@@ -371,6 +391,10 @@ export class AttendanceService {
         displayName,
         checkedInAt,
         ...(await this.greeting(q, eventId, sessionId, attendeeId)),
+        // Kids staff see what they must know about a child as they go in.
+        ...(kid.length && (await eventAccess(q, ctx.actor, eventId))?.may.has('nxtgen.checkin')
+          ? { care: await careOf(q, attendeeId) }
+          : {}),
       };
     });
   }

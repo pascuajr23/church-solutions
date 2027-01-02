@@ -32,6 +32,10 @@ services:
       # Optional: with both set, password links are emailed through Gmail.
       GMAIL_USER: ${GMAIL_USER:-}
       GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
+      # Optional: with both set, first-timer thank-yous and the password fallback go by text through PhilSMS.
+      PHILSMS_TOKEN: ${PHILSMS_TOKEN:-}
+      PHILSMS_SENDER: ${PHILSMS_SENDER:-}
+      SMS_DAILY_LIMIT: ${SMS_DAILY_LIMIT:-30}
     # Published ports bypass host firewalls such as UFW, so bind to a private address only.
     ports: ['${BIND_ADDRESS:-127.0.0.1}:${PORT:-3025}:3000']
     # The backups are read-only here. System administrators can download them in Settings.

@@ -1801,6 +1801,29 @@
         }
       }
     },
+    "/api/v1/message-log": {
+      "get": {
+        "operationId": "messageLog",
+        "summary": "Every email, text and in-app notice sent or tried, newest first; ?channel=sms|email|notice, ?before=<time>",
+        "x-permission": "audit.read",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
     "/api/v1/attendees": {
       "get": {
         "operationId": "listAttendees",
@@ -1861,7 +1884,7 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "pattern": "^\\+?[\\d\\s()-]{7,20}$"
+                            "maxLength": 30
                           },
                           {
                             "type": "null"
@@ -1907,7 +1930,7 @@
                           },
                           "phone": {
                             "type": "string",
-                            "pattern": "^\\+?[\\d\\s()-]{7,20}$"
+                            "maxLength": 30
                           },
                           "consent": {
                             "type": "boolean",
@@ -2198,7 +2221,7 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "pattern": "^\\+?[\\d\\s()-]{7,20}$"
+                            "maxLength": 30
                           },
                           {
                             "type": "null"
@@ -2244,7 +2267,7 @@
                           },
                           "phone": {
                             "type": "string",
-                            "pattern": "^\\+?[\\d\\s()-]{7,20}$"
+                            "maxLength": 30
                           },
                           "consent": {
                             "type": "boolean",
@@ -2302,6 +2325,178 @@
                   "status",
                   "branchId"
                 ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "422": {
+            "description": "GUARDIAN_REQUIRED"
+          }
+        }
+      }
+    },
+    "/api/v1/data-quality": {
+      "get": {
+        "operationId": "dataQuality",
+        "summary": "Gaps in the people records of each place the user may change",
+        "x-permission": "attendee.write",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/data-quality/duplicates": {
+      "get": {
+        "operationId": "duplicatePairs",
+        "summary": "Pairs of records that are likely the same person",
+        "x-permission": "attendee.write",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/data-quality/not-duplicates": {
+      "post": {
+        "operationId": "notDuplicates",
+        "summary": "Two records are different people, so they are not paired again",
+        "x-permission": "attendee.write",
+        "x-event-scoped": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "firstId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "secondId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "firstId",
+                  "secondId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/attendees/{id}/fill": {
+      "patch": {
+        "operationId": "fillAttendee",
+        "summary": "Fill in missing details without changing what is there",
+        "x-permission": "attendee.write",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "birthDate": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "sex": {
+                    "type": "string",
+                    "enum": [
+                      "male",
+                      "female"
+                    ]
+                  },
+                  "phone": {
+                    "type": "string",
+                    "maxLength": 30
+                  },
+                  "email": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  }
+                }
               }
             }
           }
@@ -2959,6 +3154,160 @@
         }
       }
     },
+    "/api/v1/attendees/{id}/care": {
+      "get": {
+        "operationId": "childCare",
+        "summary": "A child's allergies, medical and custody notes",
+        "x-permission": "attendee.minors",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setChildCare",
+        "summary": "Change a child's allergies, medical and custody notes",
+        "x-permission": "attendee.minors",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "allergies": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "medical": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "custody": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "allergies",
+                  "medical",
+                  "custody"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/attendees/{id}/pickups-log": {
+      "get": {
+        "operationId": "childPickups",
+        "summary": "Who took this child home at every event, and adults turned away",
+        "x-permission": "attendee.minors",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
     "/api/v1/attendees/{id}/guardian": {
       "post": {
         "operationId": "linkGuardian",
@@ -3481,6 +3830,30 @@
                           "type": "string",
                           "format": "date-time",
                           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "locationId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "capacity": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 100000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -3736,6 +4109,30 @@
                           "type": "string",
                           "format": "date-time",
                           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "locationId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "capacity": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 100000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -4658,6 +5055,80 @@
         }
       }
     },
+    "/api/v1/events/{id}/template": {
+      "post": {
+        "operationId": "setEventTemplate",
+        "summary": "Keep an event as a template for new events, or stop",
+        "x-permission": "event.manage",
+        "x-event-scoped": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "template": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "template"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/event-templates": {
+      "get": {
+        "operationId": "eventTemplates",
+        "summary": "Events kept as templates where the user may make events",
+        "x-permission": "event.manage",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
     "/api/v1/events/{id}/actions": {
       "post": {
         "operationId": "eventAction",
@@ -5311,7 +5782,7 @@
       },
       "post": {
         "operationId": "createTeam",
-        "summary": "Save a volunteer team for the event",
+        "summary": "Save a volunteer team for the event, or for every event at its satellite",
         "x-permission": "volunteer.manage",
         "x-event-scoped": true,
         "parameters": [
@@ -5336,6 +5807,9 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 80
+                  },
+                  "shared": {
+                    "type": "boolean"
                   },
                   "members": {
                     "maxItems": 200,
@@ -5427,6 +5901,9 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 80
+                  },
+                  "shared": {
+                    "type": "boolean"
                   },
                   "members": {
                     "maxItems": 200,
@@ -8595,7 +9072,7 @@
                   },
                   "phone": {
                     "type": "string",
-                    "pattern": "^\\+?[\\d\\s()-]{7,20}$"
+                    "maxLength": 30
                   },
                   "email": {
                     "anyOf": [
@@ -8630,7 +9107,7 @@
                           },
                           "phone": {
                             "type": "string",
-                            "pattern": "^\\+?[\\d\\s()-]{7,20}$"
+                            "maxLength": 30
                           },
                           "consent": {
                             "type": "boolean",
@@ -8984,6 +9461,16 @@
                     "type": "string",
                     "minLength": 5,
                     "maxLength": 200
+                  },
+                  "queuedAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "deviceId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   }
                 },
                 "required": [
@@ -9010,7 +9497,7 @@
             "description": "ID_NOT_FOUND"
           },
           "409": {
-            "description": "DUPLICATE_CHECKIN, CHECKIN_NOT_OPEN, EVENT_CANCELLED"
+            "description": "DUPLICATE_CHECKIN, CHECKIN_NOT_OPEN, EVENT_CANCELLED, EVENT_FULL, ROOM_FULL"
           },
           "422": {
             "description": "NOT_REGISTERED, SESSION_REQUIRED, SCAN_REQUIRED"
@@ -10817,6 +11304,193 @@
         }
       }
     },
+    "/api/v1/events/{id}/stations": {
+      "post": {
+        "operationId": "stationHeartbeat",
+        "summary": "A scanner device says how it is: connected or not, and how many scans wait on it",
+        "x-permission": [
+          "checkin.perform",
+          "nxtgen.checkin"
+        ],
+        "x-event-scoped": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "deviceId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "waiting": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000
+                  },
+                  "lastSyncAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "online": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "deviceId",
+                  "waiting",
+                  "lastSyncAt",
+                  "online"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/stations": {
+      "get": {
+        "operationId": "listStations",
+        "summary": "Every scanner heard from in the last day at the places they run events",
+        "x-permission": "event.manage",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/sync-conflicts": {
+      "get": {
+        "operationId": "listSyncConflicts",
+        "summary": "Scans saved offline that were refused or already in when sent; ?all=1 also shows reviewed ones",
+        "x-permission": "event.manage",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/sync-conflicts/{id}/review": {
+      "post": {
+        "operationId": "reviewSyncConflict",
+        "summary": "Mark an offline scan as looked at",
+        "x-permission": "event.manage",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/status": {
+      "get": {
+        "operationId": "systemStatus",
+        "summary": "Whether the system is working, with the last backup and restore drill",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
     "/api/v1/errors": {
       "get": {
         "operationId": "listErrors",
@@ -11181,7 +11855,7 @@
                   },
                   "phone": {
                     "type": "string",
-                    "pattern": "^\\+?[\\d\\s()-]{7,20}$"
+                    "maxLength": 30
                   },
                   "email": {
                     "anyOf": [
@@ -11216,7 +11890,7 @@
                           },
                           "phone": {
                             "type": "string",
-                            "pattern": "^\\+?[\\d\\s()-]{7,20}$"
+                            "maxLength": 30
                           },
                           "consent": {
                             "type": "boolean",
@@ -11489,7 +12163,7 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "pattern": "^\\+?[\\d\\s()-]{7,20}$"
+                            "maxLength": 30
                           },
                           {
                             "type": "null"
@@ -11528,6 +12202,483 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/my/messages": {
+      "get": {
+        "operationId": "myMessages",
+        "summary": "Which texts, notices and report emails the signed-in person gets",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "setMyMessages",
+        "summary": "Turn texts, in-app notices or report emails on or off. Password emails always go",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "texts": {
+                    "type": "boolean"
+                  },
+                  "notices": {
+                    "type": "boolean"
+                  },
+                  "reports": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/attendees/{id}/messages": {
+      "get": {
+        "operationId": "personMessages",
+        "summary": "Whether a person gets texts and in-app notices",
+        "x-permission": [
+          "attendee.read",
+          "attendee.minors"
+        ],
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "setPersonMessages",
+        "summary": "Turn texts, in-app notices or, for an account, report emails off for someone who asked. Password emails always go",
+        "x-permission": "attendee.write",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "texts": {
+                    "type": "boolean"
+                  },
+                  "notices": {
+                    "type": "boolean"
+                  },
+                  "reports": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/public/unsubscribe/{token}": {
+      "post": {
+        "operationId": "unsubscribe",
+        "summary": "Stop report emails for the account the signed link was made for. Also the one-click List-Unsubscribe target",
+        "x-permission": "public",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "410": {
+            "description": "LINK_EXPIRED"
+          }
+        }
+      }
+    },
+    "/api/v1/attendees/{id}/pattern": {
+      "get": {
+        "operationId": "attendancePattern",
+        "summary": "How someone comes to weekly services: regular, slipping, away, back or new",
+        "x-permission": [
+          "attendee.read",
+          "attendee.minors"
+        ],
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/care/list": {
+      "get": {
+        "operationId": "careList",
+        "summary": "People slipping or away who used to come, with who cares for them, and each satellite's counts; ?pattern=new|back|regular",
+        "x-permission": "care.manage",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/care/list/{id}": {
+      "put": {
+        "operationId": "assignCare",
+        "summary": "Give someone on the care list to a care team member, or take them off",
+        "x-permission": "care.manage",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "userId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/care/list/{id}/reached": {
+      "post": {
+        "operationId": "careReached",
+        "summary": "The carer reached them",
+        "x-permission": "care.manage",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/care/to-call": {
+      "get": {
+        "operationId": "careToCall",
+        "summary": "People whose notices of the last 2 weeks did not reach them (no account, or notices off), to call instead",
+        "x-permission": "care.manage",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/care/to-call/{id}/called": {
+      "post": {
+        "operationId": "careCalled",
+        "summary": "Someone on the list to call was called: their waiting notices are done",
+        "x-permission": "care.manage",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/my/dgroup-care/{id}/reached": {
+      "post": {
+        "operationId": "leaderReached",
+        "summary": "A D-group leader reached a slipping member of their group, so the pastors need not call",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/dgroup-health": {
+      "get": {
+        "operationId": "dgroupHealth",
+        "summary": "Each D-group over 8 weeks: meetings, who joined and left, and quiet ones",
+        "x-permission": "dgroup.manage",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/my/dgroup-care": {
+      "get": {
+        "operationId": "myDgroupCare",
+        "summary": "A D-group leader's members: how they come and who needs a visit",
+        "x-permission": "session",
+        "x-event-scoped": false,
+        "parameters": [],
         "responses": {
           "200": {
             "description": "OK"
@@ -11946,7 +13097,305 @@
             "description": "ID_NOT_FOUND, NOT_FOUND"
           },
           "409": {
-            "description": "ALREADY_DROPPED_OFF, CHECKIN_NOT_OPEN"
+            "description": "ALREADY_DROPPED_OFF, CHECKIN_NOT_OPEN, ROOM_FULL"
+          }
+        }
+      }
+    },
+    "/api/v1/events/{id}/nxtgen/board": {
+      "get": {
+        "operationId": "kidBoard",
+        "summary": "Each kids room now: children, adults and limits; and children still in after their session ended",
+        "x-permission": [
+          "nxtgen.checkin",
+          "checkin.perform"
+        ],
+        "x-event-scoped": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/events/{id}/kid-rooms": {
+      "put": {
+        "operationId": "saveKidRooms",
+        "summary": "The event's kids rooms, with places, children for each adult and ages",
+        "x-permission": "event.manage",
+        "x-event-scoped": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "rooms": {
+                    "maxItems": 30,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60
+                        },
+                        "capacity": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 500
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "perAdult": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 50
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "minAge": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 17
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "maxAge": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 17
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "capacity",
+                        "perAdult",
+                        "minAge",
+                        "maxAge"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "rooms"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/events/{id}/nxtgen/adults": {
+      "post": {
+        "operationId": "setRoomAdults",
+        "summary": "How many adults are in a kids room at a session",
+        "x-permission": [
+          "nxtgen.checkin",
+          "checkin.perform"
+        ],
+        "x-event-scoped": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "room": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "adults": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "sessionId",
+                  "room",
+                  "adults"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/events/{id}/nxtgen/log": {
+      "get": {
+        "operationId": "pickupLog",
+        "summary": "Who took each child and when, at which scanner, and adults turned away",
+        "x-permission": [
+          "nxtgen.checkin",
+          "checkin.perform"
+        ],
+        "x-event-scoped": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/events/{id}/nxtgen/care/{childId}": {
+      "get": {
+        "operationId": "kidCare",
+        "summary": "A child's allergies, medical and custody notes, for a child checked in at this event",
+        "x-permission": "nxtgen.checkin",
+        "x-event-scoped": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "childId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
           }
         }
       }
@@ -12024,8 +13473,12 @@
     "/api/v1/events/{id}/nxtgen/pickers/{childId}": {
       "get": {
         "operationId": "nxtgenPickers",
-        "summary": "Who may take a child home, to choose by name when their card cannot be scanned",
-        "x-permission": "checkin.by_name",
+        "summary": "Who may take a child home, shown while they are scanned out and chosen by name when a card cannot be scanned",
+        "x-permission": [
+          "nxtgen.checkin",
+          "checkin.perform",
+          "checkin.by_name"
+        ],
         "x-event-scoped": true,
         "parameters": [
           {
@@ -12117,6 +13570,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 500
+                  },
+                  "stationLabel": {
+                    "type": "string",
+                    "maxLength": 60
                   }
                 },
                 "required": [

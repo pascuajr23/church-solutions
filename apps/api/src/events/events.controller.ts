@@ -49,6 +49,17 @@ export class EventsController {
     return {};
   }
 
+  @Route('eventTemplates')
+  eventTemplates(@Context() ctx: Ctx) {
+    return this.events.templates(ctx);
+  }
+
+  @Route('setEventTemplate')
+  async setTemplate(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'eventTemplate'>) {
+    await this.events.setTemplate(ctx, id, body.template);
+    return {};
+  }
+
   @Route('listEvents')
   list(@Context() ctx: Ctx, @Query() filter: Record<string, string>) {
     return this.events.list(ctx, filter);

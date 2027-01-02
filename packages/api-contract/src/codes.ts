@@ -138,6 +138,7 @@ export const ERRORS = {
     'This person is not authorized for this child. A parent or guardian can authorize them under Events, Mine.',
   ],
   NOT_DROPPED_OFF: [409, 'This child is not checked in here.'],
+  ROOM_FULL: [409, 'This room is full.'],
   ROOM_TAKEN: [409, 'The room is already booked or used by an event at that time.'],
   REASON_REQUIRED: [422, 'Please give a reason.'],
   NO_RECIPIENTS: [

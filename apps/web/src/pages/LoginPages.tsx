@@ -161,3 +161,37 @@ export function SetPasswordPage() {
     </>
   );
 }
+
+/** From the Stop link in a report email: one button, as mail scanners open links and must not stop anything. */
+export function UnsubscribePage() {
+  const token = useLocation().hash.slice(1);
+  const stop = useAction('unsubscribe');
+  return (
+    <>
+      <main className="narrow">
+        <Headline>Stop report emails</Headline>
+        {stop.isSuccess ? (
+          <Banner tone="good">
+            Done: no more report emails. Password emails still come when you ask for one. Turn reports back on
+            from My account.
+          </Banner>
+        ) : (
+          <>
+            <p>
+              You will get no more attendance report emails. Password emails still come when you ask for one.
+            </p>
+            <ErrorBanner error={stop.error} />
+            <button
+              className="primary big"
+              disabled={stop.isPending || !token}
+              onClick={() => stop.mutate({ params: { token } })}
+            >
+              Stop report emails
+            </button>
+          </>
+        )}
+      </main>
+      <Footer />
+    </>
+  );
+}

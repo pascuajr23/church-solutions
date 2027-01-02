@@ -1,3 +1,4 @@
+import { MessageChoicesPanel } from '../components/MessageChoices';
 import QRCode from 'qrcode';
 import { type FormEvent, useState } from 'react';
 import { call, useAction } from '../api';
@@ -38,6 +39,7 @@ export function AccountPage() {
       <Headline>My account</Headline>
       <div className="columns">
         <Profile />
+        <MessageChoicesPanel />
         <section className="panel">
           <h2>{me.fullName}</h2>
           <dl>

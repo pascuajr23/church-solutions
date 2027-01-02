@@ -170,7 +170,9 @@ export class PortalService {
       `SELECT c.id, c.church_id, c.first_name || ' ' || c.last_name AS name, c.birth_date, ${IN_ROOM('c.id')} AS in_room,
          COALESCE((SELECT json_agg(json_build_object('attendeeId', a.id, 'name', a.first_name || ' ' || a.last_name,
              'churchId', a.church_id, 'relation', p.relation) ORDER BY p.added_at)
-           FROM pickup_people p JOIN attendees a ON a.id = p.attendee_id WHERE p.child_id = c.id), '[]') AS pickups
+           FROM pickup_people p JOIN attendees a ON a.id = p.attendee_id WHERE p.child_id = c.id), '[]') AS pickups,
+         (SELECT json_build_object('allergies', k.allergies, 'medical', k.medical) FROM child_care k
+          WHERE k.attendee_id = c.id AND (k.allergies IS NOT NULL OR k.medical IS NOT NULL)) AS care
        FROM attendees c WHERE c.guardian_attendee_id = $1 AND c.status = 'active' ORDER BY c.birth_date DESC`,
       [ctx.actor.attendeeId],
     );

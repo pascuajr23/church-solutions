@@ -38,6 +38,8 @@ export const ITS_REQUESTS = `volunteer_requests r JOIN event_sessions s ON s.id 
     SELECT 1 FROM unnest(ARRAY[v.role, r.to_role]) x(role) WHERE role IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM ministry_roles mr WHERE mr.ministry_id = m.id AND lower(mr.name) = lower(x.role)))`;
 export const WAITING = `(SELECT count(*)::int FROM ${ITS_REQUESTS})`;
+/** Teams of event $1: its own, and those of its satellite. */
+const OF_EVENT = `(t.event_id = $1 OR t.branch_id = (SELECT branch_id FROM events WHERE id = $1))`;
 const SLOT = `e.id AS event_id, e.name AS event_name, e.location_text, s.id AS session_id, s.name AS session_name, s.starts_at, s.ends_at`;
 
 /** They already serve somewhere else while session s is on. */
@@ -68,39 +70,66 @@ const DUTIES: Record<string, Permission[]> = {
   'check-in lead': ['checkin.perform', 'checkin.by_name'],
 };
 
+/** Serving this many weeks in a row, they rest: a rotation gives them the next week off. */
+export const REST_AFTER = 4;
+/** SQL: the weeks in a row, up to 8, person `a` served just before the week of `at`. */
+export const weeksInARow = (
+  a: string,
+  at: string,
+) => `(SELECT COALESCE(min(k) - 1, 8) FROM generate_series(1, 8) k
+  WHERE NOT EXISTS (SELECT 1 FROM session_volunteers wv JOIN event_sessions ws ON ws.id = wv.session_id
+    WHERE wv.attendee_id = ${a} AND ws.starts_at >= date_trunc('week', ${at}) - make_interval(weeks => k)
+      AND ws.starts_at < date_trunc('week', ${at}) - make_interval(weeks => k - 1)))`;
+
 @Injectable()
 export class VolunteersService {
   constructor(@Inject(Db) private readonly db: Db) {}
 
   async teams(eventId: string): Promise<VolunteerTeam[]> {
-    const rows = await this.db.query<{ id: string; name: string; members: VolunteerTeam['members'] | null }>(
-      `SELECT t.id, t.name, (SELECT json_agg(json_build_object('attendeeId', a.id, 'displayName', a.first_name || ' ' || a.last_name, 'role', m.role)
+    const rows = await this.db.query<VolunteerTeam & { members: VolunteerTeam['members'] | null }>(
+      `SELECT t.id, t.name, t.branch_id IS NOT NULL AS shared, (SELECT json_agg(json_build_object('attendeeId', a.id, 'displayName', a.first_name || ' ' || a.last_name, 'role', m.role)
            ORDER BY lower(m.role), a.last_name, a.first_name)
          FROM volunteer_team_members m JOIN attendees a ON a.id = m.attendee_id AND a.status = 'active' WHERE m.team_id = t.id) AS members
-       FROM volunteer_teams t WHERE t.event_id = $1 ORDER BY lower(t.name)`,
+       FROM volunteer_teams t WHERE ${OF_EVENT} ORDER BY t.branch_id IS NULL, lower(t.name)`,
       [eventId],
     );
     return rows.map((t) => ({ ...t, members: t.members ?? [] }));
+  }
+
+  /** A satellite's teams are used by all its events, so only someone who manages volunteers there changes them. */
+  private async assertTeamPlace(q: Query, ctx: Ctx, eventId: string, shared: boolean) {
+    const [event] = await q<{ branchId: string }>('SELECT branch_id FROM events WHERE id = $1', [eventId]);
+    if (!event) throw new AppError('NOT_FOUND');
+    if (shared && !ctx.actor.access.can('volunteer.manage', event.branchId)) throw new AppError('FORBIDDEN');
+    return event.branchId;
   }
 
   /** Saving a team assigns nobody; putting it on dates does. */
   saveTeam(ctx: Ctx, eventId: string, teamId: string | null, body: Parsed<'saveTeam'>) {
     return this.db.tx(async (q) => {
       const id = teamId ?? uuidv7();
+      const shared = !!body.shared;
       if (teamId) {
-        const done = await q(
-          'UPDATE volunteer_teams SET name = $3 WHERE id = $1 AND event_id = $2 RETURNING id',
-          [id, eventId, body.name],
+        const [was] = await q<{ shared: boolean }>(
+          `SELECT t.branch_id IS NOT NULL AS shared FROM volunteer_teams t WHERE t.id = $2 AND ${OF_EVENT} FOR UPDATE`,
+          [eventId, id],
         );
-        if (!done.length) throw new AppError('NOT_FOUND');
-        await q('DELETE FROM volunteer_team_members WHERE team_id = $1', [id]);
-      } else
-        await q('INSERT INTO volunteer_teams (id, event_id, name, created_by) VALUES ($1, $2, $3, $4)', [
+        if (!was) throw new AppError('NOT_FOUND');
+        const branchId = await this.assertTeamPlace(q, ctx, eventId, shared || was.shared);
+        await q('UPDATE volunteer_teams SET name = $2, event_id = $3, branch_id = $4 WHERE id = $1', [
           id,
-          eventId,
           body.name,
-          ctx.actor.id,
+          shared ? null : eventId,
+          shared ? branchId : null,
         ]);
+        await q('DELETE FROM volunteer_team_members WHERE team_id = $1', [id]);
+      } else {
+        const branchId = await this.assertTeamPlace(q, ctx, eventId, shared);
+        await q(
+          'INSERT INTO volunteer_teams (id, event_id, branch_id, name, created_by) VALUES ($1, $2, $3, $4, $5)',
+          [id, shared ? null : eventId, shared ? branchId : null, body.name, ctx.actor.id],
+        );
+      }
       for (const m of body.members)
         await q(
           `INSERT INTO volunteer_team_members (team_id, attendee_id, role) SELECT $1, id, $3 FROM attendees WHERE id = $2 AND status = 'active'
@@ -116,11 +145,13 @@ export class VolunteersService {
 
   deleteTeam(ctx: Ctx, eventId: string, teamId: string) {
     return this.db.tx(async (q) => {
-      const done = await q('DELETE FROM volunteer_teams WHERE id = $1 AND event_id = $2 RETURNING name', [
-        teamId,
-        eventId,
-      ]);
-      if (!done.length) throw new AppError('NOT_FOUND');
+      const [team] = await q<{ shared: boolean }>(
+        `SELECT t.branch_id IS NOT NULL AS shared FROM volunteer_teams t WHERE t.id = $2 AND ${OF_EVENT}`,
+        [eventId, teamId],
+      );
+      if (!team) throw new AppError('NOT_FOUND');
+      await this.assertTeamPlace(q, ctx, eventId, team.shared);
+      await q('DELETE FROM volunteer_teams WHERE id = $1', [teamId]);
       await audit(q, ctx, 'event.team_deleted', 'event', eventId, { before: { id: teamId } });
     });
   }
@@ -162,7 +193,7 @@ export class VolunteersService {
     return q<VolunteerTeam>(
       `SELECT t.id, t.name, COALESCE((SELECT json_agg(json_build_object('attendeeId', a.id, 'displayName', a.first_name || ' ' || a.last_name, 'role', m.role))
          FROM volunteer_team_members m JOIN attendees a ON a.id = m.attendee_id AND a.status = 'active' WHERE m.team_id = t.id), '[]') AS members
-       FROM volunteer_teams t WHERE t.event_id = $1 AND t.id = $2`,
+       FROM volunteer_teams t WHERE ${OF_EVENT} AND t.id = $2`,
       [eventId, teamId],
     );
   }
@@ -175,6 +206,7 @@ export class VolunteersService {
          CASE WHEN e.checkin THEN EXISTS (SELECT 1 FROM attendance_records r
            WHERE r.session_id = v.session_id AND r.attendee_id = v.attendee_id AND r.status = 'valid') END AS checked_in,
          ${lastDgroup('a')} AS last_dgroup_at, ${dgroupLate('a')} AS dgroup_late,
+         ${weeksInARow('a.id', 's.starts_at')} AS weeks_in_a_row,
          (SELECT b.name FROM branches b WHERE b.id = a.branch_id AND NOT EXISTS (
            SELECT 1 FROM branch_tree t WHERE t.ancestor_id = e.branch_id AND t.descendant_id = b.id)) AS other_satellite
        FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id
@@ -691,6 +723,7 @@ export class VolunteersService {
                       OR EXISTS (SELECT 1 FROM dgroup_members dm WHERE dm.attendee_id = a.id)
                       OR EXISTS (SELECT 1 FROM dgroups dg WHERE dg.leader_attendee_id = a.id))
                  AND NOT ${isAway('a.id')} AND NOT ${isBusy('a.id')}
+                 AND ${weeksInARow('a.id', 's.starts_at')} < ${REST_AFTER}
                  AND NOT EXISTS (SELECT 1 FROM session_volunteers x WHERE x.session_id = s.id AND x.attendee_id = a.id)`,
               [slot.sessionId, slot.role],
             )

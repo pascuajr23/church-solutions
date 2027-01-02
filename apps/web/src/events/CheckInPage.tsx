@@ -1,5 +1,5 @@
 import './events.css';
-import type { Body, CheckInMatch, ChurchEvent } from '@church/api-contract';
+import type { Body, CheckInMatch, CheckInResult, ChildCare, ChurchEvent } from '@church/api-contract';
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiError, call, queryClient, useAction, useApi } from '../api';
@@ -10,7 +10,7 @@ import { Banner, Dialog, Loaded, Reason } from '../components/ui';
 import { dateOf, dateTime, fieldText, time } from '../lib';
 import { StreakNote } from '../components/Streak';
 import { play, soundFor } from '../components/sound';
-import { readQueue, saveScan, useSendSaved } from './offline';
+import { lastSync, readQueue, saveScan, useHeartbeat, useSendSaved } from './offline';
 import { useStation } from './station';
 import { Countdown } from '../components/Countdown';
 import { PhoneQrButton } from './PhoneCheckIn';
@@ -29,6 +29,8 @@ interface Result {
   undo?: string;
   /** Sessions in a row, shown from 3 so staff can congratulate them. */
   streak?: number;
+  /** A child's allergies, medical and custody notes, for kids staff. */
+  care?: ChildCare | null;
   /** Still in: they leave only with an adult allowed to take them. */
   leave?: { childId: string; name: string };
   /** Scanned again at the same event: they may be leaving, or coming back. */
@@ -180,7 +182,10 @@ function Kiosk({ event }: { event: ChurchEvent }) {
     working.current = true;
     setBusy(true);
     try {
-      await call('nxtgenPickUp', { params, body: { ...adult, childIds: [leaving.childId] } });
+      await call('nxtgenPickUp', {
+        params,
+        body: { ...adult, childIds: [leaving.childId], stationLabel: readStation() || undefined },
+      });
       play('out');
       setResult({ tone: 'good', title: 'Checked out', name: leaving.name });
       setLeaving(null);
@@ -224,16 +229,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
       working.current = true;
       setBusy(true);
       try {
-        const done = await call<
-          {
-            attendanceId: string;
-            displayName: string;
-            checkedInAt: string;
-            volunteerRole: string | null;
-            streak: number;
-          },
-          'checkIn'
-        >('checkIn', {
+        const done = await call<CheckInResult, 'checkIn'>('checkIn', {
           params: { id: event.id },
           body: { ...scan, stationLabel: readStation() || undefined },
           idempotencyKey: key,
@@ -246,6 +242,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
           detail: time(done.checkedInAt),
           streak: done.streak,
           undo: done.attendanceId,
+          care: done.care,
         });
 
         void queryClient.invalidateQueries({ queryKey: ['getEvent'] });
@@ -314,6 +311,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
   };
 
   useStation(!result && !busy);
+  const online = useHeartbeat(event.id, () => readStation() || undefined);
   useSendSaved(event.id, () => readStation() || undefined, {
     sent: () => setWaiting((n) => Math.max(0, n - 1)),
     refused: (name, title) => setUnsent((list) => [...list, { name, title }]),
@@ -383,6 +381,10 @@ function Kiosk({ event }: { event: ChurchEvent }) {
               {waiting} saved on this device, waiting for the signal
             </p>
           )}
+          <p className={`station-line ${online ? 'good' : 'warn'}`} role="status">
+            {online ? 'Connected' : 'No signal: scans are saved here'}
+            {lastSync() && ` · last sent ${time(lastSync()!)}`}
+          </p>
         </div>
         {event.phoneCheckin && <PhoneQrButton eventId={event.id} />}
         <Link className="button close-scanner" to={`/events/${event.id}`}>
@@ -433,6 +435,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
               Now scan the ID card of the parent, guardian or an adult they authorized, such as an older
               sibling.
             </p>
+            {may('nxtgen.checkin') && <LeavingCare eventId={event.id} childId={leaving.childId} />}
             <Pickers
               eventId={event.id}
               childId={leaving.childId}
@@ -555,6 +558,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
             {result.name && <p className="result-name">{result.name}</p>}
             {result.detail && <p>{result.detail}</p>}
             <StreakNote streak={result.streak} />
+            {result.care && <CareNote care={result.care} />}
             {!result.retry && !result.leave && (
               <Countdown key={result.undo ?? result.title} ms={waitFor(result)} />
             )}
@@ -791,4 +795,31 @@ function Pickers({
       }
     </Loaded>
   );
+}
+
+/** What staff must know about a child. Custody notes first: they decide who may take them. */
+function CareNote({ care }: { care: ChildCare }) {
+  return (
+    <dl className="care-note">
+      {(
+        [
+          ['Custody', care.custody],
+          ['Allergies', care.allergies],
+          ['Medical', care.medical],
+        ] as const
+      )
+        .filter(([, text]) => text)
+        .map(([label, text]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+    </dl>
+  );
+}
+
+function LeavingCare({ eventId, childId }: { eventId: string; childId: string }) {
+  const care = useApi<ChildCare | null>('kidCare', { id: eventId, childId }).data;
+  return care ? <CareNote care={care} /> : null;
 }

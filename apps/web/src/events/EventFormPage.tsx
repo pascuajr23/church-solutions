@@ -1,5 +1,12 @@
 import './events.css';
-import { type ChurchEvent, type LifeStage, REPEATS, type Repeats } from '@church/api-contract';
+import {
+  type ChurchEvent,
+  type Location,
+  type EventTemplate,
+  type LifeStage,
+  REPEATS,
+  type Repeats,
+} from '@church/api-contract';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { type ApiError, chosenPlace, useAction, useApi } from '../api';
@@ -22,6 +29,7 @@ export function EventFormPage() {
   if (!kind) return <p>You may not make events.</p>;
   return (
     <>
+      <Templates />
       {kinds.length > 1 && (
         <fieldset className="kind-picker">
           <legend>What kind of event?</legend>
@@ -46,6 +54,101 @@ export function EventFormPage() {
         <EventForm key={kind.key} kind={kind.kind} title={kind.title} />
       )}
     </>
+  );
+}
+/** Sets a room or a limit on every ticked session at once, such as breakouts that share one room. */
+function SessionsBar({
+  count,
+  rooms,
+  onApply,
+  onClear,
+}: {
+  count: number;
+  rooms: Location[];
+  onApply: (part: { locationId?: string; capacity?: string }) => void;
+  onClear: () => void;
+}) {
+  const [room, setRoom] = useState<string | null>(null);
+  const [capacity, setCapacity] = useState('');
+  return (
+    <fieldset className="sessions-bar">
+      <legend>
+        {count} {count === 1 ? 'session' : 'sessions'} ticked
+      </legend>
+      <div className="pair">
+        <div className="field">
+          <label htmlFor="bulk-room">Room</label>
+          <select
+            id="bulk-room"
+            value={room ?? 'keep'}
+            onChange={(e) => setRoom(e.target.value === 'keep' ? null : e.target.value)}
+          >
+            <option value="keep">Leave as it is</option>
+            <option value="">Same as the event</option>
+            {rooms.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="bulk-capacity">Places</label>
+          <input
+            id="bulk-capacity"
+            type="number"
+            min={1}
+            max={100000}
+            placeholder="Leave as it is"
+            value={capacity}
+            onChange={(e) => setCapacity(e.target.value)}
+          />
+        </div>
+      </div>
+      <div className="actions">
+        <button
+          type="button"
+          className="primary"
+          disabled={room === null && !capacity}
+          onClick={() =>
+            onApply({ ...(room !== null && { locationId: room }), ...(capacity && { capacity }) })
+          }
+        >
+          Apply to {count}
+        </button>
+        <button type="button" onClick={onClear}>
+          Untick all
+        </button>
+      </div>
+    </fieldset>
+  );
+}
+
+/** Events kept as templates: each opens the form filled in from it, as Copy does. */
+function Templates() {
+  const templates = useApi<EventTemplate[]>('eventTemplates').data ?? [];
+  if (!templates.length) return null;
+  const places = new Set(templates.map((t) => t.branchName)).size > 1;
+  return (
+    <section className="panel">
+      <h2>Start from a template</h2>
+      <p className="hint">Opens the form filled in from it. Pick the new dates, then create.</p>
+      <div className="actions">
+        {templates.map((t) => (
+          <Link
+            key={t.id}
+            className="button"
+            to={`/events/new?copy=${t.id}`}
+            title={
+              t.recurring ? 'Weekly' : `${t.sessionCount} ${t.sessionCount === 1 ? 'session' : 'sessions'}`
+            }
+          >
+            {t.name}
+            {places && ` · ${t.branchName}`}
+          </Link>
+        ))}
+      </div>
+    </section>
   );
 }
 /** One form for every kind: the picker only changes which fields show. */
@@ -268,6 +371,9 @@ interface Session {
   /** As in the inputs, in Manila time. */
   startsAt: string;
   endsAt: string;
+  /** Empty follows the event. */
+  locationId: string;
+  capacity: string;
 }
 const nextDay = (value: string) => value && addDays(value.slice(0, 10), 1) + value.slice(10);
 
@@ -296,9 +402,12 @@ function EventForm({
         name: s.name ?? '',
         startsAt: toInput(s.startsAt),
         endsAt: toInput(s.endsAt),
-      })) ?? [{ key: 0, name: '', startsAt: '', endsAt: '' }],
+        locationId: s.locationId ?? '',
+        capacity: s.capacity ? String(s.capacity) : '',
+      })) ?? [{ key: 0, name: '', startsAt: '', endsAt: '', locationId: '', capacity: '' }],
   );
-  const [closes, setCloses] = useState(from?.regClosesAt ? toInput(from.regClosesAt) : '');
+  // A copy follows its new first session, unless another closing time is chosen.
+  const [closes, setCloses] = useState(!copy && from?.regClosesAt ? toInput(from.regClosesAt) : '');
   const create = useAction<'createEvent', { id: string }>(
     'createEvent',
     ({ id }) => void navigate(`/events/${id}`),
@@ -324,6 +433,19 @@ function EventForm({
     setRows(rows.map((r) => (r.key === key ? { ...r, ...part } : r)));
   const add = (row: Omit<Session, 'key'>) => setRows([...rows, { ...row, key: nextKey.current++ }]);
   const last = rows.at(-1)!;
+  const [ticked, setTicked] = useState<Set<number>>(new Set());
+  // Rooms the server lets this person book, and any a session already has.
+  const rooms = (useApi<Location[]>('listLocations').data ?? []).filter(
+    (l) => l.isActive || rows.some((r) => r.locationId === l.id),
+  );
+  /** Every session keeps its length and the time between them. */
+  const moveAll = (value: string) => {
+    const by = Date.parse(fromInput(value)) - Date.parse(fromInput(firstStart));
+    if (!by) return;
+    const shift = (v: string) => (v ? toInput(new Date(Date.parse(fromInput(v)) + by).toISOString()) : v);
+    setRows(rows.map((r) => ({ ...r, startsAt: shift(r.startsAt), endsAt: shift(r.endsAt) })));
+    setCloses(shift(closes));
+  };
   /** Starts when the last one ends and is just as long. */
   const addAfter = () => {
     const end = fromInput(last.endsAt);
@@ -332,6 +454,8 @@ function EventForm({
       name: '',
       startsAt: length > 0 ? last.endsAt : '',
       endsAt: length > 0 ? toInput(new Date(Date.parse(end) + length).toISOString()) : '',
+      locationId: last.locationId,
+      capacity: last.capacity,
     });
   };
 
@@ -349,6 +473,8 @@ function EventForm({
         name: r.name,
         startsAt: fromInput(r.startsAt),
         endsAt: fromInput(r.endsAt),
+        locationId: r.locationId || null,
+        capacity: r.capacity ? Number(r.capacity) : null,
       })),
       regOpensAt: fromInput(text('regOpensAt')),
       regClosesAt: fromInput(closes || firstStart),
@@ -382,7 +508,8 @@ function EventForm({
                   name="regOpensAt"
                   type="datetime-local"
                   defaultValue={toInput(
-                    from?.regOpensAt ?? new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString(),
+                    (!copy && from?.regOpensAt) ||
+                      new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString(),
                   )}
                   required
                   error={error}
@@ -472,6 +599,16 @@ function EventForm({
           <p className="hint">
             Manila time.{rows.length > 1 && ' People register once and check in at every session.'}
           </p>
+          {rows.length > 1 && firstStart && (
+            <Field
+              label={copy ? 'New first session starts' : 'Move every session so the first starts'}
+              name="moveAll"
+              type="datetime-local"
+              value={firstStart}
+              onChange={(e) => e.target.value && moveAll(e.target.value)}
+              hint="All sessions move together, keeping their times and length."
+            />
+          )}
           {rows.map((row, i) => (
             <fieldset key={row.key}>
               {rows.length > 1 && (
@@ -521,15 +658,69 @@ function EventForm({
                   error={error}
                 />
               </div>
+              {rows.length > 1 && (
+                <div className="pair">
+                  <div className="field">
+                    <label htmlFor={`room-${row.key}`}>Room (optional)</label>
+                    <select
+                      id={`room-${row.key}`}
+                      value={row.locationId}
+                      onChange={(e) => change(row.key, { locationId: e.target.value })}
+                    >
+                      <option value="">Same as the event</option>
+                      {rooms.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <Field
+                    label="Places (optional)"
+                    name={`sessions.${i}.capacity`}
+                    type="number"
+                    min={1}
+                    max={100000}
+                    value={row.capacity}
+                    onChange={(e) => change(row.key, { capacity: e.target.value })}
+                    hint="Who may check in to it"
+                    error={error}
+                  />
+                </div>
+              )}
+              {rows.length > 2 && (
+                <label className="tick">
+                  <input
+                    type="checkbox"
+                    checked={ticked.has(row.key)}
+                    onChange={(e) => {
+                      const next = new Set(ticked);
+                      if (e.target.checked) next.add(row.key);
+                      else next.delete(row.key);
+                      setTicked(next);
+                    }}
+                  />
+                  Change with others
+                </label>
+              )}
             </fieldset>
           ))}
+          {ticked.size > 0 && (
+            <SessionsBar
+              count={ticked.size}
+              rooms={rooms}
+              onApply={(part) => {
+                setRows(rows.map((r) => (ticked.has(r.key) ? { ...r, ...part } : r)));
+                setTicked(new Set());
+              }}
+              onClear={() => setTicked(new Set())}
+            />
+          )}
           <div className="actions">
             <button
               type="button"
               disabled={rows.length >= 50}
-              onClick={() =>
-                add({ name: last.name, startsAt: nextDay(last.startsAt), endsAt: nextDay(last.endsAt) })
-              }
+              onClick={() => add({ ...last, startsAt: nextDay(last.startsAt), endsAt: nextDay(last.endsAt) })}
             >
               Same time, next day
             </button>

@@ -39,6 +39,10 @@ export function reportValues(
     not_attended: String(totals?.notAttended ?? ''),
     attendance_percent: totals ? `${totals.attendancePercent}%` : '',
     volunteers: String(new Set(volunteers.map((v) => v.attendeeId)).size),
+    kids_checked_in: String(totals?.kids?.children ?? ''),
+    kids_picked_up: String(totals?.kids?.pickedUp ?? ''),
+    kids_turned_away: String(totals?.kids?.refused ?? ''),
+    kids_ratio_breaches: String(totals?.kids?.breaches ?? ''),
     prepared_by: by,
     printed_on: longDate(new Date().toISOString()),
   };
@@ -86,6 +90,10 @@ export function EventReportPage() {
                   ['Registered, did not come', v.not_attended],
                   ['Attendance', v.attendance_percent],
                   ['Volunteers', v.volunteers],
+                  ['Children in kids rooms', v.kids_checked_in],
+                  ['Children picked up', v.kids_picked_up],
+                  ['Pickups turned away', v.kids_turned_away],
+                  ['Kids ratio breaches', v.kids_ratio_breaches],
                 ] as const
               )
                 .filter(([, n]) => n !== '')

@@ -12,8 +12,6 @@ export function MinistriesPanel({ person }: { person: AttendeeDetail }) {
   const [choices, setChoices] = useState<MinistrySummary[] | null>(null);
   const mine = (useApi<MinistrySummary[]>('listMinistries').data ?? [])
     .filter((m) => m.canEdit)
-    // Every satellite has ministries with the same names.
-    .map((m) => (several ? { ...m, name: `${m.name} (${m.branchName})` } : m))
     .sort((a, b) => Number(b.branchId === person.branchId) - Number(a.branchId === person.branchId));
   const others = mine.filter((m) => !person.ministries.some((x) => x.id === m.id));
   const active = person.status === 'active';
@@ -28,7 +26,10 @@ export function MinistriesPanel({ person }: { person: AttendeeDetail }) {
               <li key={m.id}>
                 <div>
                   {editable ? (
-                    <Link to={`/satellite/ministries/${m.id}`}>{editable.name}</Link>
+                    <Link to={`/satellite/ministries/${m.id}`}>
+                      {editable.name}
+                      {several && `, ${editable.branchName}`}
+                    </Link>
                   ) : (
                     <strong>{m.name}</strong>
                   )}

@@ -31,9 +31,14 @@ export const isMinor = (birthDate: string | null) => birthDate !== null && ageOn
 /** SQL: when person `a` last came to a D-group meeting, or null when nobody ever wrote that down. */
 export const lastDgroup = (a: string) => `(SELECT max(dm.met_at) FROM dgroup_meeting_people dp
   JOIN dgroup_meetings dm ON dm.id = dp.meeting_id WHERE dp.attendee_id = ${a}.id AND dm.met_at <= now())`;
-/** SQL: person `a` has not come to a D-group for as many months as their own satellite allows. Never counts too. */
-export const dgroupLate = (a: string) => `COALESCE(${lastDgroup(a)} < now() - make_interval(months =>
-  (SELECT db.dgroup_warning_months FROM branches db WHERE db.id = ${a}.branch_id)), true)`;
+/**
+ * SQL: person `a` missed the last 2 meetings of their D-group, or has not come to one for as many months as their own
+ * satellite allows. Never counts too. Flags them when they are assigned to serve.
+ */
+export const dgroupLate = (
+  a: string,
+) => `(${missedDgroup(a, 2)} OR COALESCE(${lastDgroup(a)} < now() - make_interval(months =>
+  (SELECT db.dgroup_warning_months FROM branches db WHERE db.id = ${a}.branch_id)), true))`;
 
 /** SQL: when person `a` came to a weekly service, as a check-in or a child dropped off. */
 const cameToServices = (
@@ -49,10 +54,11 @@ export const missedServices = (a: string) => `(${a}.status = 'active'
 /** SQL: person `a` was not at the last 3 meetings of their D-group since they joined it. */
 export const missedDgroup = (
   a: string,
+  meetings = 3,
 ) => `(${a}.status = 'active' AND EXISTS (SELECT 1 FROM dgroup_members dm WHERE dm.attendee_id = ${a}.id AND (
   SELECT count(*) FROM (SELECT t.id FROM dgroup_meetings t WHERE t.dgroup_id = dm.dgroup_id AND t.met_at >= dm.joined_at AND t.met_at <= now()
-    ORDER BY t.met_at DESC LIMIT 3) last
-  WHERE NOT EXISTS (SELECT 1 FROM dgroup_meeting_people p WHERE p.meeting_id = last.id AND p.attendee_id = ${a}.id)) = 3))`;
+    ORDER BY t.met_at DESC LIMIT ${meetings}) last
+  WHERE NOT EXISTS (SELECT 1 FROM dgroup_meeting_people p WHERE p.meeting_id = last.id AND p.attendee_id = ${a}.id)) = ${meetings}))`;
 
 /**
  * SQL for people `a` with every word in their name, or with this Church ID or phone number. Adds its values to params.

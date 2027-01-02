@@ -77,12 +77,15 @@ Only on your own computer, with a local PostgreSQL 17. In `apps/api`, after `pnp
 1. `DATABASE_URL=postgresql://postgres@127.0.0.1:5432/church_load node load/seed.mjs` makes 141 satellites and 300,000 people. It takes one to two minutes.
 2. Start the API on it: `DATABASE_URL=postgresql://church_app:app-test@127.0.0.1:5432/church_load APP_SECRET=any-32-characters-or-more-for-local-use node dist/src/main.js`
 3. `DATABASE_URL=postgresql://postgres@127.0.0.1:5432/church_load node load/run.mjs --users 100 --seconds 30`
+4. Before each release, the Sunday peak: `DATABASE_URL=postgresql://postgres@127.0.0.1:5432/church_load node load/run.mjs --sunday --users 400 --think 3000 --seconds 60`. It puts every satellite's morning service on now and scans at all of them at once. It prints PASS or FAIL against the marks (scans answered within 1 s and pages within 1.5 s for 95 in 100, under 1% errors) and exits with 1 on a fail. Do not release on a fail. Change a mark with `--scan-p95`, `--page-p95` or `--max-errors`.
 
 Measured on 1 January 2027 on one Mac, with 141 satellites, 300,000 people and 95,000 volunteers:
 
 - 100 users without a pause between requests: 257 requests a second, no errors.
 - 400 users who pause 3 seconds: most pages answered in 7 to 20 ms, one dropped connection.
 - The app used about 200 MB of memory.
+
+Sunday peak on 2 January 2027, same Mac: 400 users who pause up to 3 seconds, 255 requests a second, scans 209 ms and pages 606 ms at p95, no errors: PASS. This is the server's own time. From the Philippines, add the trip to the US servers (about 0.35 s a request today), until there is a server in the Philippines.
 
 The live server is slower and shared with other services, so measure again before many satellites join.
 
@@ -106,6 +109,17 @@ Send the public domain to `BIND_ADDRESS:PORT` over HTTPS. The camera only works 
 - Ministry heads can make events. Make someone a head on their page under People, or on the ministry's page.
 - The home page shows the About the church text from System settings.
 - Roles that administrators renamed or made themselves do not get the new D-group permissions. Add them under System settings, Roles.
+
+## Messages: email, texts and notices
+
+- **What goes out.** In-app notices freely. Email only for password links and the reports to pastors and administrators (Gmail allows 500 a day). Texts only two kinds, never bulk: one thank-you to each adult first-timer 3 hours to 3 days after they check in, between 9 AM and 8 PM Manila; and the password link, when someone asks for the reset email a third time in a day without setting one. Every text is plain and fits one SMS unit (160 characters).
+- **Settings.** `PHILSMS_TOKEN` and `PHILSMS_SENDER` in `.env`, then `docker compose up -d`. Quote the token: it has a `|`. PhilSMS refuses every text until the telcos approve the sender ID (2–3 days after applying). `SMS_DAILY_LIMIT` (30) caps texts a Manila day.
+- **Units.** System administrators see the SMS units left on System status, which turns Degraded under 100 units. Top up in the PhilSMS dashboard.
+- **Message log.** Settings, Message log: every email, text and notice, sent, failed or opted out. Sign-in links are never kept. Rows older than a year are deleted each day; an erased person's rows lose their name, number and text.
+- **Missing D-group meetings.** After 2 missed meetings the leader gets a notice and marks the member reached on My D-group. If the leader cannot get notices, or has not reached them within a month, the member appears on the Care page under Who needs a call.
+- **To call.** A notice that reaches nobody (no account, or notices off) appears for two weeks under To call on the Care page, with the person's number, until someone marks them called.
+- **Opting out.** Everything but password emails can be turned off: by the person on My account, by anyone who manages people on the person's record, by replying STOP to a text (read from PhilSMS every 15 minutes), or with the Stop link in a report email, which is also the mail app's own Unsubscribe.
+- **Privacy notice.** The standard notice describes all of this. If the church uses its own notice in Settings, add the same, raise its version so people are asked again, and keep the two in step.
 
 ## Before an event
 

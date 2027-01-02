@@ -2,7 +2,7 @@ import './events.css';
 import type { ChurchEvent } from '@church/api-contract';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useParams } from 'react-router';
-import { useApi } from '../api';
+import { useAction, useApi } from '../api';
 import { Split } from '../components/Split';
 import { ChartIcon, CheckCircleIcon, ClipboardIcon, GroupIcon, InfoIcon } from '../components/icons';
 import { Bone, Loaded, Status } from '../components/ui';
@@ -125,9 +125,12 @@ function Details({ event }: { event: ChurchEvent }) {
             <>
               <EditLink event={event} />
               {event.kind !== 'dgroup' && (
-                <Link className="button" to={`/events/new?copy=${event.id}`}>
-                  Copy
-                </Link>
+                <>
+                  <Link className="button" to={`/events/new?copy=${event.id}`}>
+                    Copy
+                  </Link>
+                  <TemplateButton event={event} />
+                </>
               )}
               <EventActions event={event} only={['publish']} />
             </>
@@ -232,3 +235,18 @@ const EditLink = ({ event }: { event: ChurchEvent }) =>
       Edit
     </Link>
   );
+
+/** Kept as a template, it is offered under "Start from a template" when someone makes an event. */
+function TemplateButton({ event }: { event: ChurchEvent }) {
+  const set = useAction('setEventTemplate');
+  return (
+    <button
+      aria-pressed={event.template}
+      disabled={set.isPending}
+      title={event.template ? 'Offered when making a new event' : undefined}
+      onClick={() => set.mutate({ params: { id: event.id }, body: { template: !event.template } })}
+    >
+      {event.template ? 'Template ✓' : 'Keep as template'}
+    </button>
+  );
+}

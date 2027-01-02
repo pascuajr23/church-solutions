@@ -7,6 +7,7 @@ import { audit } from '../lib/audit.js';
 import { CONFIG, type Config } from '../lib/config.js';
 import { ageGroup, byAge } from '../lib/age.js';
 import { toCsv } from '../lib/csv.js';
+import { NxtgenService } from '../nxtgen/nxtgen.service.js';
 import { Db, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
 import type { Ctx } from '../lib/route.js';
@@ -52,6 +53,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(Db) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(NxtgenService) private readonly nxtgen: NxtgenService,
   ) {}
 
   onModuleInit() {
@@ -78,7 +80,9 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async dashboard(eventId: string): Promise<Dashboard> {
-    const [row] = await this.db.query<Omit<Dashboard, 'notAttended' | 'attendancePercent' | 'satellites'>>(
+    const [row] = await this.db.query<
+      Omit<Dashboard, 'notAttended' | 'attendancePercent' | 'satellites' | 'kids'>
+    >(
       `WITH reg AS (SELECT attendee_id FROM event_registrations WHERE event_id = $1 AND status = 'registered'),
             att AS (SELECT DISTINCT attendee_id FROM attendance_records WHERE event_id = $1 AND status = 'valid')
        SELECT (SELECT count(*)::int FROM reg) AS registered,
@@ -100,6 +104,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     return {
       ...row!,
       satellites: satellites.length > 1 ? satellites : [],
+      kids: await this.nxtgen.report(eventId),
       notAttended: registered - attendedRegistered,
       attendancePercent: registered ? Math.round((attendedRegistered / registered) * 1000) / 10 : 0,
     };
@@ -265,6 +270,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     return {
       eventName: event.name,
       ageGroups: byAge(groups),
+      kids: await this.nxtgen.report(eventId, sessionId),
       session: session
         ? {
             name: session.name,

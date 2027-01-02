@@ -51,9 +51,12 @@ export function OverviewTab({ event }: { event: ChurchEvent }) {
         <div>
           {manages && !over && <EventOptions event={event} />}
           {event.status === 'draft' ? (
-            <Banner tone="info">
-              Only people who manage this event see it now. Publish it to get its registration QR code.
-            </Banner>
+            <>
+              <Banner tone="info">
+                Only people who manage this event see it now. Publish it to get its registration QR code.
+              </Banner>
+              {manages && <SetupChecklist event={event} volunteers={may('volunteer.manage')} />}
+            </>
           ) : (
             <Share event={event} />
           )}
@@ -251,6 +254,36 @@ function Share({ event }: { event: ChurchEvent }) {
           </a>
         </p>
       )}
+    </section>
+  );
+}
+
+/** What a draft still needs before it is published. Nothing here blocks publishing. */
+function SetupChecklist({ event, volunteers }: { event: ChurchEvent; volunteers: boolean }) {
+  const now = new Date().toISOString();
+  const items = [
+    { done: event.startsAt > now, label: 'Every session is still ahead' },
+    { done: !!(event.locationText || event.locationId), label: 'A place' },
+    { done: !!event.description, label: 'A description' },
+    { done: !!event.bannerVersion, label: 'A banner photo' },
+    ...(event.registration
+      ? [{ done: !!event.regClosesAt && event.regClosesAt > now, label: 'Registration closes after today' }]
+      : []),
+    ...(volunteers ? [{ done: event.volunteerCount > 0, label: 'Volunteers on the dates' }] : []),
+  ];
+  const left = items.filter((i) => !i.done).length;
+  return (
+    <section className="panel">
+      <h2>Before you publish</h2>
+      <p className="hint">{left ? `${left} of ${items.length} still to do.` : 'Everything is ready.'}</p>
+      <ul>
+        {items.map((i) => (
+          <li key={i.label}>
+            <span aria-hidden="true">{i.done ? '✓' : '○'}</span> {i.label}
+            <span className="visually-hidden">{i.done ? ', done' : ', still to do'}</span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

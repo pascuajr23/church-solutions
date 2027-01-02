@@ -244,22 +244,24 @@ export function takenTimes(
   except: string | null = null,
 ) {
   return q<Booking>(
-    `SELECT e.location_id, e.id AS event_id, CASE WHEN v.may_see THEN s.name END AS session_name, s.starts_at, s.ends_at,
+    `SELECT s.location_id, e.id AS event_id, CASE WHEN v.may_see THEN s.name END AS session_name, s.starts_at, s.ends_at,
          CASE WHEN v.may_see THEN e.name END AS event_name
-       FROM events e JOIN locations l ON l.id = e.location_id AND ($5::uuid[] IS NULL OR l.branch_id = ANY($5)) AND ($6::uuid IS NULL OR l.id = $6) CROSS JOIN LATERAL (
-         SELECT name, starts_at, ends_at FROM event_sessions WHERE event_id = e.id AND NOT e.recurring
+       FROM events e CROSS JOIN LATERAL (
+         -- A session in a room of its own books that room instead of the event's.
+         SELECT COALESCE(location_id, e.location_id) AS location_id, name, starts_at, ends_at FROM event_sessions WHERE event_id = e.id AND NOT e.recurring
          UNION ALL
-         SELECT w.name, (d::date + w.start_time) AT TIME ZONE e.timezone, (d::date + w.end_time) AT TIME ZONE e.timezone
+         SELECT e.location_id, w.name, (d::date + w.start_time) AT TIME ZONE e.timezone, (d::date + w.end_time) AT TIME ZONE e.timezone
          FROM weekly_times w
          CROSS JOIN generate_series(($1::timestamptz AT TIME ZONE e.timezone)::date, ($2::timestamptz AT TIME ZONE e.timezone)::date, interval '1 day') d
          WHERE w.event_id = e.id AND e.recurring AND held_on(w, d::date) AND d >= (e.created_at AT TIME ZONE e.timezone)::date
            AND NOT EXISTS (SELECT 1 FROM service_changes c WHERE c.weekly_time_id = w.id AND c.service_date = d::date)
          UNION ALL
-         SELECT w.name, c.starts_at, c.ends_at FROM service_changes c JOIN weekly_times w ON w.id = c.weekly_time_id
+         SELECT e.location_id, w.name, c.starts_at, c.ends_at FROM service_changes c JOIN weekly_times w ON w.id = c.weekly_time_id
          WHERE w.event_id = e.id AND c.starts_at IS NOT NULL) s
+       JOIN locations l ON l.id = s.location_id AND ($5::uuid[] IS NULL OR l.branch_id = ANY($5)) AND ($6::uuid IS NULL OR l.id = $6)
        CROSS JOIN LATERAL (SELECT e.status <> 'draft' OR e.branch_id = ANY($3) OR EXISTS (
          SELECT 1 FROM event_staff f WHERE f.event_id = e.id AND f.user_id = $4) AS may_see) v
-       WHERE e.location_id IS NOT NULL AND e.status IN ('draft', 'published', 'closed') AND s.starts_at < $2 AND s.ends_at > $1
+       WHERE e.status IN ('draft', 'published', 'closed') AND s.starts_at < $2 AND s.ends_at > $1
        UNION ALL
        SELECT c.location_id, NULL, s.topic, s.starts_at, s.ends_at, c.name
        FROM glc_sessions s JOIN glc_classes c ON c.id = s.class_id JOIN locations l ON l.id = c.location_id AND ($5::uuid[] IS NULL OR l.branch_id = ANY($5)) AND ($6::uuid IS NULL OR l.id = $6)

@@ -142,9 +142,13 @@ export function reportPdf(data: ReportData): Promise<Buffer> {
   y = doc.y + 24;
 
   // Headline figures from the Analytics page, for this satellite.
+  // Four to a row, so labels stay readable.
   const gap = 8;
-  const tileW = (INNER - gap * (data.tiles.length - 1)) / data.tiles.length;
-  data.tiles.forEach(([label, value], i) => {
+  const perRow = Math.min(4, data.tiles.length);
+  const tileW = (INNER - gap * (perRow - 1)) / perRow;
+  data.tiles.forEach(([label, value], n) => {
+    const i = n % perRow;
+    if (n && !i) y += 72 + gap;
     const x = M + i * (tileW + gap);
     card(x, y, tileW, 72);
     doc

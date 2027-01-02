@@ -10,6 +10,7 @@ import type {
   ReportTemplate,
   ReportTemplateFile,
   EventReminders,
+  EventTemplate,
 } from '@church/api-contract';
 import { notify } from '../lib/notify.js';
 import { type EventPlace, eventAccess, limitedEvents } from '../lib/access.js';
@@ -46,13 +47,14 @@ export const servesAt = (attendee: string) => `e.id IN (
 
 const SELECT = `SELECT e.id, event_code, e.name, e.kind, e.approval, e.fee::float AS fee, description, location_text, location_id, starts_at, ends_at, timezone, reg_opens_at, reg_closes_at, capacity, status,
     e.branch_id, b.name AS branch_name, b.kind AS branch_kind, checkin_opens_minutes_before, checkin_closes_minutes_after, version,
-    ${REGISTERED}, ${WEEKLY_TIMES}, ${BANNER}, ${LIFE_STAGE}, e.notice, ${iso('e.notice_at')} AS notice_at, recurring, e.registration, e.checkin, e.checkout, e.phone_checkin,
+    ${REGISTERED}, ${WEEKLY_TIMES}, ${BANNER}, ${LIFE_STAGE}, e.notice, ${iso('e.notice_at')} AS notice_at, recurring, e.template, e.registration, e.checkin, e.checkout, e.phone_checkin,
     (SELECT count(DISTINCT attendee_id)::int FROM attendance_records t WHERE t.event_id = e.id AND t.status = 'valid') AS checked_in_count,
     (SELECT count(DISTINCT v.attendee_id)::int FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id
      WHERE s.event_id = e.id AND (NOT e.recurring OR s.ends_at > now())) AS volunteer_count,
     COALESCE((SELECT json_agg(json_build_object('id', s.id, 'name', s.name, 'startsAt', ${iso('s.starts_at')}, 'endsAt', ${iso('s.ends_at')},
         'checkedInCount', (SELECT count(*) FROM attendance_records t WHERE t.session_id = s.id AND t.status = 'valid'),
-        'weeklyTimeId', s.weekly_time_id, 'serviceDate', s.service_date, 'movedFrom', (SELECT ${iso('(c.service_date + w.start_time) AT TIME ZONE e.timezone')}
+        'weeklyTimeId', s.weekly_time_id, 'serviceDate', s.service_date, 'locationId', s.location_id, 'capacity', s.capacity,
+        'locationName', (SELECT l.name FROM locations l WHERE l.id = s.location_id), 'movedFrom', (SELECT ${iso('(c.service_date + w.start_time) AT TIME ZONE e.timezone')}
           FROM service_changes c JOIN weekly_times w ON w.id = c.weekly_time_id
           WHERE c.weekly_time_id = s.weekly_time_id AND c.service_date = s.service_date)) ORDER BY s.starts_at, s.id)
       FROM event_sessions s WHERE s.event_id = e.id AND (NOT e.recurring OR s.ends_at > now() - interval '30 days')), '[]') AS sessions,
@@ -407,7 +409,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       if (body.copyFrom) await this.copyExtras(q, ctx, body.copyFrom, id);
       await this.setLocation(q, id, body.locationId);
       await this.saveSessions(q, ctx, id, body.sessions);
-      await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2)', [id, ctx.actor.id]);
+      await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [
+        id,
+        ctx.actor.id,
+      ]);
       await this.keepInLimit(q, ctx, id);
       await audit(q, ctx, 'event.created', 'event', id, { after: body });
       return { id };
@@ -459,7 +464,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         body.startsAt,
         body.endsAt,
       ]);
-      await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2)', [id, ctx.actor.id]);
+      await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [
+        id,
+        ctx.actor.id,
+      ]);
       await audit(q, ctx, 'event.proposed', 'event', id, { after: { dgroupId, ...body } });
       return { id };
     });
@@ -612,11 +620,21 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     if (removed.some((r) => r.used)) throw new AppError('SESSION_IN_USE');
     for (const r of removed) if (r.told) await this.tellVolunteers(q, ctx, r.id, 'cancelled');
     await q('DELETE FROM event_sessions WHERE id = ANY($1)', [removed.map((r) => r.id)]);
+    // A room of its own has to be a listed room in use, or the one it already has.
+    const rooms = [...new Set(sessions.map((s) => s.locationId).filter((l): l is string => !!l))];
+    if (rooms.length) {
+      const [{ found }] = await q<{ found: number }>(
+        `SELECT count(*)::int AS found FROM locations l WHERE l.id = ANY($1)
+           AND (l.is_active OR EXISTS (SELECT 1 FROM event_sessions s WHERE s.event_id = $2 AND s.location_id = l.id))`,
+        [rooms, eventId],
+      );
+      if (found !== rooms.length) throw new AppError('NOT_FOUND');
+    }
     for (const s of sessions)
       await q(
-        `INSERT INTO event_sessions (id, event_id, name, starts_at, ends_at) VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (id) DO UPDATE SET name = $3, starts_at = $4, ends_at = $5`,
-        [s.id ?? uuidv7(), eventId, s.name, s.startsAt, s.endsAt],
+        `INSERT INTO event_sessions (id, event_id, name, starts_at, ends_at, location_id, capacity) VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (id) DO UPDATE SET name = $3, starts_at = $4, ends_at = $5, location_id = $6, capacity = $7`,
+        [s.id ?? uuidv7(), eventId, s.name, s.startsAt, s.endsAt, s.locationId ?? null, s.capacity ?? null],
       );
     for (const c of current) {
       const kept = sessions.find((s) => s.id === c.id);
@@ -639,6 +657,33 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       `INSERT INTO event_banners (event_id, image, type) SELECT $2, image, type FROM event_banners WHERE event_id = $1`,
       [from, id],
     );
+    // Reminders come along, and at the same place the people who run it; registrations, check-ins and who serves on which date stay behind.
+    await q(
+      `INSERT INTO event_reminders (id, event_id, title, body, image, type, public, created_by)
+       SELECT gen_random_uuid(), $2, title, body, image, type, public, $3 FROM event_reminders WHERE event_id = $1 ORDER BY created_at`,
+      [from, id, ctx.actor.id],
+    );
+    await q(
+      `INSERT INTO event_staff (event_id, user_id) SELECT $2, s.user_id FROM event_staff s JOIN users u ON u.id = s.user_id
+       WHERE s.event_id = $1 AND u.status = 'active'
+         AND (SELECT branch_id FROM events WHERE id = $1) = (SELECT branch_id FROM events WHERE id = $2) ON CONFLICT DO NOTHING`,
+      [from, id],
+    );
+    // Its own teams, with their people; a satellite's teams are there already.
+    for (const { id: team } of await q<{ id: string }>('SELECT id FROM volunteer_teams WHERE event_id = $1', [
+      from,
+    ])) {
+      const copy = uuidv7();
+      await q(
+        'INSERT INTO volunteer_teams (id, event_id, name, created_by) SELECT $2, $3, name, $4 FROM volunteer_teams WHERE id = $1',
+        [team, copy, id, ctx.actor.id],
+      );
+      await q(
+        `INSERT INTO volunteer_team_members (team_id, attendee_id, role) SELECT $2, m.attendee_id, m.role
+         FROM volunteer_team_members m JOIN attendees a ON a.id = m.attendee_id AND a.status = 'active' WHERE m.team_id = $1`,
+        [team, copy],
+      );
+    }
   }
 
   private async setStageAndNotice(
@@ -685,7 +730,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       await this.setLocation(q, id, body.locationId);
       await this.saveWeeklyTimes(q, ctx, id, body.weeklyTimes);
       await this.planAhead(q, [id]);
-      await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2)', [id, ctx.actor.id]);
+      await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [
+        id,
+        ctx.actor.id,
+      ]);
       await this.keepInLimit(q, ctx, id);
       await audit(q, ctx, 'event.created', 'event', id, { after: body });
       return { id };
@@ -1018,6 +1066,26 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       await this.keepInLimit(q, ctx, id);
       await audit(q, ctx, 'event.updated', 'event', id, { before, after: body });
     });
+  }
+
+  setTemplate(ctx: Ctx, id: string, template: boolean) {
+    return this.db.tx(async (q) => {
+      const rows = await q('UPDATE events SET template = $2 WHERE id = $1 RETURNING id', [id, template]);
+      if (!rows.length) throw new AppError('NOT_FOUND');
+      await audit(q, ctx, template ? 'event.template_kept' : 'event.template_dropped', 'event', id);
+    });
+  }
+
+  /** Templates at places where they may make events, and their own anywhere. D-group events are never offered. */
+  templates(ctx: Ctx) {
+    return this.db.query<EventTemplate>(
+      `SELECT e.id, e.name, e.kind, e.recurring, b.name AS branch_name,
+         (SELECT count(*)::int FROM event_sessions s WHERE s.event_id = e.id) AS session_count
+       FROM events e JOIN branches b ON b.id = e.branch_id
+       WHERE e.template AND e.kind <> 'dgroup' AND (e.branch_id = ANY($1) OR e.created_by = $2)
+       ORDER BY lower(b.name), lower(e.name) LIMIT 200`,
+      [ctx.actor.access.units('event.manage'), ctx.actor.id],
+    );
   }
 
   act(ctx: Ctx, id: string, action: Parsed<'eventAction'>['action']) {

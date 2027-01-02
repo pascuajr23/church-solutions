@@ -19,8 +19,11 @@ import { GlcClassPage } from './glc/GlcClassPage';
 import { MinistryPage } from './ministries/MinistryPage';
 import { AccountPage } from './pages/AccountPage';
 import { AttendeesPage } from './pages/AttendeesPage';
+import { StationsPage } from './pages/StationsPage';
+import { StatusPage } from './pages/StatusPage';
+import { DataQualityPage } from './pages/DataQualityPage';
 import { Layout } from './pages/Layout';
-import { LoginPage, SetPasswordPage } from './pages/LoginPages';
+import { LoginPage, SetPasswordPage, UnsubscribePage } from './pages/LoginPages';
 import { HerePage } from './events/PhoneCheckIn';
 import { LifeStagePage } from './events/LifeStagePage';
 import { RequireLogin } from './session';
@@ -65,6 +68,7 @@ export default function StaffApp() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/set-password" element={<SetPasswordPage />} />
+      <Route path="/unsubscribe" element={<UnsubscribePage />} />
       <Route
         path="/self-checkin/:id"
         element={
@@ -104,6 +108,9 @@ export default function StaffApp() {
         <Route path="/events/:id/guide" element={<EventGuidePage />} />
         <Route path="/events/:id/:tab?" element={<EventPage />} />
         <Route path="/attendees/:id?" element={<AttendeesPage />} />
+        <Route path="/data-quality" element={<DataQualityPage />} />
+        <Route path="/stations" element={<StationsPage />} />
+        <Route path="/status" element={<StatusPage />} />
         <Route path="/dgroups" element={<DgroupsPage />} />
         <Route path="/dgroups/:id" element={<DgroupPage />} />
         <Route path="/satellite/ministries/:id" element={<MinistryPage />} />

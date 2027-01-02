@@ -125,6 +125,8 @@ function AccountMenu({ heads }: { heads: boolean }) {
     ['/care', 'Prayer and care', can('care.manage')],
     ['/bookings', 'Room bookings', can('location.manage')],
     ['/analytics', 'Analytics', can('analytics.view')],
+    ['/stations', 'Stations', can('event.manage')],
+    ['/status', 'System status', me.permissions.length > 0],
     ['/satellite', 'Satellite settings', maySatellite(can) || heads],
     ['/system', can('role.manage') ? 'System settings' : 'Satellites', maySystem(can)],
   ];

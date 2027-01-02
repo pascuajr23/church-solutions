@@ -74,13 +74,23 @@ export function Profile() {
               </div>
               <div>
                 <dt>Birth date</dt>
-                <dd>{shortDate(p.birthDate)}</dd>
+                <dd>{p.birthDate ? shortDate(p.birthDate) : 'Not recorded'}</dd>
               </div>
               <div>
                 <dt>Satellite</dt>
                 <dd>{p.homeName}</dd>
               </div>
             </dl>
+            {(!p.phone || !p.email || !p.birthDate) && (
+              <Banner tone="info">
+                Your record is missing{' '}
+                {[!p.phone && 'a phone', !p.email && 'an email', !p.birthDate && 'your birth date']
+                  .filter(Boolean)
+                  .join(' and ')}
+                . {(!p.phone || !p.email) && 'Add them below so the church can reach you. '}
+                {!p.birthDate && 'For your birth date, ask at the church office.'}
+              </Banner>
+            )}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -142,6 +152,22 @@ function Child({ child }: { child: FamilyChild }) {
         <Banner tone="info">
           In {child.inRoom.room} at {child.inRoom.eventName} since {dateTime(child.inRoom.droppedAt)}.
         </Banner>
+      )}
+      {child.care && (
+        <dl className="care-note">
+          {child.care.allergies && (
+            <div>
+              <dt>Allergies</dt>
+              <dd>{child.care.allergies}</dd>
+            </div>
+          )}
+          {child.care.medical && (
+            <div>
+              <dt>Medical</dt>
+              <dd>{child.care.medical}</dd>
+            </div>
+          )}
+        </dl>
       )}
       <ul className="pickups">
         {child.pickups.map((p) => (

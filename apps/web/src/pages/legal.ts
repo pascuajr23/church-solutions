@@ -36,6 +36,9 @@ export const LEGAL: Record<LegalKey, Doc> = {
             'If you take part in them: your D-group and the meetings you attended, your GLC classes, attendance and finished requirements, and the ministries and dates you serve.',
             'If you have an account: your sign-in email, a scrambled form of your password that we cannot read, the roles you were given, and when you last signed in.',
             'A log of important actions, such as who changed a record. For some of them it also holds the internet address they came from.',
+            'How often you come to your D-group, worked out from its meetings: regular, new, back, slipping or away. When you miss meetings, your D-group leader is asked to reach you first; if they have not within a month, which pastor or Care Team member is calling you, and whether they reached you.',
+            'A log of the messages the system sent you or tried to: emails, text messages and notices in the app, with when, what about, and whether they went. Sign-in and password links are never kept in it.',
+            'Which messages you turned off.',
           ],
           'You give us most of this yourself when you register. Some of it is written down by people who serve, such as your D-group leader, a teacher or someone at the entrance.',
         ],
@@ -57,7 +60,9 @@ export const LEGAL: Record<LegalKey, Doc> = {
             'To plan who serves, and to tell volunteers about changes.',
             'To protect children, by asking a parent or guardian to agree.',
             'To keep the system safe, find mistakes and answer your requests.',
-            'To make totals and reports for church leaders.',
+            'To make totals and reports for church leaders, including how many first-timers come again and how many come back after time away.',
+            'To notice when you have not been at a service for three weeks or more, so that a pastor, the Care Team or your D-group leader can call or visit you.',
+            'To plan rest for volunteers who have served many weeks in a row.',
           ],
           'We do not sell your information. We do not use it for advertising, and no decision about you is made by a computer alone.',
         ],
@@ -75,12 +80,26 @@ export const LEGAL: Record<LegalKey, Doc> = {
         ],
       ],
       [
+        'How we contact you',
+        [
+          [
+            'Notices in the app, on your events page, about serving, your D-group, your family and your care requests.',
+            'Email, only for sign-in and password links, and for attendance reports sent to pastors and administrators.',
+            'Text messages, only two kinds: one thank-you after your first visit, if you are 18 or over and gave a Philippine mobile number; and a password link, if you asked for the password email three times in a day and still did not set one.',
+          ],
+          'If a notice cannot reach you, because you have no account or turned notices off, a pastor or the Care Team may call you about it instead.',
+          'We never send bulk texts or advertising, and we never sell or lend your number or email address.',
+          'Every message except password emails can be turned off: on My account under Messages I get, by replying STOP to a text, with the Stop link in a report email, or by asking someone who serves at your satellite. Password emails always go when you ask for one, as they are how you sign in.',
+        ],
+      ],
+      [
         'Who can see it',
         [
           [
             'People with a role at your own satellite, and only what that role needs. Someone at the entrance, for example, sees your name and not your contact details.',
             'Administrators of the hub your satellite belongs to, and of the whole church.',
-            'Your D-group leader, the head of a ministry you serve in, and the teacher of a GLC class you join.',
+            'Your D-group leader, the head of a ministry you serve in, and the teacher of a GLC class you join. Your D-group leader also sees how often you come to services, so they can care for you.',
+            'Your D-group leader, then the pastors and Care Team of your satellite, who see whether you are missing D-group meetings and who is caring for you.',
             'Another satellite, when you join an event, class or ministry there.',
             'Companies that run our technology, only on our instructions.',
             'Authorities, when the law requires it.',
@@ -90,7 +109,7 @@ export const LEGAL: Record<LegalKey, Doc> = {
       [
         'Where it is kept',
         [
-          'The records are in a database on a server run for the church. Encrypted connections protect them on the way. Copies of the database are made every hour, so that nothing is lost, and are also stored with Cloudflare R2, a storage service of Cloudflare, Inc. Cloudflare processes these copies for us. Sign-in links for staff accounts are emailed through Gmail, a service of Google LLC, which sees the email address, the name and the link.',
+          'The records are in a database on a server run for the church. Encrypted connections protect them on the way. Copies of the database are made every hour, so that nothing is lost, and are also stored with Cloudflare R2, a storage service of Cloudflare, Inc. Cloudflare processes these copies for us. Emails are sent through Gmail, a service of Google LLC, which sees the email address, the name and the message. Text messages are sent through PhilSMS, a Philippine text message service, which sees the mobile number and the message.',
           'These computers can be outside the Philippines, or outside the country where you live. The church stays responsible for your information wherever it is, and asks these companies to protect it by contract.',
         ],
       ],
@@ -98,7 +117,8 @@ export const LEGAL: Record<LegalKey, Doc> = {
         'How long we keep it',
         [
           'We keep your record while you take part in church life, and after that only as long as we need it for the purposes above or the law asks for it. You can ask us to erase it sooner.',
-          'When we erase a record, we remove your name and contact details and keep only totals that no longer point to you. Backup copies still hold the old details until they are deleted, normally within about five weeks. If we ever have to restore one, we erase your details again.',
+          'The message log is kept for one year. A number that replied STOP stays on the no-texts list until you turn texts back on.',
+          'When we erase a record, we remove your name and contact details, and the names and numbers in the message log, and keep only totals that no longer point to you. Backup copies still hold the old details until they are deleted, normally within about five weeks. If we ever have to restore one, we erase your details again.',
         ],
       ],
       [
@@ -247,7 +267,8 @@ export const LEGAL: Record<LegalKey, Doc> = {
             'Access: to see the information we have about you. Signed in, use Download my data on My account.',
             'Correction: to have mistakes fixed.',
             'Erasure or blocking: to have your information removed, or no longer used.',
-            'Objection: to say no to a use of your information, including one based on our legitimate interest.',
+            'Objection: to say no to a use of your information, including one based on our legitimate interest, such as a follow-up visit or a thank-you text.',
+            'No messages: to turn off texts, notices and report emails, on My account or by replying STOP. Password emails still go when you ask for one.',
             'Portability: to receive your information in a common electronic format.',
             'Taking back consent: at any time, as easily as you gave it.',
             'Damages: to be compensated if you were harmed by wrong, unlawful or unauthorised use of your information.',

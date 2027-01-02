@@ -5,11 +5,13 @@ import { audit } from './lib/audit.js';
 import { hashToken, newToken } from './lib/crypto.js';
 import { sendLink } from './lib/email.js';
 import { Db, uuidv7 } from './lib/db.js';
+import { logEmailsWith } from './lib/message-log.js';
 import { SYSTEM_ADMIN } from './seed.js';
 import { createTestAccounts, removeTestAccounts } from './test-accounts.js';
 
 const [command, ...args] = process.argv.slice(2);
 const db = new Db(process.env.DATABASE_URL ?? '');
+logEmailsWith(db.query);
 
 function usage(): never {
   console.error(`Usage:

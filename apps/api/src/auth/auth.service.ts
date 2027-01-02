@@ -1,3 +1,4 @@
+import { isMobile, passwordText, sendText } from '../lib/sms.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { LIMITS, type Me, type Parsed, type Permission, type Place } from '@church/api-contract';
 import { hash, verify } from '@node-rs/argon2';
@@ -324,10 +325,38 @@ export class AuthService {
       );
       if (!user) return null;
       await audit(q, { ip }, 'user.forgot_password', 'user', user.id);
-      return { name: user.fullName, token: await this.createLink(q, user.id, '1 hour') };
+      // The third ask in a day without setting a password: the email is likely not arriving, so the link goes by text too.
+      const [tries] = await q<{ n: number; phone: string | null; texted: boolean }>(
+        `SELECT (SELECT count(*)::int FROM audit_logs l WHERE l.action = 'user.forgot_password' AND l.entity_id = $1
+                   AND l.created_at > now() - interval '1 day'
+                   AND l.created_at > COALESCE((SELECT max(p.created_at) FROM audit_logs p
+                     WHERE p.action = 'user.password_set' AND p.entity_id = $1), '-infinity')) AS n,
+                (SELECT a.phone_normalized FROM users u JOIN attendees a ON a.id = u.attendee_id WHERE u.id = $2) AS phone,
+                EXISTS (SELECT 1 FROM message_log m WHERE m.user_id = $2 AND m.channel = 'sms' AND m.purpose = 'password_reset'
+                   AND m.created_at > now() - interval '1 day') AS texted`,
+        [user.id, user.id],
+      );
+      return {
+        userId: user.id,
+        name: user.fullName,
+        token: await this.createLink(q, user.id, '1 hour'),
+        phone: tries!.n >= 3 && !tries!.texted && isMobile(tries!.phone) ? tries!.phone : null,
+      };
     });
     // Not awaited, so the reply takes the same time whether or not the account exists.
-    if (token) void sendLink(email, token.name, token.token, '1 hour', true);
+    if (!token) return;
+    void sendLink(email, token.name, token.token, '1 hour', true);
+    if (token.phone)
+      void this.db
+        .tx((q) =>
+          sendText(q, {
+            purpose: 'password_reset',
+            phone: token.phone!,
+            userId: token.userId,
+            body: passwordText(`${process.env.APP_ORIGIN ?? ''}/set-password#${token.token}`),
+          }),
+        )
+        .catch((e) => console.error('password text failed:', (e as Error).message));
   }
 
   async setPassword(token: string, password: string, ip: string) {

@@ -1,10 +1,10 @@
-import type { HeadCount, ReportSummary } from '@church/api-contract';
+import type { HeadCount, KidsReport, ReportSummary } from '@church/api-contract';
 import { useEffect } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useApi } from '../api';
 import { timeRange } from '../components/When';
 import { Loaded } from '../components/ui';
-import { longDate } from '../lib';
+import { dateTime, longDate } from '../lib';
 import { useSettings } from '../session';
 
 /** One page for paper: how many came, boys and girls, and first-timers. The browser saves it as a PDF. */
@@ -100,6 +100,7 @@ function Summary({ id, s }: { id: string; s: ReportSummary }) {
           ))}
         </tbody>
       </table>
+      {s.kids && <KidsTable kids={s.kids} />}
       <p className="hint">
         First-timers said it was their first time when they signed up, and had not been checked in anywhere
         before. “Not recorded” are older records without male or female filled in.
@@ -119,3 +120,52 @@ const Row = ({ label, c }: { label: string; c: HeadCount }) => (
     </td>
   </tr>
 );
+
+/** Kids rooms at the service: head count, adults against the ratio, and how children left. */
+function KidsTable({ kids }: { kids: KidsReport }) {
+  return (
+    <>
+      <h2>Kids rooms</h2>
+      <dl className="report-figures">
+        {(
+          [
+            ['Children', kids.children],
+            ['Picked up', kids.pickedUp],
+            ['Checked out by staff', kids.released],
+            ['Turned away', kids.refused],
+            ['Ratio breaches', kids.breaches],
+          ] as const
+        ).map(([label, n]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{n}</dd>
+          </div>
+        ))}
+      </dl>
+      <table>
+        <thead>
+          <tr>
+            <th>Room</th>
+            <th>Session</th>
+            <th>Children</th>
+            <th>Adults</th>
+            <th>Ratio</th>
+          </tr>
+        </thead>
+        <tbody>
+          {kids.rooms.map((r) => (
+            <tr key={r.sessionStartsAt + r.room}>
+              <th scope="row">{r.room}</th>
+              <td data-label="Session">{dateTime(r.sessionStartsAt)}</td>
+              <td data-label="Children">{r.children}</td>
+              <td data-label="Adults">{r.adults ?? 'Not counted'}</td>
+              <td data-label="Ratio">
+                {r.perAdult ? `${r.perAdult} per adult${r.breach ? ', breached' : ''}` : 'No limit'}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}

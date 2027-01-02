@@ -16,10 +16,22 @@ const permission = z.enum(Object.keys(PERMISSIONS) as [Permission, ...Permission
 const count = z.number().int().min(0, 'Enter 0 or more').max(100_000, 'Too many');
 const code6 = z.string().regex(/^\d{6}$/, 'Enter the 6 digits');
 
+/**
+ * A Philippine mobile (0917 123 4567, +63 917 123 4567) or landline (02 8123 4567), or a number from abroad written
+ * with its + country code. Texts only ever go to Philippine mobiles.
+ */
+export const isValidPhone = (v: string) => {
+  if (!/^\+?[\d\s().-]+$/.test(v)) return false;
+  const digits = v.replace(/\D/g, '');
+  if (/^(0|63)?9\d{9}$/.test(digits)) return true; // mobile
+  if (/^(0|63)[2-8]\d{7,9}$/.test(digits)) return true; // landline with area code
+  return v.startsWith('+') && !digits.startsWith('63') && /^[1-9]\d{7,14}$/.test(digits);
+};
 export const phoneSchema = z
   .string()
   .trim()
-  .regex(/^\+?[\d\s()-]{7,20}$/, 'Enter a valid phone number');
+  .max(30)
+  .refine(isValidPhone, 'Enter a mobile number like 0917 123 4567, or +country code for abroad');
 
 const birthDate = z.iso
   .date('Enter a birth date')
@@ -53,6 +65,10 @@ const session = z
     name: optionalText(80),
     startsAt: z.iso.datetime(),
     endsAt: z.iso.datetime(),
+    /** A room of its own; empty follows the event. */
+    locationId: z.uuid().nullish(),
+    /** How many may check in to it; empty follows the event. */
+    capacity: z.number().int().min(1).max(100_000).nullish(),
   })
   .refine((s) => Date.parse(s.endsAt) > Date.parse(s.startsAt), {
     path: ['endsAt'],
@@ -207,6 +223,14 @@ export const schemas = {
   }),
   eraseAttendee: z.object({ churchId: text(40), reason }),
   mergeAttendee: z.object({ duplicateId: z.uuid() }),
+  notDuplicates: z.object({ firstId: z.uuid(), secondId: z.uuid() }),
+  /** Only empty fields are filled; the rest is left as it is. */
+  fillAttendee: z.object({
+    birthDate: birthDate.optional(),
+    sex: z.enum(['male', 'female']).optional(),
+    phone: phoneSchema.optional(),
+    email: email.optional(),
+  }),
   lifeStage: z.object({ name: text(60) }),
   setSex: z.object({ sex: z.enum(['male', 'female']) }),
   clientError: z.object({ message: z.string().trim().max(300), page: z.string().trim().max(200) }),
@@ -298,6 +322,7 @@ export const schemas = {
         error: 'Must be after the start',
       }),
   ]),
+  eventTemplate: z.object({ template: z.boolean() }),
   eventAction: z.object({ action: z.enum(['publish', 'close', 'reopen', 'cancel', 'archive']) }),
 
   assignVolunteer: z.object({
@@ -441,6 +466,8 @@ export const schemas = {
   decideJoin: z.object({ approve: z.boolean() }),
   saveTeam: z.object({
     name: text(80),
+    /** Kept for every event at the event's satellite, such as a music band, not only this one. */
+    shared: z.boolean().optional(),
     members: z.array(z.object({ attendeeId: z.uuid(), role: text(80) })).max(200),
   }),
   recordGlc: z.object({
@@ -529,8 +556,18 @@ export const schemas = {
       stationLabel: z.string().trim().max(60).optional(),
       overrideReason: reason.optional(),
       approvedBy: credential.optional(),
+      /** Saved on the device without a signal, and sent later: a refusal is kept for review. */
+      queuedAt: z.iso.datetime().optional(),
+      deviceId: z.uuid().optional(),
     })
     .refine((b) => !b.approvedBy || b.overrideReason, { path: ['overrideReason'], error: 'Give a reason' }),
+  stationHeartbeat: z.object({
+    deviceId: z.uuid(),
+    label: z.string().trim().max(60).optional(),
+    waiting: z.int().min(0).max(100_000),
+    lastSyncAt: z.iso.datetime().nullable(),
+    online: z.boolean(),
+  }),
   uploadReportTemplate: z.object({
     name: text(120),
     fileName: z
@@ -576,6 +613,18 @@ export const schemas = {
     phone: phoneSchema.nullish().or(z.literal('').transform(() => null)),
     email: email.nullish().or(z.literal('').transform(() => null)),
   }),
+  /** Which messages someone gets. Password emails always go, as they are how one signs in. */
+  myMessages: z.object({
+    texts: z.boolean().optional(),
+    notices: z.boolean().optional(),
+    reports: z.boolean().optional(),
+  }),
+  personMessages: z.object({
+    texts: z.boolean().optional(),
+    notices: z.boolean().optional(),
+    reports: z.boolean().optional(),
+  }),
+  assignCare: z.object({ userId: z.uuid().nullable() }),
   /** The full Church ID of the person who may pick the child up. */
   addPickup: z.object({ churchId: credential, relation: text(60) }),
   removePickup: z.object({ attendeeId: z.uuid() }),
@@ -593,6 +642,31 @@ export const schemas = {
     phoneCheckin: z.boolean().optional(),
   }),
   phoneCheckIn: z.object({ code: z.string().max(40) }),
+  kidRooms: z.object({
+    rooms: z
+      .array(
+        z
+          .object({
+            name: text(60),
+            capacity: z.int().min(1).max(500).nullable(),
+            /** Children for each adult, such as 4 for toddlers. */
+            perAdult: z.int().min(1).max(50).nullable(),
+            minAge: z.int().min(0).max(17).nullable(),
+            maxAge: z.int().min(0).max(17).nullable(),
+          })
+          .refine((r) => r.minAge === null || r.maxAge === null || r.minAge <= r.maxAge, {
+            path: ['maxAge'],
+            error: 'At least the youngest age',
+          }),
+      )
+      .max(30),
+  }),
+  roomAdults: z.object({ sessionId: z.uuid(), room: text(60), adults: z.int().min(0).max(100) }),
+  childCare: z.object({
+    allergies: z.string().trim().max(500).nullable(),
+    medical: z.string().trim().max(500).nullable(),
+    custody: z.string().trim().max(500).nullable(),
+  }),
   nxtgenDropOff: z.object({
     credential,
     /** Left out: the session held now. */
@@ -610,6 +684,8 @@ export const schemas = {
       /** A ministry head's scanned card: lets someone else take the child, or releases them with nobody named. */
       approvedBy: credential.optional(),
       overrideReason: reason.optional(),
+      /** The scanner's name, for the pickup log. */
+      stationLabel: z.string().trim().max(60).optional(),
     })
     .refine((b) => !(b.credential && b.adultId), {
       path: ['credential'],

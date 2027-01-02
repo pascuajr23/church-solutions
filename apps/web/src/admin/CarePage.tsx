@@ -5,6 +5,7 @@ import { PersonPicker } from '../components/PersonPicker';
 import { Banner, ErrorBanner, Headline, Loaded } from '../components/ui';
 import { shortDate } from '../lib';
 import { CARE_STATUS } from '../pages/MyThings';
+import { CareListSection, ToCallSection } from './CareListSection';
 import { CareFollowUps } from '../pages/person/CarePanel';
 import { useCan } from '../session';
 
@@ -20,6 +21,8 @@ export function CarePage() {
         Only the care team and pastors see these. The person is told when you pray or follow up, never your
         notes.
       </p>
+      <CareListSection />
+      <ToCallSection />
       <CareFollowUps />
       <LogForm />
       <label className="tick">

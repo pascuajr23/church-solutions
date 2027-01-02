@@ -69,6 +69,7 @@ test('register once, reuse the ID, check in, and get an accurate report', async 
     attendancePercent: 50,
     pendingRequests: 0,
     satellites: [],
+    kids: null,
   });
   const missing = ok(await minister.client.get(`/events/${second.id}/registrations?show=missing`)).items;
   assert.deepEqual(

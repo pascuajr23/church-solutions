@@ -1,6 +1,9 @@
 // Many people using a local copy at the same time. Fill the database with load/seed.mjs and start the API on it first.
 //   DATABASE_URL=postgresql://postgres@127.0.0.1:5432/church_load node load/run.mjs --users 100 --seconds 30
 // Each user sends the next request as soon as the last one is answered. --think 2000 waits up to that many ms in between.
+// Before each release: --sunday puts every satellite's morning service on now and sends the door scans to all of them
+// at once, then passes or fails on the marks (p95 in ms, errors in %); it exits with 1 on a fail.
+//   node load/run.mjs --sunday --users 400 --think 3000 --seconds 60
 import { createHash, randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import pg from 'pg';
@@ -12,6 +15,10 @@ const { values } = parseArgs({
     seconds: { type: 'string', default: '30' },
     think: { type: 'string', default: '0' },
     url: { type: 'string', default: 'http://127.0.0.1:3000' },
+    sunday: { type: 'boolean', default: false },
+    'scan-p95': { type: 'string', default: '1000' },
+    'page-p95': { type: 'string', default: '1500' },
+    'max-errors': { type: 'string', default: '1' },
   },
 });
 if (!['127.0.0.1', 'localhost'].includes(new URL(values.url).hostname)) {
@@ -45,9 +52,22 @@ const accounts = {
   glc: await some(16, 16),
   dgroup: await some(17, 17),
   door: await some(18, 21),
+  // Check-in Personnel only: registration staff do not scan at weekly services, which have no sign-up.
+  scanner: await some(20, 21),
+  // Finding someone by name needs checkin.by_name, which the registration desk has.
+  desk: await some(18, 19),
   hub: await Promise.all(Array.from({ length: HUBS }, (_, h) => signIn(90000 + h))),
   system: [await signIn(99999)],
 };
+// This Sunday's morning service of every satellite, moved to now, as numbered in seed.mjs.
+const SERVICE = 10_000;
+const morning = (s) => id(KIND.event, SERVICE + s * 3);
+if (values.sunday)
+  await db.query(
+    `UPDATE event_sessions SET starts_at = now() - interval '10 minutes', ends_at = now() + interval '110 minutes'
+     WHERE id = ANY($1)`,
+    [Array.from({ length: SATELLITES }, (_, s) => id(KIND.session, 1_000_000 + s * 3 * 100 + 13))],
+  );
 await db.end();
 
 const NAMES = ['Maria', 'Santos', 'Joshua Cruz', 'gra', 'Delos', 'Tan', 'Paolo Reyes', 'Bautista', 'vin'];
@@ -114,7 +134,7 @@ const MIX = [
   ],
   [
     3,
-    'door',
+    'desk',
     (a) =>
       get(
         '/events/:id/check-in-search',
@@ -144,7 +164,21 @@ const MIX = [
   ],
   [2, 'volunteer', () => get('/my/glc', '/my/glc')],
 ];
-const deck = MIX.flatMap(([times, who, what]) => Array(times).fill([who, what]));
+// A Sunday: most of it is the door, at every satellite at once, and people opening the app on their phones.
+const SUNDAY = [
+  [
+    40,
+    'scanner',
+    (a) =>
+      post('/events/:id/check-ins (Sunday)', `/events/${morning(Math.floor(a.number / 100))}/check-ins`, {
+        method: 'qr',
+        credential: card(1 + any(PEOPLE)),
+      }),
+  ],
+  [4, 'scanner', (a) => get('/events/:id (Sunday)', `/events/${morning(Math.floor(a.number / 100))}`)],
+  ...MIX,
+];
+const deck = (values.sunday ? SUNDAY : MIX).flatMap(([times, who, what]) => Array(times).fill([who, what]));
 /** Normal answers when a card is shown twice or a person is already registered. */
 const EXPECTED = ['ALREADY_REGISTERED', 'DUPLICATE_CHECKIN'];
 
@@ -206,6 +240,31 @@ const rows = [...results].map(([label, times]) => row(label, times)).sort((a, b)
 const all = [...results.values()].flat();
 console.table([...rows, row('ALL', all)]);
 const failed = [...problems.values()].flatMap((m) => [...m.values()]).reduce((a, b) => a + b, 0);
+const marks = () => {
+  const p95 = (rows) => Math.max(0, ...rows.map((r) => r.p95));
+  const scans = rows.filter((r) => r.route.includes('check-ins'));
+  const pages = rows.filter((r) => r.route.startsWith('GET'));
+  const errorRate = (failed / all.length) * 100;
+  return [
+    ['Scan answer, p95', p95(scans), Number(values['scan-p95']), 'ms'],
+    ['Page load, p95', p95(pages), Number(values['page-p95']), 'ms'],
+    ['Errors', Number(errorRate.toFixed(2)), Number(values['max-errors']), '%'],
+  ].map(([what, got, most, unit]) => ({
+    what,
+    got: `${got} ${unit}`,
+    mark: `${most} ${unit}`,
+    pass: got <= most,
+  }));
+};
 console.log(
   `${values.users} users, ${Math.round(all.length / seconds)} requests a second, ${failed} errors (${((failed / all.length) * 100).toFixed(2)}%). Times are in ms.`,
 );
+if (values.sunday) {
+  const result = marks();
+  console.table(result);
+  const passed = result.every((m) => m.pass);
+  console.log(
+    passed ? 'PASS: the Sunday peak is within every mark.' : 'FAIL: do not release until it passes.',
+  );
+  process.exit(passed ? 0 : 1);
+}

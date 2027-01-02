@@ -68,6 +68,28 @@ export class AttendeesController {
     return this.attendees.get(id);
   }
 
+  @Route('dataQuality')
+  quality(@Context() ctx: Ctx) {
+    return this.attendees.quality(ctx);
+  }
+
+  @Route('duplicatePairs')
+  pairs(@Context() ctx: Ctx) {
+    return this.attendees.duplicatePairs(ctx);
+  }
+
+  @Route('notDuplicates')
+  async notDuplicates(@Context() ctx: Ctx, @Body() body: Parsed<'notDuplicates'>) {
+    await this.attendees.notDuplicates(ctx, body.firstId, body.secondId);
+    return {};
+  }
+
+  @Route('fillAttendee')
+  async fill(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'fillAttendee'>) {
+    await this.attendees.fill(ctx, id, body);
+    return {};
+  }
+
   @Route('updateAttendee')
   async update(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'updateAttendee'>) {
     await this.attendees.update(ctx, id, body);

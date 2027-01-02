@@ -5,6 +5,7 @@ import { urlFor, useAction, useApi } from '../api';
 import { Dialog, ErrorBanner, Reason, Skeleton, Status } from '../components/ui';
 import { dateTime, fieldText, sessionLabel } from '../lib';
 import { InRooms } from './CheckoutPage';
+import { EventPickupLog } from './KidRooms';
 import { mayAt, SessionTabs } from './shared';
 
 const METHODS = {
@@ -48,7 +49,12 @@ export function AttendanceTab({ event }: { event: ChurchEvent }) {
     decide.mutate({ params: { ...params, requestId }, body: { approve } });
   return (
     <>
-      {event.checkout && may('nxtgen.checkin', 'checkin.perform') && <InRooms event={event} />}
+      {event.checkout && may('nxtgen.checkin', 'checkin.perform') && (
+        <>
+          <InRooms event={event} />
+          <EventPickupLog event={event} />
+        </>
+      )}
       <SessionTabs
         sessions={event.sessions}
         value={sessionId}

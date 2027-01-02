@@ -129,5 +129,5 @@ export const dgroupNote = (p: { lastDgroupAt?: string | null; dgroupLate?: boole
   !p.dgroupLate
     ? null
     : p.lastDgroupAt
-      ? `Has not been to a D-group since ${shortDate(p.lastDgroupAt)}`
+      ? `Missing D-group meetings: last came ${shortDate(p.lastDgroupAt)}`
       : 'No D-group meeting recorded';

@@ -29,6 +29,16 @@ Password links can be emailed through a Gmail account. Create an [app password](
 
 Without both, nothing is emailed and staff copy the link instead.
 
+For text messages, optional:
+
+| Variable          | Value                                                      |
+| ----------------- | ---------------------------------------------------------- |
+| `PHILSMS_TOKEN`   | The API token from the PhilSMS dashboard, in single quotes |
+| `PHILSMS_SENDER`  | The sender ID, once the telcos approved it (2–3 days)      |
+| `SMS_DAILY_LIMIT` | Texts a day at most, 30 if not set                         |
+
+Without the token and sender, no text is sent.
+
 ## Deploy
 
 The Compose stack in `infra/` runs the app, PostgreSQL and hourly backups. Copy `.env.example` to `infra/.env`, fill it in, then follow [runbooks/operations.md](runbooks/operations.md).

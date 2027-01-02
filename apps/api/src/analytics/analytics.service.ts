@@ -1,3 +1,4 @@
+import { unsubscribePost, unsubscribeUrl } from '../lib/unsubscribe.js';
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { Analytics, HeadCount, SatelliteReport } from '@church/api-contract';
 import { z } from 'zod';
@@ -34,9 +35,9 @@ const FIRST_TIMER = `a.first_visit AND e.branch_id = ANY($1) AND ${STAGE}`;
  * Who a satellite's report goes to: its pastors and administrators with an account. A role limited to a ministry, life
  * stage or location does not get the whole satellite's figures, nor does someone whose Analytics was taken away.
  */
-const RECIPIENTS = `SELECT DISTINCT u.full_name AS name, u.email FROM users u
+const RECIPIENTS = `SELECT DISTINCT u.id, u.full_name AS name, u.email FROM users u
   JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
-  WHERE u.status = 'active' AND ur.branch_id = b.id AND r.name IN ('Pastor', 'Satellite Administrator')
+  WHERE u.status = 'active' AND NOT u.reports_off AND ur.branch_id = b.id AND r.name IN ('Pastor', 'Satellite Administrator')
     AND num_nonnulls(ur.ministry_id, ur.life_stage_id, ur.location_id) = 0
     AND EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission = 'analytics.view')
     AND NOT EXISTS (SELECT 1 FROM user_exceptions x JOIN branch_tree t ON t.ancestor_id = x.branch_id AND t.descendant_id = b.id
@@ -79,7 +80,7 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
     const p = [places, since];
     const ps = [places, since, stage];
     const q = this.db.query;
-    const [totals, weekly, monthly, satellites, [growth], ages] = await Promise.all([
+    const [totals, weekly, monthly, satellites, [growth], [retention], ages] = await Promise.all([
       q<Analytics['totals']>(
         `SELECT
            (SELECT count(*)::int FROM attendees WHERE status = 'active' AND branch_id = ANY($1)) AS people,
@@ -152,6 +153,27 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
          FROM attendees a WHERE a.status = 'active' AND a.branch_id = ANY($1)`,
         p,
       ),
+      // Weekly services are not tracked. Retention: first-timers of the period (4 weeks back at least, so they had time)
+      // who came again within 8 weeks, to any event in a later week or to a D-group. Return: people who came back to
+      // their D-group after 7 weeks or more away from it.
+      q<Analytics['retention']>(
+        `WITH f AS (SELECT t.attendee_id, min(t.checked_in_at) AS first_at FROM attendance_records t
+                    JOIN attendees a ON a.id = t.attendee_id
+                    WHERE t.status = 'valid' AND a.first_visit AND a.status = 'active' AND a.branch_id = ANY($1)
+                    GROUP BY 1 HAVING min(t.checked_in_at) >= $2 AND min(t.checked_in_at) < now() - interval '28 days'),
+         d AS (SELECT p.attendee_id, t.met_at AS at FROM dgroup_meeting_people p JOIN dgroup_meetings t ON t.id = p.meeting_id
+               JOIN attendees a ON a.id = p.attendee_id WHERE a.status = 'active' AND a.branch_id = ANY($1) AND t.met_at <= now()),
+         r AS (SELECT DISTINCT d.attendee_id FROM d WHERE d.at >= $2
+               AND EXISTS (SELECT 1 FROM d e WHERE e.attendee_id = d.attendee_id AND e.at < d.at)
+               AND NOT EXISTS (SELECT 1 FROM d e WHERE e.attendee_id = d.attendee_id AND e.at < d.at AND e.at > d.at - interval '49 days'))
+         SELECT (SELECT count(*)::int FROM f) AS first_timers,
+           (SELECT count(*)::int FROM f WHERE
+              EXISTS (SELECT 1 FROM attendance_records t WHERE t.attendee_id = f.attendee_id AND t.status = 'valid'
+                AND t.checked_in_at >= date_trunc('week', f.first_at) + interval '1 week' AND t.checked_in_at < f.first_at + interval '8 weeks')
+              OR EXISTS (SELECT 1 FROM d WHERE d.attendee_id = f.attendee_id AND d.at > f.first_at AND d.at < f.first_at + interval '8 weeks')) AS stayed,
+           (SELECT count(*)::int FROM r) AS came_back`,
+        p,
+      ),
       q<HeadCount & { g: number }>(
         `WITH p AS (SELECT t.attendee_id, min(t.checked_in_at) AS first_in FROM attendance_records t JOIN events e ON e.id = t.event_id
                     WHERE t.status = 'valid' AND e.branch_id = ANY($1) AND ${STAGE} AND t.checked_in_at >= $2 GROUP BY 1)
@@ -167,6 +189,7 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
       months,
       totals: totals[0]!,
       growth: path,
+      retention: retention!,
       drifting,
       weekly,
       monthly,
@@ -231,6 +254,8 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
         ['First-timers', s?.firstTimers ?? 0],
         ['In a D-group', a.totals.dgroupMembers],
         ['Drifting away', a.drifting],
+        ['First-timers who came again', a.retention.stayed],
+        ['Back to their D-group', a.retention.cameBack],
       ],
       groups: [
         { name: 'Sunday services', gatherings: of(null) },
@@ -247,25 +272,36 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
 
   /** Emails the PDF to the satellite's pastors and administrators. Null when there is nobody to send it to. */
   private async send(id: string, at = new Date()) {
-    const to = await this.db.query<{ name: string; email: string }>(
+    const to = await this.db.query<{ id: string; name: string; email: string }>(
       `SELECT x.* FROM branches b, LATERAL (${RECIPIENTS}) x WHERE b.id = $1`,
       [id],
     );
     if (!to.length) return null;
     const data = await this.reportData(id, at);
-    const { subject, text, html } = reportEmail(data);
-    const sent = await sendEmail(
-      to.map((r) => r.email),
-      subject,
-      text,
-      {
-        html,
-        attachments: [
-          { filename: fileName(data), content: await reportPdf(data), contentType: 'application/pdf' },
-        ],
-      },
-    );
-    return sent ? to.map((r) => r.name) : false;
+    const pdf = await reportPdf(data);
+    // One email each, so each carries its own unsubscribe link.
+    const went: string[] = [];
+    for (const r of to) {
+      const stop = unsubscribeUrl(r.id);
+      const { subject, text, html } = reportEmail(data, stop);
+      const ok = await sendEmail(
+        r.email,
+        subject,
+        text,
+        {
+          html,
+          attachments: [{ filename: fileName(data), content: pdf, contentType: 'application/pdf' }],
+          // Gmail and other mail apps show their own Unsubscribe button from these, and it works in one click.
+          headers: {
+            'List-Unsubscribe': `<${unsubscribePost(r.id)}>`,
+            'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+          },
+        },
+        'report',
+      );
+      if (ok) went.push(r.name);
+    }
+    return went.length ? went : false;
   }
 
   async email(ctx: Ctx, id: string) {
@@ -316,7 +352,7 @@ const fileName = (d: ReportData) =>
   `${d.satellite.replace(/[^\w-]+/g, '-')}-report-${d.madeAt.toLocaleDateString('sv-SE', { timeZone: TIME_ZONE })}.pdf`;
 
 /** The report email: a short summary of each group's latest figures, in words and as the website's card. */
-export function reportEmail(data: ReportData) {
+export function reportEmail(data: ReportData, unsubscribe?: string) {
   const when = data.madeAt.toLocaleDateString('en-PH', {
     timeZone: TIME_ZONE,
     day: 'numeric',
@@ -341,7 +377,9 @@ export function reportEmail(data: ReportData) {
     subject: `${data.satellite} attendance report, ${when}`,
     text: `Hello,\n\nThe attendance report for ${data.satellite} is attached as a PDF. The latest check-ins:\n\n${rows
       .map((r) => `${r.name}: ${r.value ?? 'no check-ins yet'}`)
-      .join('\n')}\n\nMore on the Analytics page: ${page}\n\n${why}\n`,
+      .join(
+        '\n',
+      )}\n\nMore on the Analytics page: ${page}\n\n${why}\n${unsubscribe ? `Stop these emails: ${unsubscribe}\n` : ''}`,
     html: layout(
       'Attendance report',
       `${data.satellite}, ${when}`,
@@ -355,7 +393,10 @@ export function reportEmail(data: ReportData) {
           )
           .join('')}</table>` +
         paragraph(`More on the <a href="${escapeHtml(page)}" style="color:#0d0d0e;">Analytics page</a>.`) +
-        small(escapeHtml(why)),
+        small(escapeHtml(why)) +
+        (unsubscribe
+          ? small(`<a href="${escapeHtml(unsubscribe)}" style="color:#5c5853;">Stop these emails</a>`)
+          : ''),
     ),
   };
 }

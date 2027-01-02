@@ -11,11 +11,16 @@ export function MemberDialog({
   onClose,
 }: {
   person: { id: string; name: string; dgroupLate?: boolean };
-  ministries: Pick<MinistrySummary, 'id' | 'name' | 'roles' | 'manages'>[];
+  ministries: (Pick<MinistrySummary, 'id' | 'name' | 'roles' | 'manages'> &
+    Partial<Pick<MinistrySummary, 'branchId' | 'branchName'>>)[];
   memberOf: Pick<MyMinistry, 'id' | 'roles' | 'isHead'>[];
   onClose: () => void;
 }) {
   const [id, setId] = useState(ministries[0]?.id);
+  // Every satellite has ministries with the same names: choose the satellite first, so each list stays short.
+  const places = [...new Map(ministries.map((m) => [m.branchId, m.branchName])).entries()];
+  const [place, setPlace] = useState(ministries[0]?.branchId);
+  const shown = places.length > 1 ? ministries.filter((m) => m.branchId === place) : ministries;
   const save = useAction('setMinistryMember', onClose);
   const remove = useAction('removeMinistryMember', onClose);
   const ministry = ministries.find((m) => m.id === id);
@@ -46,11 +51,30 @@ export function MemberDialog({
           <p>You can still add them. It may help to ask how they are doing first.</p>
         </Banner>
       )}
+      {places.length > 1 && (
+        <div className="field">
+          <label htmlFor="ministry-place">Satellite</label>
+          <select
+            id="ministry-place"
+            value={place}
+            onChange={(e) => {
+              setPlace(e.target.value);
+              setId(ministries.find((m) => m.branchId === e.target.value)?.id ?? id);
+            }}
+          >
+            {places.map(([branchId, name]) => (
+              <option key={branchId} value={branchId}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       {ministries.length > 1 && (
         <div className="field">
           <label htmlFor="ministry">Ministry</label>
           <select id="ministry" value={id} onChange={(e) => setId(e.target.value)}>
-            {ministries.map((m) => (
+            {shown.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}
                 {memberOf.some((x) => x.id === m.id) && ' (member)'}

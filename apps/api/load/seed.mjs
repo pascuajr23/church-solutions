@@ -124,8 +124,8 @@ await step(
 const hall = (s) => `${id(LOCATION, `(${s}) * 10`)}, 'Main hall, ' || (${s}) + 1 || ' Test Street'`;
 await step(
   'services',
-  `INSERT INTO events (id, event_code, name, location_id, location_text, starts_at, ends_at, recurring, status, branch_id, created_by, created_at)
-   SELECT ${id(event, `${SERVICE} + s * 3 + t`)}, 'svc' || s || '-' || t, (ARRAY['Morning service', 'Midday service', 'Evening service'])[t + 1], ${hall('s')}, now(), now() + interval '2 hours', true, 'published', ${id(branch, 's')},
+  `INSERT INTO events (id, event_code, name, location_id, location_text, starts_at, ends_at, recurring, registration, status, branch_id, created_by, created_at)
+   SELECT ${id(event, `${SERVICE} + s * 3 + t`)}, 'svc' || s || '-' || t, (ARRAY['Morning service', 'Midday service', 'Evening service'])[t + 1], ${hall('s')}, now(), now() + interval '2 hours', true, false, 'published', ${id(branch, 's')},
      ${id(user, 's * 100 + 15')}, now() - interval '100 days' FROM generate_series(0, ${SATELLITES - 1}) s, generate_series(0, 2) t`,
 );
 await step(
@@ -178,6 +178,8 @@ await step(
   'people needed',
   `INSERT INTO volunteer_needs (event_id, role, needed) SELECT id, role, 4 FROM events, unnest(ARRAY['Usher', 'Vocals', 'Sound', 'Check-in']) role WHERE status = 'published'`,
 );
+// Serving is filled in before the D-groups are, so the D-group rule waits until they exist.
+await db.query('UPDATE settings SET volunteers_need_dgroup = false');
 await step(
   'serving at services',
   `INSERT INTO session_volunteers (session_id, attendee_id, role) SELECT ${id(session, `${SERVICE_DATE} + (p.sat * 3 + t) * 100 + w`)}, ${id(person, 'p.n')}, m.roles[1 + p.k % cardinality(m.roles)]
@@ -213,6 +215,7 @@ await step(
 );
 
 // Three GLC classes in each satellite. The first one is finished.
+await db.query('UPDATE settings SET volunteers_need_dgroup = true');
 await step(
   'GLC classes',
   `INSERT INTO glc_classes (id, course_id, branch_id, name, teacher_id, location_id, location_text, status)

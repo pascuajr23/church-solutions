@@ -35,8 +35,15 @@ import { MinistriesController } from './ministries/ministries.controller.js';
 import { MinistriesService } from './ministries/ministries.service.js';
 import { NxtgenController } from './nxtgen/nxtgen.controller.js';
 import { NxtgenService } from './nxtgen/nxtgen.service.js';
+import { StationsController } from './stations/stations.controller.js';
+import { StationsService } from './stations/stations.service.js';
 import { CareController } from './care/care.controller.js';
 import { CareService } from './care/care.service.js';
+import { FirstTimersService } from './care/first-timers.service.js';
+import { MessagesService } from './care/messages.service.js';
+import { PastoralController } from './care/pastoral.controller.js';
+import { PastoralService } from './care/pastoral.service.js';
+import { logEmailsWith } from './lib/message-log.js';
 import { JoinsController } from './joins/joins.controller.js';
 import { JoinsService } from './joins/joins.service.js';
 import { PortalController } from './portal/portal.controller.js';
@@ -71,16 +78,25 @@ class AppModule {
         ReportsController,
         PublicController,
         CareController,
+        PastoralController,
         JoinsController,
         PortalController,
         NxtgenController,
+        StationsController,
         RoomsController,
         LifeStagesController,
         AnalyticsController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
-        { provide: Db, useFactory: () => new Db(config.databaseUrl) },
+        {
+          provide: Db,
+          useFactory: () => {
+            const db = new Db(config.databaseUrl);
+            logEmailsWith(db.query);
+            return db;
+          },
+        },
         AuthService,
         UsersService,
         SettingsService,
@@ -96,9 +112,13 @@ class AppModule {
         ReportsService,
         PublicService,
         CareService,
+        FirstTimersService,
+        MessagesService,
+        PastoralService,
         JoinsService,
         PortalService,
         NxtgenService,
+        StationsService,
         RoomsService,
         LifeStagesService,
         AnalyticsService,

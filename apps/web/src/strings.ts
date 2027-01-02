@@ -97,7 +97,8 @@ export const t = {
   readFull: 'Read the full privacy notice',
   consent:
     'I have read the privacy notice. I agree that the church records and uses my details for this, including that I take part, which can show my religion.',
-  consentHint: 'You can take back your consent at any time.',
+  consentHint:
+    'You can take back your consent at any time. If you give a Philippine mobile number, we may send you one text to thank you for coming; reply STOP and we send no more.',
   register: 'Register',
   registering: 'Registering',
   matchTitle: 'We may already know you',

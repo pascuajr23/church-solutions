@@ -205,6 +205,22 @@ function Report({ a }: { a: Analytics }) {
           <span className="stat-value">{a.drifting.toLocaleString()}</span>
           <span className="hint">Came often, not in 3 weeks</span>
         </div>
+        <div className="stat-tile">
+          <span className="hint">First-timers who came again</span>
+          <span className="stat-value">
+            {a.retention.firstTimers
+              ? `${Math.round((a.retention.stayed / a.retention.firstTimers) * 100)}%`
+              : '–'}
+          </span>
+          <span className="hint">
+            {a.retention.stayed} of {a.retention.firstTimers}, within 8 weeks
+          </span>
+        </div>
+        <div className="stat-tile">
+          <span className="hint">Back after time away</span>
+          <span className="stat-value">{a.retention.cameBack.toLocaleString()}</span>
+          <span className="hint">Came again after 7 weeks or more</span>
+        </div>
       </div>
       <div className="dash-grid">
         <Chart

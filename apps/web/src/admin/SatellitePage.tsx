@@ -7,6 +7,7 @@ import { Ministries } from '../ministries/MinistriesPage';
 import { useBranches, useCan, useHere } from '../session';
 import { AuditLog } from './AuditPage';
 import { Locations } from './LocationsPage';
+import { MessageLog } from './MessageLogPage';
 import { Accounts } from './UsersPage';
 
 /** Everything about the one place someone works in. The menu at the top changes which one. */
@@ -53,6 +54,7 @@ export function SatellitePage() {
       ),
     },
     can('audit.read') && { key: 'audit', label: 'Audit log', content: <AuditLog /> },
+    can('audit.read') && { key: 'messages', label: 'Message log', content: <MessageLog /> },
   ].filter((s) => !!s);
   // Ministry heads have nothing else here, and that is only known once the ministries are.
   if (!sections.length && ministries.isPending) return <Skeleton />;

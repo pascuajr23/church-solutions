@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useAction, useApi } from '../api';
 import { Dialog, ErrorBanner, Loaded, Reason } from '../components/ui';
 import { fieldText, time } from '../lib';
+import { RoomBoard } from './KidRooms';
 import { mayAt } from './shared';
 
 const OPTIONS = [
@@ -74,7 +75,6 @@ export function InRooms({ event }: { event: ChurchEvent }) {
       <Loaded of={kids}>
         {(list) => {
           const inside = list.filter((k) => !k.pickedAt);
-          const rooms = [...new Set(inside.map((k) => k.room))].sort();
           return (
             <>
               <div className="title-row">
@@ -86,16 +86,12 @@ export function InRooms({ event }: { event: ChurchEvent }) {
               <p className="hint">
                 {inside.length} inside, {list.length} came in today. Updates by itself.
               </p>
-              {rooms.length > 0 && (
-                <dl className="stats">
-                  {rooms.map((room) => (
-                    <div key={room}>
-                      <dt>{room}</dt>
-                      <dd>{inside.filter((k) => k.room === room).length}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
+              <RoomBoard
+                event={event}
+                onRelease={
+                  releases ? (ids) => setReleasing(inside.filter((k) => ids.includes(k.childId))) : undefined
+                }
+              />
               {list.length > 0 && (
                 <div className="table-scroll">
                   <table>

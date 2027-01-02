@@ -1,9 +1,10 @@
+import { DgroupHealthSection, MyMembersCare } from './DgroupHealth';
 import type { DgroupSummary, OpenDgroup } from '@church/api-contract';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useAction, useApi } from '../api';
 import { Banner, ErrorBanner, Headline, Loaded, RowBones } from '../components/ui';
-import { useMe } from '../session';
+import { useCan, useMe } from '../session';
 import { DgroupDialog } from './DgroupDialog';
 import { LedGroups } from './DgroupPage';
 import '../people.css';
@@ -52,6 +53,7 @@ export const Branches = ({ nodes }: { nodes: Node[] }) => (
 /** What the signed-in person leads and belongs to. Everyone may lead one. */
 export function DgroupsPage() {
   const me = useMe();
+  const can = useCan();
   const [adding, setAdding] = useState(false);
   return (
     <div className="person">
@@ -65,13 +67,17 @@ export function DgroupsPage() {
         {(all) => {
           const mine = all.filter((g) => g.leaderId === me.attendeeId);
           return mine.length ? (
-            <LedGroups groups={mine} />
+            <>
+              <LedGroups groups={mine} />
+              <MyMembersCare />
+            </>
           ) : (
             <p>You do not lead a D-group yet. Start one and add people to it, or join one below.</p>
           );
         }}
       </Loaded>
       <Join />
+      {can('dgroup.manage') && <DgroupHealthSection />}
       {adding && (
         <DgroupDialog
           leads={{ id: me.attendeeId, name: me.fullName, branchId: me.home.id }}

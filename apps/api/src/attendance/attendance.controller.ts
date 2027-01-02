@@ -1,11 +1,15 @@
 import { Body, Controller, Headers, Inject, Param, Query } from '@nestjs/common';
 import type { Parsed } from '@church/api-contract';
 import { Context, type Ctx, Route } from '../lib/route.js';
+import { StationsService } from '../stations/stations.service.js';
 import { AttendanceService } from './attendance.service.js';
 
 @Controller()
 export class AttendanceController {
-  constructor(@Inject(AttendanceService) private readonly attendance: AttendanceService) {}
+  constructor(
+    @Inject(AttendanceService) private readonly attendance: AttendanceService,
+    @Inject(StationsService) private readonly stations: StationsService,
+  ) {}
 
   @Route('groupCheckInSessions')
   groupSessions(@Context() ctx: Ctx, @Param('id') id: string) {
@@ -39,7 +43,12 @@ export class AttendanceController {
     @Body() body: Parsed<'checkIn'>,
     @Headers('idempotency-key') key?: string,
   ) {
-    return this.attendance.checkIn(ctx, id, body, key);
+    if (!body.queuedAt) return this.attendance.checkIn(ctx, id, body, key);
+    // Sent from the queue of an offline station: a refusal is kept for one review as well as answered.
+    return this.attendance.checkIn(ctx, id, body, key).catch(async (e: unknown) => {
+      await this.stations.conflict(ctx, id, body, e);
+      throw e;
+    });
   }
 
   @Route('checkInSearch')

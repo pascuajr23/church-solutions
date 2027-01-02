@@ -243,6 +243,9 @@ function Serving({
                     <strong>{v.displayName}</strong>
                     {v.otherSatellite && <span className="status plain info tag">{v.otherSatellite}</span>}
                     {v.dgroupLate && <span className="late">{dgroupNote(v)}</span>}
+                    {(v.weeksInARow ?? 0) >= 4 && (
+                      <span className="late">Served {v.weeksInARow} weeks in a row: needs a rest</span>
+                    )}
                     {!v.hasAccount && <span className="hint">No account, tell them yourself</span>}
                     {v.checkedIn != null && (
                       <span className={`status plain tag ${v.checkedIn ? 'good' : 'warn'}`}>
@@ -289,6 +292,7 @@ interface Person {
   otherSatellite?: string | null;
   lastDgroupAt?: string | null;
   dgroupLate?: boolean;
+  weeksInARow?: number;
 }
 
 function Assign({
@@ -570,8 +574,8 @@ function Teams({
       {(list) => (
         <>
           <p className="hint">
-            Save who usually serves together once, then put them on the dates you need. Change any date
-            afterwards.
+            Save who usually serves together once, such as a music band, then put them on the dates you need.
+            Keep a team for every event at {event.branchName} to use it again. Change any date afterwards.
           </p>
           <button className="primary" onClick={() => setEditing('new')}>
             New team
@@ -616,6 +620,7 @@ function TeamItem({
         <h3>{team.name}</h3>
         <span className="hint">
           {team.members.length} {team.members.length === 1 ? 'person' : 'people'}
+          {team.shared && ` · every event at ${event.branchName}`}
         </span>
         <button className="link" onClick={onEdit}>
           Edit
@@ -696,6 +701,7 @@ function TeamForm({
 }) {
   const [name, setName] = useState(team?.name ?? '');
   const [members, setMembers] = useState<Member[]>(team?.members ?? []);
+  const [shared, setShared] = useState(team?.shared ?? false);
   const [role, setRole] = useState('');
   const save = useAction(team ? 'updateTeam' : 'createTeam', onClose);
   const remove = useAction('deleteTeam', onClose);
@@ -706,7 +712,11 @@ function TeamForm({
         e.preventDefault();
         save.mutate({
           params,
-          body: { name: name.trim(), members: members.map(({ attendeeId, role }) => ({ attendeeId, role })) },
+          body: {
+            name: name.trim(),
+            shared,
+            members: members.map(({ attendeeId, role }) => ({ attendeeId, role })),
+          },
         });
       }}
     >
@@ -720,6 +730,15 @@ function TeamForm({
           onChange={(e) => setName(e.target.value)}
         />
       </label>
+      <label className="tick">
+        <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
+        Keep for every event at {event.branchName}
+      </label>
+      {team?.shared && (
+        <p className="hint">
+          Changes here show in every event at {event.branchName}. Who already serves stays.
+        </p>
+      )}
       {!team && start.length > 0 && !members.length && (
         <button
           type="button"

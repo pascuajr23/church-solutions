@@ -3409,13 +3409,29 @@ dialog.quick-search li .hint {
 
 dialog.phone-qr {
   text-align: center;
+  text-wrap: balance;
   width: min(34rem, calc(100vw - 2rem));
 }
+/* Only while open, so a closed dialog stays hidden. The code fits inside the padding, never the screen. */
+dialog.phone-qr[open] {
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+}
+dialog.phone-qr :is(h2, p) {
+  margin: 0;
+}
 dialog.phone-qr img {
-  width: min(26rem, 80vw);
+  width: 100%;
+  max-width: 26rem;
   height: auto;
   border-radius: 16px;
   background: #fff;
+}
+@media (max-width: 480px) {
+  dialog.phone-qr {
+    padding: 1.5rem;
+  }
 }
 .here-page {
   display: grid;
@@ -3520,4 +3536,200 @@ dialog.phone-qr img {
   padding: 0;
   border: 0;
   background: none;
+}
+
+/* Kids rooms: one card a room, its edge amber near the ratio and red past it. */
+.kid-rooms {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 1rem;
+  padding: 0;
+}
+.kid-room {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  padding: 1rem;
+  border: 2px solid var(--line);
+  border-radius: 16px;
+}
+.kid-room.warn {
+  border-color: var(--amber);
+}
+.kid-room.bad {
+  border-color: var(--ruby);
+}
+.kid-room h3 {
+  margin: 0;
+}
+.kid-count {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.kid-count strong {
+  font-size: 2rem;
+  line-height: 1;
+}
+.kid-adults {
+  display: grid;
+  gap: 0.25rem;
+}
+.kid-room .status {
+  justify-self: start;
+}
+.still-here {
+  width: 100%;
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 2px solid var(--amber);
+  border-radius: 16px;
+}
+.still-here h3 {
+  margin: 0;
+}
+.kid-room-setup {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 0.5rem 1rem;
+  align-items: end;
+  padding: 1rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.kid-room-setup .field:first-of-type {
+  grid-column: 1 / -1;
+}
+.kid-room-setup > button {
+  justify-self: start;
+}
+tr.refused td {
+  background: color-mix(in srgb, var(--rose) 30%, transparent);
+}
+
+/* What staff must know about a child, on the scanner and the parent card. */
+.care-note {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.18);
+  text-align: left;
+}
+.care-note div {
+  display: grid;
+  grid-template-columns: 6rem 1fr;
+  gap: 0.5rem;
+}
+.care-note dt {
+  font-weight: 600;
+}
+.care-form {
+  width: 100%;
+  display: grid;
+  gap: 1rem;
+}
+
+/* The scanner's own connection, under its title. */
+.station-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+.station-line::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--emerald);
+}
+.station-line.warn::before {
+  background: var(--amber);
+}
+.station-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.system-state {
+  width: 100%;
+  border: 2px solid var(--line);
+}
+.system-state.good {
+  border-color: var(--emerald);
+}
+.system-state.warn {
+  border-color: var(--amber);
+}
+.system-state.bad {
+  border-color: var(--ruby);
+}
+.system-state > .status {
+  font-size: 1.25rem;
+  padding: 0.5rem 1rem;
+}
+.status-facts {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+}
+.status-facts div {
+  display: grid;
+  gap: 0.25rem;
+}
+.status-facts dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.status-facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* Who needs care this week: one row a person, the carer on the right; stacked on a phone. */
+.care-week {
+  width: 100%;
+  display: grid;
+  gap: 16px;
+}
+.care-people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.care-people li {
+  display: grid;
+  grid-template-columns: 1fr minmax(160px, 240px) auto;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.care-people li.unassigned {
+  border-left: 4px solid var(--amber);
+  padding-left: 16px;
+}
+.care-people .carer select {
+  width: 100%;
+}
+.pattern-counts td:not(:first-child),
+.pattern-counts th:not(:first-child) {
+  text-align: right;
+}
+@media (max-width: 640px) {
+  .care-people li {
+    grid-template-columns: 1fr;
+  }
+}
+.to-call-notices {
+  margin: 8px 0 0;
+  padding-left: 16px;
 }

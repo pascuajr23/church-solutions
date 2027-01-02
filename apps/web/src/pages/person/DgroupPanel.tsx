@@ -34,8 +34,12 @@ export function DgroupPanel({ person }: { person: AttendeeDetail }) {
   return (
     <>
       {person.dgroupLate && <Banner tone="warn">{lastDgroup(person.lastDgroupAt)}.</Banner>}
+      <header className="dgroup-side">
+        <h2>Upline</h2>
+        <p className="hint">Who leads {person.firstName}, and the meetings since joining.</p>
+      </header>
       <section className="panel">
-        <h2>D-group leader</h2>
+        <h3>D-group leader</h3>
         {person.dgroup ? (
           <div className="leader">
             <strong>{group ? (group.leaderName ?? 'No leader') : person.dgroup.name}</strong>
@@ -63,6 +67,16 @@ export function DgroupPanel({ person }: { person: AttendeeDetail }) {
         )}
       </section>
       {group?.canEdit && <Came person={person} group={group} />}
+      {(person.leads.length > 0 || mayLead) && (
+        <header className="dgroup-side">
+          <h2>Downline</h2>
+          <p className="hint">
+            {person.leads.length
+              ? `The D-groups ${person.firstName} leads.`
+              : `${person.firstName} leads no D-group yet.`}
+          </p>
+        </header>
+      )}
       {mine.length > 0 && person.leads.length > 0 ? (
         <div className="leads">
           <LedGroups groups={person.leads} />
@@ -112,7 +126,7 @@ function Came({ person, group }: { person: AttendeeDetail; group: Dgroup }) {
   const meetings = useApi<DgroupMeeting[]>('dgroupMeetings', { id: group.id });
   return (
     <section className="panel">
-      <h2>D-group activity</h2>
+      <h3>D-group activity</h3>
       <Loaded of={meetings}>
         {(list) => {
           const own = list.filter((m) => m.metAt >= joined || m.attendeeIds.includes(person.id));

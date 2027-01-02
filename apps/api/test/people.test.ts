@@ -235,6 +235,7 @@ test('volunteers are assigned per session, with one role each', async () => {
     'otherSatellite',
     'role',
     'sessionId',
+    'weeksInARow',
   ]);
   assert.equal((await profile(p.id)).volunteering.length, 2);
 

@@ -1,3 +1,6 @@
+import { MessageSwitches } from '../components/MessageChoices';
+import { PersonPattern } from '../components/Pattern';
+import { FillField, type Fillable } from '../components/FillField';
 import type { AttendeeDetail, AttendeeSummary, Branch, IssuedId, Pickup } from '@church/api-contract';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from 'react';
@@ -36,6 +39,7 @@ import { fieldText, readPerson, shortDate } from '../lib';
 import { useCan, useMe, useSettings } from '../session';
 import { AccountPanel } from './person/AccountPanel';
 import { DgroupPanel, useDgroupOf } from './person/DgroupPanel';
+import { CareNotes, ChildPickupLog } from './person/KidCare';
 import { EventsPanel } from './person/EventsPanel';
 import { GlcPanel } from './person/GlcPanel';
 import { Insights } from './person/Insights';
@@ -279,6 +283,12 @@ function Family({ person }: { person: AttendeeDetail }) {
       {person.isMinor && (can('attendee.read') || can('attendee.minors')) && !person.otherSatellite && (
         <Pickups person={person} />
       )}
+      {person.isMinor && can('attendee.minors') && !person.otherSatellite && (
+        <>
+          <CareNotes person={person} />
+          <ChildPickupLog person={person} />
+        </>
+      )}
       {!person.isMinor && (
         <p className="hint">
           Adults leave events on their own. Who may pick someone up is asked only for children.
@@ -380,11 +390,98 @@ function Overview({ person }: { person: AttendeeDetail }) {
             <dd>{person.consentRecordedAt ? shortDate(person.consentRecordedAt) : 'Not recorded'}</dd>
           </div>
         </dl>
+        {!erased && <RecordSide person={person} />}
       </section>
       {!erased && <Insights person={person} />}
     </>
   );
 }
+
+/** What is still missing, filled in right here, and where the record stands. */
+function RecordSide({ person }: { person: AttendeeDetail }) {
+  const can = useCan();
+  const fixes = can('attendee.write') && !person.otherSatellite && person.status === 'active';
+  const missing = (
+    [
+      ['birthDate', !person.birthDate],
+      ['sex', !person.sex],
+      ['phone', !person.phone && !person.guardian?.phone],
+      ['email', !person.email && !person.isMinor],
+    ] as [Fillable, boolean][]
+  ).filter(([, gap]) => gap);
+  const family = person.household.filter((h) => h.relation !== 'sibling');
+  const came = person.history.filter((h) => h.checkedInAt).length;
+  return (
+    <aside className="record-side">
+      <div>
+        <h3>{missing.length || (person.isMinor && !person.guardian) ? 'To fill in' : 'Record complete'}</h3>
+        {missing.length > 0 || (person.isMinor && !person.guardian) ? (
+          <ul className="to-fill">
+            {missing.map(([field]) => (
+              <li key={field}>
+                <span>{FILL_LABELS[field]}</span>
+                {fixes ? (
+                  <FillField id={person.id} field={field} />
+                ) : (
+                  <span className="hint">Not recorded</span>
+                )}
+              </li>
+            ))}
+            {person.isMinor && !person.guardian && (
+              <li>
+                <span>Parent or guardian</span>
+                <span className="hint">Link one on the Family tab</span>
+              </li>
+            )}
+          </ul>
+        ) : (
+          <p className="hint">Every detail the church needs is here.</p>
+        )}
+      </div>
+      <dl>
+        {person.status === 'active' && <PersonPattern id={person.id} />}
+        <div>
+          <dt>Satellite</dt>
+          <dd>{person.branchName}</dd>
+        </div>
+        <div>
+          <dt>On record since</dt>
+          <dd>{shortDate(person.createdAt)}</dd>
+        </div>
+        <div>
+          <dt>Sign-in</dt>
+          <dd>{person.staffRoles ? 'Has an account' : 'No account'}</dd>
+        </div>
+        {fixes && <MessageSwitches id={person.id} />}
+        <div>
+          <dt>Family</dt>
+          <dd>
+            {family.length
+              ? family.map((h, i) => (
+                  <Fragment key={h.id}>
+                    {i > 0 && ', '}
+                    <Link to={`/attendees/${h.id}`}>{h.name}</Link>
+                  </Fragment>
+                ))
+              : 'None linked'}
+          </dd>
+        </div>
+        <div>
+          <dt>Registered for</dt>
+          <dd>
+            {person.history.filter((h) => h.registered).length} events, came to {came}
+          </dd>
+        </div>
+      </dl>
+    </aside>
+  );
+}
+const FILL_LABELS: Record<Fillable, string> = {
+  birthDate: 'Birth date',
+  sex: 'Male or female',
+  phone: 'Phone',
+  email: 'Email',
+};
 
 /** The parent or guardian, found by name or by scanning their card. They are also the emergency contact. */
 function LinkGuardian({ person }: { person: AttendeeDetail }) {
