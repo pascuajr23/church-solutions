@@ -173,7 +173,8 @@ const EventFor = ({ event: e, place }: { event: Event; place?: string }) =>
   ) : null;
 
 const EventCard = ({ event: e, place }: { event: Event; place?: string }) => (
-  <Link className="event-card" to={`/register/${e.eventCode}`}>
+  // The title is the link, stretched over the card, so a screen reader names it by the event alone.
+  <article className="event-card">
     {e.bannerVersion ? <img src={bannerUrl(e)} alt="" loading="lazy" /> : <Window churchId={e.eventCode} />}
     <div>
       <p className="tags">
@@ -181,9 +182,15 @@ const EventCard = ({ event: e, place }: { event: Event; place?: string }) => (
         {e.availability !== 'open' && <span className="status">{t.availability[e.availability]}</span>}
         {Date.parse(e.startsAt) <= Date.now() && <span className="status good">{t.onNow}</span>}
       </p>
-      <h3>{e.name}</h3>
+      <h3>
+        <Link to={`/register/${e.eventCode}`}>{e.name}</Link>
+      </h3>
       <When startsAt={e.startsAt} endsAt={e.endsAt} place={e.locationText} sessionCount={e.sessionCount} />
-      {e.availability === 'open' && <span className="go">{t.register}</span>}
+      {e.availability === 'open' && (
+        <span className="go" aria-hidden="true">
+          {t.register}
+        </span>
+      )}
     </div>
-  </Link>
+  </article>
 );

@@ -198,7 +198,10 @@ button[aria-busy='true']:disabled {
   top: -4rem;
   left: 1rem;
   z-index: 100;
-  padding: 0.65rem 1rem;
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 1.5rem;
   border-radius: 999px;
   background: var(--ink);
   color: var(--on-ink);
@@ -477,23 +480,23 @@ summary {
 }
 .status.good {
   background: var(--sage);
-  color: #2f4d1c;
+  color: var(--good-ink);
 }
 .status.warn {
   background: var(--butter);
-  color: #5f4708;
+  color: var(--warn-ink);
 }
 .status.bad {
   background: var(--rose);
-  color: #86132c;
+  color: var(--bad-ink);
 }
 .status.info {
   background: var(--sky);
-  color: #30397a;
+  color: var(--info-ink);
 }
 .pill {
   background: var(--sand);
-  color: #5e4718;
+  color: var(--pill-ink);
 }
 
 dialog {
@@ -1010,7 +1013,7 @@ section > :is(dl, table, form) {
   height: 5rem;
   border-radius: 24px;
   background: var(--sand);
-  color: #5e4718;
+  color: var(--pill-ink);
   font-size: 0.9rem;
   font-weight: 600;
   line-height: 1.1;
@@ -1097,6 +1100,15 @@ section > :is(dl, table, form) {
 .public > *:not(.button) {
   width: min(68rem, 100%);
   margin-inline: auto;
+}
+/* The page's sections sit inside <main>, so it spaces them with the same 8px-grid gap. */
+.public > main {
+  display: grid;
+  gap: inherit;
+  align-content: start;
+}
+.public > main > .button {
+  justify-self: start;
 }
 .public > .button {
   justify-self: start;
@@ -1952,7 +1964,7 @@ dialog.id-enlarged .id-card.id-card {
 }
 .hero .logo {
   justify-self: center;
-  width: min(24rem, 60vw);
+  width: min(24rem, 40vw);
   height: auto;
   box-shadow: var(--lift);
 }
@@ -1970,9 +1982,20 @@ dialog.id-enlarged .id-card.id-card {
 .public .who {
   justify-items: start;
   padding: round(clamp(2rem, 5vw, 3.5rem), 0.5rem);
-  color: #fff; /* the teal stays the same in both themes, so its text does too */
-  background: #006f80;
+  color: #fff;
+  background: var(--teal);
   border-radius: 32px;
+}
+.who .button {
+  color: #0d0d0e;
+  background: #fff;
+  border-color: #fff;
+}
+.who .button:hover {
+  background: #eae5da;
+}
+.who .button:focus-visible {
+  outline-color: #fff;
 }
 .who > p {
   font-size: clamp(1.15rem, 2.4vw, 1.45rem);
@@ -2013,6 +2036,25 @@ dialog.id-enlarged .id-card.id-card {
 }
 .event-card:hover {
   transform: translateY(-3px);
+}
+.event-card {
+  position: relative;
+}
+.event-card h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+.event-card h3 a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.event-card h3 a:focus-visible {
+  outline: none;
+}
+.event-card:has(h3 a:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
 }
 .event-card > div > .when {
   font-size: 1rem;
@@ -3225,7 +3267,13 @@ dialog.quick-search li .hint {
 /* Dark theme: the same names, dark values. Status colours keep their meaning, lighter on dark. */
 :root {
   --card: #fff;
+  --teal: #006f80; /* the same in both themes, so text on it stays white */
   --on-ink: #fff;
+  --good-ink: #2f4d1c;
+  --warn-ink: #5f4708;
+  --bad-ink: #86132c;
+  --info-ink: #30397a;
+  --pill-ink: #5e4718;
   color-scheme: light;
 }
 :root[data-theme='dark'] {
@@ -3247,21 +3295,13 @@ dialog.quick-search li .hint {
   --ruby: #e58595;
   --card: #252320;
   --on-ink: #1c1b18;
+  --good-ink: #bfe3a8;
+  --warn-ink: #f3d78a;
+  --bad-ink: #f5b3bd;
+  --info-ink: #bcc4f5;
+  --pill-ink: #ecd3a4;
   --lift: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 30px -18px rgb(0 0 0 / 0.8);
   color-scheme: dark;
-}
-:root[data-theme='dark'] .status.good {
-  color: #bfe3a8;
-}
-:root[data-theme='dark'] .status.warn,
-:root[data-theme='dark'] .late {
-  color: #f3d78a !important;
-}
-:root[data-theme='dark'] .status.bad {
-  color: #f5b3bd;
-}
-:root[data-theme='dark'] .status.info {
-  color: #bcc4f5;
 }
 @media (prefers-reduced-motion: reduce) {
   .popover,
@@ -3271,11 +3311,6 @@ dialog.quick-search li .hint {
     animation: none !important;
     transition: none !important;
   }
-}
-:root[data-theme='dark'] .pill,
-:root[data-theme='dark'] .date-tile,
-:root[data-theme='dark'] .session-tabs > button[aria-pressed='true'] > span {
-  color: #ecd3a4;
 }
 :root[data-theme='dark'] .stats dt,
 :root[data-theme='dark'] .event-head > p:not(.pill) {

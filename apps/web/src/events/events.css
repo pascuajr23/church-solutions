@@ -36,7 +36,7 @@
   padding: 0 0.5rem;
   font-size: 0.88rem;
   font-weight: 600;
-  color: #5f4708 !important;
+  color: var(--warn-ink) !important;
   background: var(--butter);
   border-radius: 10px;
 }
@@ -242,6 +242,9 @@
 }
 .session-tabs > button[aria-pressed='true'] > span {
   color: #4a3a18;
+}
+:root[data-theme='dark'] .session-tabs > button[aria-pressed='true'] > span {
+  color: var(--pill-ink);
 }
 .kiosk > * {
   min-width: 0;
