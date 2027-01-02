@@ -2792,14 +2792,12 @@ button.link.quiet {
 .kiosk .kiosk-settings {
   margin-top: 2rem;
 }
-/* What a scan did floats over the camera, where the person at the station is looking. */
+/* What a scan did fills the screen, so it reads from across the table on any device. */
 .kiosk [aria-live] .result {
   position: fixed;
-  inset: auto 1rem calc(1rem + env(safe-area-inset-bottom)) 1rem;
+  inset: 0;
   z-index: 12;
-  max-width: 34rem;
-  margin: 0 auto;
-  box-shadow: var(--lift);
+  padding: max(2rem, env(safe-area-inset-top)) 2rem max(2rem, env(safe-area-inset-bottom));
 }
 @media (max-width: 600px) {
   .kiosk {
