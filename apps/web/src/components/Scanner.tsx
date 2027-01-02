@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 type Detector = { detect: (image: CanvasImageSource) => Promise<{ rawValue: string; format: string }[]> };
 
 let reader: Promise<Detector> | undefined;
+/** Call early (a kiosk's idle screen) so the first scan does not wait for the reader to load. */
 /**
  * zxing-cpp in WebAssembly, on every device alike: iPhones have no barcode reader of their own,
  * and it reads worn, tilted or far codes that the older JavaScript reader missed. Served from this site.
  */
-function detector() {
+export function detector() {
   return (reader ??= (async () => {
     const [{ BarcodeDetector, prepareZXingModule }, { default: wasm }] = await Promise.all([
       import('barcode-detector/ponyfill'),

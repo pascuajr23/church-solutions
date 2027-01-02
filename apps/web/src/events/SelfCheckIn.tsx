@@ -5,7 +5,7 @@ import { useNavigate, useParams } from 'react-router';
 import { ApiError, call, queryClient, useApi } from '../api';
 import { type Card, NewIdPanels } from '../components/IdCard';
 import { CameraIcon, UserPlusIcon } from '../components/icons';
-import { Scanner } from '../components/Scanner';
+import { detector, Scanner } from '../components/Scanner';
 import { Banner, Dialog, Loaded } from '../components/ui';
 import { dateTime, time } from '../lib';
 import { servingAs, StreakHype } from '../components/Streak';
@@ -202,6 +202,9 @@ function Station({ event }: { event: ChurchEvent }) {
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
   }, []);
+
+  // The reader loads while the screen waits, so the first card reads the moment the camera opens.
+  useEffect(() => void detector().catch(() => {}), []);
 
   // The camera is off unless someone is scanning, and the screen goes back to the start by itself.
   useEffect(() => {
@@ -402,7 +405,9 @@ function Station({ event }: { event: ChurchEvent }) {
 
 /** Plain words for the person at the screen, who is not staff: anything unusual sends them to a person. */
 /** How long a result stays: longer when there is a choice to make. */
-const saidFor = (step: Step) => (step.kind === 'said' && (step.leave || step.undo) ? 8000 : 4000);
+// A streak stays up long enough to take a picture of it.
+const saidFor = (step: Step) =>
+  step.kind !== 'said' ? 4000 : (step.streak ?? 0) >= 3 ? 30_000 : step.leave || step.undo ? 8000 : 4000;
 
 function refused(e: ApiError): Step {
   const {

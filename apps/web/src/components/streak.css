@@ -1,0 +1,190 @@
+/* The streak screen at self check-in: quiet at 2 in a row, a burst at 3, bigger at 5, a shower from 10. */
+.streak-hint {
+  margin: 0;
+  padding: 8px 16px;
+  font-size: 1.15rem;
+  opacity: 0.85;
+  animation: streak-rise 700ms ease-out both;
+}
+.streak-hint > span {
+  display: inline-block;
+  animation: streak-flicker 1.4s ease-in-out infinite alternate;
+}
+
+.streak-hype {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 16px 24px;
+}
+.streak-count {
+  position: relative;
+  font-family: var(--display);
+  font-size: clamp(4rem, 16vw, 8rem);
+  line-height: 1;
+  font-weight: 800;
+  animation: streak-boom 700ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.streak-count > span {
+  font-size: 0.6em;
+  vertical-align: 0.15em;
+}
+.streak-hype strong {
+  position: relative;
+  font-size: 1.6rem;
+  animation: streak-rise 500ms ease-out 350ms both;
+}
+.streak-hype.tier-2 .streak-count {
+  font-size: clamp(5rem, 20vw, 10rem);
+  animation:
+    streak-boom 800ms cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    streak-shake 400ms ease-in-out 700ms;
+}
+.streak-hype.tier-3 .streak-count {
+  font-size: clamp(6rem, 24vw, 12rem);
+  background: linear-gradient(90deg, #f5b942, #ff6b4a, #ff9ec4, #f5b942);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation:
+    streak-boom 900ms cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    streak-shimmer 3s linear 900ms infinite,
+    streak-pulse 1.6s ease-in-out 900ms infinite alternate;
+}
+/* The flames keep their own colours when the number is painted with the gradient. */
+.streak-hype.tier-3 .streak-count > span {
+  -webkit-text-fill-color: initial;
+}
+
+/* Fixed to the screen so the confetti flies past the card's edges. */
+.streak-burst {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.streak-burst > i {
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  width: 10px;
+  height: 16px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: streak-fly 1100ms cubic-bezier(0.15, 0.7, 0.3, 1) var(--d) both;
+}
+.streak-hype.tier-3 .streak-burst > i {
+  animation:
+    streak-fly 1100ms cubic-bezier(0.15, 0.7, 0.3, 1) var(--d) both,
+    streak-rain var(--fall) linear calc(1100ms + var(--d)) infinite;
+}
+.streak-ring {
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  width: 40vmin;
+  height: 40vmin;
+  margin: -20vmin 0 0 -20vmin;
+  border: 6px solid #ffd9a0;
+  border-radius: 50%;
+  opacity: 0;
+  animation: streak-ring 900ms ease-out both;
+}
+.streak-ring.late {
+  border-color: #ff9ec4;
+  animation-delay: 250ms;
+}
+.streak-hype.tier-3 .streak-ring {
+  animation: streak-ring 1400ms ease-out infinite;
+}
+.streak-hype.tier-3 .streak-ring.late {
+  animation-delay: 700ms;
+}
+
+@keyframes streak-rise {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+@keyframes streak-flicker {
+  to {
+    transform: scale(1.2) rotate(-6deg);
+  }
+}
+@keyframes streak-boom {
+  0% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+}
+@keyframes streak-shake {
+  25% {
+    transform: rotate(-4deg);
+  }
+  75% {
+    transform: rotate(4deg);
+  }
+}
+@keyframes streak-pulse {
+  to {
+    transform: scale(1.08);
+  }
+}
+@keyframes streak-shimmer {
+  to {
+    background-position: 300% 0;
+  }
+}
+@keyframes streak-fly {
+  0% {
+    transform: translate(-50%, -50%) scale(0.4);
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--x), var(--y)) rotate(var(--r));
+    opacity: 0;
+  }
+}
+@keyframes streak-rain {
+  from {
+    transform: translate(var(--x), -60vh) rotate(0);
+    opacity: 1;
+  }
+  to {
+    transform: translate(var(--x), 60vh) rotate(var(--r));
+    opacity: 1;
+  }
+}
+@keyframes streak-ring {
+  0% {
+    transform: scale(0.2);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streak-hint,
+  .streak-hint > span,
+  .streak-hype *,
+  .streak-hype.tier-2 .streak-count,
+  .streak-hype.tier-3 .streak-count {
+    animation: none;
+  }
+  .streak-burst {
+    display: none;
+  }
+}

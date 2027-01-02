@@ -43,7 +43,17 @@ const STATION = 'stationLabel';
 const readStation = () => localStorage.getItem(STATION) ?? '';
 
 /** How long a result stays before the scanner is ready again; decisions (bad, leaving) wait for a tap. */
-const waitFor = (r: Result) => (r.leaveEvent ? 6000 : r.undo ? 6000 : r.tone === 'good' ? 1500 : 2500);
+// A streak stays up long enough to take a picture of it; a refusal long enough to read and act on.
+const waitFor = (r: Result) =>
+  (r.streak ?? 0) >= 3
+    ? 30_000
+    : r.leaveEvent || r.undo
+      ? 6000
+      : r.tone === 'bad'
+        ? 8000
+        : r.tone === 'good'
+          ? 1500
+          : 2500;
 
 function refusal(e: ApiError, scan: Scan, key: string): Result {
   const {
@@ -334,9 +344,10 @@ function Kiosk({ event }: { event: ChurchEvent }) {
     return () => removeEventListener('keydown', onKey);
   }, []);
 
-  // Success and duplicates clear themselves. Anything that needs a decision stays until someone acts.
+  // Every result clears itself, so the station is ready for the next person.
+  // A scan that did not send stays until someone retries it, so it is not lost.
   useEffect(() => {
-    if (!result || result.tone === 'bad' || result.leave) return;
+    if (!result || result.retry || result.leave) return;
     // Time to tap Check out when someone is scanned again, then the station is ready for the next person.
     const timer = setTimeout(() => setResult(null), waitFor(result));
     return () => clearTimeout(timer);
@@ -541,7 +552,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
             {result.name && <p className="result-name">{result.name}</p>}
             {result.detail && <p>{result.detail}</p>}
             <StreakNote streak={result.streak} />
-            {result.tone !== 'bad' && !result.leave && (
+            {!result.retry && !result.leave && (
               <Countdown key={result.undo ?? result.title} ms={waitFor(result)} />
             )}
             <div className="actions">
