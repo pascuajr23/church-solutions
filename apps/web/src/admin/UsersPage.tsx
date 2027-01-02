@@ -33,12 +33,13 @@ function summary(r: Role) {
   const shown = all.slice(0, rest ? 3 : 4).map((p) => PERMISSIONS[p]);
   return [...shown, ...(rest ? [`And ${rest} more`] : [])].join('. ') || 'No extra access';
 }
-const linkFor = (id: string, token: string, name: string, email: string): NewLink => ({
+const linkFor = (id: string, token: string, name: string, email: string, emailed?: boolean): NewLink => ({
   id,
   token,
   name,
   email,
   url: `${location.origin}/set-password#${token}`,
+  emailed,
 });
 
 /** Shows some of the accounts. With a person, it can also give them one. */
@@ -159,7 +160,7 @@ export function Accounts({
           owner={person}
           self={editing !== 'new' && editing.id === me.id}
           onClose={() => setEditing(null)}
-          onLink={(id, name, email, token) => setLink(linkFor(id, token, name, email))}
+          onLink={(id, name, email, token, emailed) => setLink(linkFor(id, token, name, email, emailed))}
         />
       )}
       {resetting && (
@@ -202,7 +203,7 @@ function EditUser({
   /** Nobody can change their own roles or status. */
   self: boolean;
   onClose: () => void;
-  onLink: (id: string, name: string, email: string, token: string) => void;
+  onLink: (id: string, name: string, email: string, token: string, emailed?: boolean) => void;
 }) {
   const can = useCan();
   const me = useMe();
@@ -245,8 +246,8 @@ function EditUser({
       create.mutate(
         { body: { attendeeId: person.id, roles: grants, email } },
         {
-          onSuccess: ({ id, token }) => {
-            onLink(id, person.label, email, token);
+          onSuccess: ({ id, token, emailed }) => {
+            onLink(id, person.label, email, token, emailed);
             onClose();
           },
         },

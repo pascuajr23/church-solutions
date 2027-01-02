@@ -86,6 +86,12 @@ export class AttendeesController {
     return {};
   }
 
+  @Route('setAttendeeBranch')
+  async setBranch(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'setBranch'>) {
+    await this.attendees.setBranch(ctx, id, body.branchId);
+    return {};
+  }
+
   @Route('rotateQr')
   rotate(@Context() ctx: Ctx, @Param('id') id: string) {
     return this.attendees.rotateQr(ctx, id);

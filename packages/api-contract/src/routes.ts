@@ -340,6 +340,15 @@ export const routes = {
     body: 'setStatus',
     errors: ['NOT_FOUND'],
   },
+  setAttendeeBranch: {
+    method: 'PUT',
+    path: '/attendees/:id/branch',
+    summary: 'Move someone to another satellite, keeping their permanent Church ID',
+    access: 'attendee.write',
+    on: 'attendee',
+    body: 'setBranch',
+    errors: ['NOT_FOUND'],
+  },
   setSex: {
     method: 'PUT',
     path: '/attendees/:id/sex',

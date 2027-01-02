@@ -94,6 +94,7 @@ export interface UserException {
 export interface OneTimeLink {
   id: string;
   token: string;
+  emailed?: boolean;
 }
 export interface Branch {
   id: string;

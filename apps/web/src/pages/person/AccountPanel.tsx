@@ -1,9 +1,10 @@
 import type { AttendeeDetail, OneTimeLink, Role, User } from '@church/api-contract';
 import { type FormEvent, useState } from 'react';
 import { useAction, useApi } from '../../api';
-import { Banner, Dialog, ErrorBanner, Field, Loaded, Status } from '../../components/ui';
+import { type NewLink, SignInLink } from '../../components/SignInLink';
+import { Dialog, ErrorBanner, Field, Loaded, Status } from '../../components/ui';
 import { dateTime, fieldText } from '../../lib';
-import { useCan, useMe, useSettings } from '../../session';
+import { useCan, useMe } from '../../session';
 
 interface Grant {
   roleId: string;
@@ -14,18 +15,25 @@ const linkFor = (token: string) => `${location.origin}/set-password#${token}`;
 export function AccountPanel({ person }: { person: AttendeeDetail }) {
   const me = useMe();
   const [mode, setMode] = useState<'view' | 'edit' | 'reset'>('view');
-  const [link, setLink] = useState<{ email: string; url: string } | null>(null);
+  const [link, setLink] = useState<NewLink | null>(null);
   const users = useApi<User[]>('listUsers', undefined, { attendeeId: person.id });
   const user = users.data?.find((u) => u.attendeeId === person.id);
-  const reset = useAction<'resetUser', OneTimeLink>('resetUser', ({ token }) => {
-    setLink({ email: user!.email, url: linkFor(token) });
+  const reset = useAction<'resetUser', OneTimeLink>('resetUser', ({ id, token, emailed }) => {
+    setLink({
+      id,
+      token,
+      name: person.firstName,
+      email: user!.email,
+      url: linkFor(token),
+      emailed,
+    });
     setMode('view');
   });
   const name = `${person.firstName} ${person.lastName}`;
   return (
     <section className="panel">
       <h2>Account and roles</h2>
-      {link && <SendLink name={person.firstName} {...link} />}
+      {link && <SignInLink key={link.url} link={link} onClose={() => setLink(null)} />}
       <Loaded of={users}>
         {() =>
           mode === 'edit' ? (
@@ -33,7 +41,9 @@ export function AccountPanel({ person }: { person: AttendeeDetail }) {
               person={person}
               user={user}
               onClose={() => setMode('view')}
-              onLink={(email, token) => setLink({ email, url: linkFor(token) })}
+              onLink={(id, email, token, emailed) =>
+                setLink({ id, token, name: person.firstName, email, url: linkFor(token), emailed })
+              }
             />
           ) : user ? (
             <Account
@@ -139,39 +149,6 @@ function Account({
   );
 }
 
-/** The link is shown only now, so sending it has to be easy. */
-function SendLink({ name, email, url }: { name: string; email: string; url: string }) {
-  const { churchName } = useSettings();
-  const [copied, setCopied] = useState(false);
-  const text = `Hi ${name}, use this link to choose your password for ${churchName}. It works once, for 3 days.`;
-  return (
-    <Banner tone="good">
-      <strong>Send this link to {name}</strong>
-      <p>They use it to choose a password. It works once, for 3 days, and is only shown now.</p>
-      <p className="break">
-        <code>{url}</code>
-      </p>
-      <div className="actions">
-        <button
-          onClick={() => void navigator.clipboard.writeText(url).then(() => setCopied(true))}
-          aria-live="polite"
-        >
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-        {'share' in navigator && (
-          <button onClick={() => void navigator.share({ text, url }).catch(() => {})}>Share</button>
-        )}
-        <a
-          className="button"
-          href={`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(`Your ${churchName} sign-in`)}&body=${encodeURIComponent(`${text}\n\n${url}`)}`}
-        >
-          Email
-        </a>
-      </div>
-    </Banner>
-  );
-}
-
 function AccountForm({
   person,
   user,
@@ -181,7 +158,7 @@ function AccountForm({
   person: AttendeeDetail;
   user?: User;
   onClose: () => void;
-  onLink: (email: string, token: string) => void;
+  onLink: (id: string, email: string, token: string, emailed?: boolean) => void;
 }) {
   const places = useMe().places.filter((p) => p.managesAccounts);
   // Roles at places the signed-in person does not work with stay as they are, and are not sent.
@@ -205,8 +182,8 @@ function AccountForm({
     create.mutate(
       { body: { attendeeId: person.id, email, roles: grants } },
       {
-        onSuccess: ({ token }) => {
-          onLink(email, token);
+        onSuccess: ({ id, token, emailed }) => {
+          onLink(id, email, token, emailed);
           onClose();
         },
       },

@@ -82,7 +82,7 @@ export function sendLink(to: string, name: string, token: string, lasts = '3 day
     'Choose your password',
     paragraph(`Hello ${escape(name)},`) +
       paragraph(
-        `Use this link to choose your password and sign in. It works once, for ${escape(lasts)}. Please do not forward it.`,
+        `Your sign-in email is <strong>${escape(to)}</strong>. Use this link to choose your password and sign in. It works once, for ${escape(lasts)}. Please do not forward it.`,
       ) +
       button(link, 'Choose my password') +
       `<p style="margin:0;font-size:14px;color:${MUTED};word-break:break-all;">Or open this address: <a href="${escape(link)}" style="color:${INK};">${escape(link)}</a></p>` +
@@ -91,7 +91,7 @@ export function sendLink(to: string, name: string, token: string, lasts = '3 day
   return sendEmail(
     to,
     'Your Church Solutions sign-in link',
-    `Hello ${name},\n\nUse this link to choose your password and sign in. It works once, for ${lasts}. Please do not forward it.\n\n${link}\n\nIf you did not ask for this, ignore this email: your password stays the same.\n`,
+    `Hello ${name},\n\nYour sign-in email is ${to}.\n\nUse this link to choose your password and sign in. It works once, for ${lasts}. Please do not forward it.\n\n${link}\n\nIf you did not ask for this, ignore this email: your password stays the same.\n`,
     { html },
   );
 }

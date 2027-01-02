@@ -163,20 +163,24 @@ export class UsersService {
     });
   }
 
-  create(ctx: Ctx, body: Parsed<'createUser'>): Promise<OneTimeLink> {
-    return this.db.tx(async (q) => {
+  async create(ctx: Ctx, body: Parsed<'createUser'>): Promise<OneTimeLink> {
+    const { id, fullName, token } = await this.db.tx(async (q) => {
       const id = uuidv7();
+      const fullName = await this.recordName(q, ctx, body.attendeeId);
       await q('INSERT INTO users (id, email, full_name, attendee_id) VALUES ($1, $2, $3, $4)', [
         id,
         body.email,
-        await this.recordName(q, ctx, body.attendeeId),
+        fullName,
         body.attendeeId,
       ]);
       await this.setRoles(q, ctx, id, body.roles);
       await assertBelow(q, ctx, id);
       await audit(q, ctx, 'user.created', 'user', id, { after: body });
-      return { id, token: await this.auth.createLink(q, id) };
+      return { id, fullName, token: await this.auth.createLink(q, id) };
     });
+    const emailed = await sendLink(body.email, fullName, token);
+    if (emailed) await this.db.tx((q) => audit(q, ctx, 'user.link_emailed', 'user', id));
+    return { id, token, emailed };
   }
 
   update(ctx: Ctx, id: string, body: Parsed<'updateUser'>) {

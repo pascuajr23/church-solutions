@@ -434,6 +434,36 @@ export class AttendeesService {
     });
   }
 
+  setBranch(ctx: Ctx, id: string, branchId: string) {
+    return this.db.tx(async (q) => {
+      const [row] = await q<{ branchId: string }>(
+        `SELECT branch_id FROM attendees WHERE id = $1 AND status <> 'erased' FOR UPDATE`,
+        [id],
+      );
+      if (!row) throw new AppError('NOT_FOUND');
+      if (row.branchId === branchId) return;
+      const { access } = ctx.actor;
+      const branch = await q(`SELECT 1 FROM branches WHERE id = $1 AND is_active AND kind = 'satellite'`, [
+        branchId,
+      ]);
+      if (
+        !branch.length ||
+        !access.can('attendee.write', row.branchId) ||
+        !access.can('attendee.write', branchId)
+      )
+        throw new AppError('NOT_FOUND');
+      await q('UPDATE attendees SET branch_id = $2, updated_at = now(), updated_by = $3 WHERE id = $1', [
+        id,
+        branchId,
+        ctx.actor.id,
+      ]);
+      await audit(q, ctx, 'attendee.updated', 'attendee', id, {
+        before: { branchId: row.branchId },
+        after: { branchId },
+      });
+    });
+  }
+
   rotateQr(ctx: Ctx, id: string): Promise<IssuedId> {
     return this.db.tx(async (q) => {
       const [row] = await q<{ churchId: string; firstName: string; lastName: string }>(

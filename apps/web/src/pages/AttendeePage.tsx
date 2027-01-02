@@ -515,8 +515,12 @@ function RecordActions({ person, onEdit }: { person: AttendeeDetail; onEdit: () 
   const params = { id: person.id };
   const can = useCan();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<'view' | 'rotate' | 'erase' | 'merge' | 'label'>('view');
+  const [mode, setMode] = useState<'view' | 'rotate' | 'erase' | 'merge' | 'label' | 'move'>('view');
   const { churchName } = useSettings();
+  const branches = useApi<Branch[]>('listBranches');
+  const otherSatellites =
+    branches.data?.filter((b) => b.kind === 'satellite' && b.isActive && b.id !== person.branchId) ?? [];
+  const canMove = can('attendee.write') && otherSatellites.length > 0;
   const [card, setCard] = useState<IssuedId | null>(null);
   const rotate = useAction<'rotateQr', IssuedId>('rotateQr', (issued) => {
     if (can('attendee.reprint')) queryClient.setQueryData(cardKey(person), issued);
@@ -553,6 +557,7 @@ function RecordActions({ person, onEdit }: { person: AttendeeDetail; onEdit: () 
     };
     return [
       can('attendee.write') && item('Edit details', onEdit),
+      canMove && item('Move satellite', () => setMode('move')),
       person.status === 'active' && item('Print label', () => setMode('label')),
       can('attendee.write') && item('Issue new QR code', () => setMode('rotate')),
       can('attendee.erase') &&
@@ -579,6 +584,9 @@ function RecordActions({ person, onEdit }: { person: AttendeeDetail; onEdit: () 
             <button onClick={() => setCard(null)}>Done</button>
           </CardWithActions>
         </div>
+      )}
+      {mode === 'move' && (
+        <MoveSatellite person={person} satellites={otherSatellites} onClose={() => setMode('view')} />
       )}
       {mode === 'merge' && <Merge person={person} onClose={() => setMode('view')} />}
       {mode === 'label' && (
@@ -636,6 +644,45 @@ function RecordActions({ person, onEdit }: { person: AttendeeDetail; onEdit: () 
         </Dialog>
       )}
     </>
+  );
+}
+
+function MoveSatellite({
+  person,
+  satellites,
+  onClose,
+}: {
+  person: AttendeeDetail;
+  satellites: Branch[];
+  onClose: () => void;
+}) {
+  const move = useAction('setAttendeeBranch', onClose);
+  return (
+    <Dialog
+      title={`Move ${person.firstName} ${person.lastName} to another satellite`}
+      confirm="Move satellite"
+      busy={move.isPending}
+      error={move.error}
+      onClose={onClose}
+      onConfirm={(form) =>
+        move.mutate({ params: { id: person.id }, body: { branchId: fieldText(form, 'branchId') } })
+      }
+    >
+      <p>
+        Currently in <strong>{person.branchName}</strong>. Their Church ID (
+        <span className="id-code">{person.churchId}</span>) is permanent and stays the same.
+      </p>
+      <div className="field">
+        <label htmlFor="move-branch">New satellite</label>
+        <select id="move-branch" name="branchId" required defaultValue={satellites[0]?.id}>
+          {satellites.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+      </div>
+    </Dialog>
   );
 }
 

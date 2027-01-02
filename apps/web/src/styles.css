@@ -227,6 +227,16 @@ button.link {
   text-decoration-color: var(--edge);
   text-underline-offset: 0.2em;
 }
+button.link.danger {
+  color: var(--ruby);
+  background: none;
+  border-color: transparent;
+  text-decoration-color: currentColor;
+}
+button.link.danger:hover {
+  color: #8f1630;
+  background: none;
+}
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -3243,6 +3253,10 @@ dialog.quick-search li .hint {
 }
 :root[data-theme='dark'] .danger:hover {
   background: #f59aa8;
+}
+:root[data-theme='dark'] button.link.danger:hover {
+  color: #f59aa8;
+  background: none;
 }
 :root[data-theme='dark'] .popover li button.sign-out:hover {
   background: var(--ink);

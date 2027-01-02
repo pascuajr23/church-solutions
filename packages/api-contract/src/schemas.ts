@@ -181,6 +181,7 @@ export const schemas = {
   setSex: z.object({ sex: z.enum(['male', 'female']) }),
   clientError: z.object({ message: z.string().trim().max(300), page: z.string().trim().max(200) }),
   setStatus: z.object({ status: z.enum(['active', 'inactive']) }),
+  setBranch: z.object({ branchId: z.uuid() }),
 
   updateAttendee: person.extend({
     status: z.enum(['active', 'inactive']),

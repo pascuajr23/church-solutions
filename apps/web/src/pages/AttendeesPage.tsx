@@ -1,6 +1,7 @@
 import type {
   Attendee,
   AttendeeDetail,
+  Branch,
   Candidate,
   DgroupSummary,
   IssuedId,
@@ -15,9 +16,9 @@ import { type ApiError, call, queryClient, useAction, useApi } from '../api';
 import { CardWithActions } from '../components/IdCard';
 import { NewAttendeeForm } from '../components/NewAttendeeForm';
 import { Split } from '../components/Split';
-import { Bone, Dialog, ErrorBanner, Headline, Placeholder, useShown } from '../components/ui';
-import { shortDate } from '../lib';
-import { useCan, useSettings } from '../session';
+import { Bone, Dialog, ErrorBanner, Field, Headline, Placeholder, useShown } from '../components/ui';
+import { fieldText, shortDate } from '../lib';
+import { useCan, useMe, useSettings } from '../session';
 import { AttendeePage } from './AttendeePage';
 import { ImportPeople } from './ImportPeople';
 import '../people.css';
@@ -219,6 +220,21 @@ function PeopleList({ openId }: { openId?: string }) {
             : 'Nobody is registered yet. Add the first person, or share an event registration link.'}
         </p>
       )}
+      {picked && shown && list.data && list.data.length > 0 && (
+        <div className="pick-bar">
+          <button
+            type="button"
+            onClick={() => {
+              const allSelected = list.data!.every((a) => picked.has(a.id));
+              if (allSelected) setPicked(new Map());
+              else setPicked(new Map(list.data!.map((a) => [a.id, a])));
+            }}
+          >
+            {list.data.every((a) => picked.has(a.id)) ? 'Deselect all' : 'Select all'}
+          </button>
+          {picked.size > 0 && <span className="hint">{picked.size} selected</span>}
+        </div>
+      )}
       <ul className="people-list">
         {(shown ? list.data : undefined)
           ?.map((a) => rowOf(a, dgroups))
@@ -275,7 +291,12 @@ function PeopleList({ openId }: { openId?: string }) {
           ))}
       </ul>
       {picked && picked.size > 0 && (
-        <BulkBar people={[...picked.values()]} onDone={() => (setPicked(new Map()), void list.refetch())} />
+        <BulkBar
+          people={[...picked.values()]}
+          openId={openId}
+          onClear={() => setPicked(new Map())}
+          onDone={() => (setPicked(new Map()), void list.refetch())}
+        />
       )}
       {list.hasNextPage && (
         <button disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
@@ -389,25 +410,49 @@ function NewPerson() {
   );
 }
 
-type Bulk = 'dgroup' | 'ministry' | 'inactive';
+type Bulk = 'dgroup' | 'ministry' | 'branch' | 'inactive' | 'delete';
 /** One action for everyone ticked. Each person is still checked against what the user may do for them. */
-function BulkBar({ people, onDone }: { people: Attendee[]; onDone: () => void }) {
+function BulkBar({
+  people,
+  openId,
+  onClear,
+  onDone,
+}: {
+  people: Attendee[];
+  openId?: string;
+  onClear: () => void;
+  onDone: () => void;
+}) {
+  const can = useCan();
+  const me = useMe();
+  const navigate = useNavigate();
+  const isSysAdmin = !!me.debug && (!me.viewingAs || me.viewingAs.role === 'System Administrator');
+  const canBulkDelete = isSysAdmin && can('attendee.erase');
   const [open, setOpen] = useState<Bulk | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string[]>([]);
   const dgroups = useApi<DgroupSummary[]>('listDgroups').data;
   const ministries = useApi<MinistrySummary[]>('listMinistries').data;
+  const branches = useApi<Branch[]>('listBranches').data;
+  const satellites = branches?.filter((b) => b.kind === 'satellite' && b.isActive) ?? [];
   const run = async (form: FormData) => {
     const to = String(form.get('to') ?? '');
+    const reason = fieldText(form, 'reason');
     setBusy(true);
     const missed: string[] = [];
+    let deletedOpen = false;
     for (const a of people) {
       try {
         if (open === 'dgroup')
           await call('addDgroupMember', { params: { id: to }, body: { attendeeId: a.id, move: true } });
         else if (open === 'ministry')
           await call('setMinistryMember', { params: { id: to }, body: { attendeeId: a.id, roles: [] } });
-        else await call('setAttendeeStatus', { params: { id: a.id }, body: { status: 'inactive' } });
+        else if (open === 'branch')
+          await call('setAttendeeBranch', { params: { id: a.id }, body: { branchId: to } });
+        else if (open === 'delete') {
+          await call('eraseAttendee', { params: { id: a.id }, body: { churchId: a.churchId, reason } });
+          if (a.id === openId) deletedOpen = true;
+        } else await call('setAttendeeStatus', { params: { id: a.id }, body: { status: 'inactive' } });
       } catch (e) {
         missed.push(`${a.firstName} ${a.lastName}: ${(e as Error).message}`);
       }
@@ -416,6 +461,7 @@ function BulkBar({ people, onDone }: { people: Attendee[]; onDone: () => void })
     setFailed(missed);
     void queryClient.invalidateQueries();
     if (!missed.length) setOpen(null);
+    if (deletedOpen) void navigate('/attendees', { replace: true });
     onDone();
   };
   const download = () => {
@@ -432,34 +478,92 @@ function BulkBar({ people, onDone }: { people: Attendee[]; onDone: () => void })
     link.click();
     URL.revokeObjectURL(link.href);
   };
-  const choices = open === 'dgroup' ? dgroups?.filter((g) => g.canEdit) : ministries;
+  const choices =
+    open === 'dgroup' ? dgroups?.filter((g) => g.canEdit) : open === 'ministry' ? ministries : satellites;
+  const dialogTitle =
+    open === 'delete'
+      ? `Delete ${people.length} ${people.length === 1 ? 'person' : 'people'}?`
+      : open === 'inactive'
+        ? `Mark ${people.length} inactive?`
+        : open === 'branch'
+          ? `Move ${people.length} to another satellite`
+          : `Add ${people.length} to ${open === 'dgroup' ? 'a D-group' : 'a ministry'}`;
+  const dialogConfirm =
+    open === 'delete'
+      ? 'Delete permanently'
+      : open === 'inactive'
+        ? 'Mark inactive'
+        : open === 'branch'
+          ? 'Move satellite'
+          : 'Add them';
   return (
     <div className="bulk-bar" role="region" aria-label="Selected people">
-      <strong>{people.length} selected</strong>
-      <button onClick={() => setOpen('dgroup')}>Add to D-group</button>
-      <button onClick={() => setOpen('ministry')}>Add to ministry</button>
-      <button onClick={download}>Download list</button>
-      <button className="danger" onClick={() => setOpen('inactive')}>
-        Mark inactive
-      </button>
+      <div className="bulk-head">
+        <strong>{people.length} selected</strong>
+        <button type="button" className="link" onClick={onClear}>
+          Clear
+        </button>
+      </div>
+      <div className="bulk-actions">
+        <button type="button" onClick={() => setOpen('dgroup')}>
+          Add to D-group
+        </button>
+        <button type="button" onClick={() => setOpen('ministry')}>
+          Add to ministry
+        </button>
+        {satellites.length > 1 && (
+          <button type="button" onClick={() => setOpen('branch')}>
+            Move satellite
+          </button>
+        )}
+        <button type="button" onClick={download}>
+          Download list
+        </button>
+        <button
+          type="button"
+          className={canBulkDelete ? undefined : 'danger'}
+          onClick={() => setOpen('inactive')}
+        >
+          Mark inactive
+        </button>
+        {canBulkDelete && (
+          <button type="button" className="danger" onClick={() => setOpen('delete')}>
+            Delete
+          </button>
+        )}
+      </div>
       {open && (
         <Dialog
-          title={
-            open === 'inactive'
-              ? `Mark ${people.length} inactive?`
-              : `Add ${people.length} to ${open === 'dgroup' ? 'a D-group' : 'a ministry'}`
-          }
-          confirm={open === 'inactive' ? 'Mark inactive' : 'Add them'}
-          danger={open === 'inactive'}
+          title={dialogTitle}
+          confirm={dialogConfirm}
+          danger={open === 'inactive' || open === 'delete'}
           busy={busy}
           onConfirm={(form) => void run(form)}
           onClose={() => (setOpen(null), setFailed([]))}
         >
-          {open === 'inactive' ? (
+          {open === 'delete' ? (
+            <>
+              <p>
+                This cannot be undone. Their sign-ins, names, birth dates, contact and guardian details are
+                removed here, in the audit log and in saved reports. Their IDs stop working and upcoming
+                registrations are cancelled.
+              </p>
+              <p>Past attendance stays under "Removed person", so event totals do not change.</p>
+              <Field
+                label="Reason"
+                name="reason"
+                required
+                maxLength={500}
+                hint="Kept in the audit log. Do not write people's names."
+              />
+            </>
+          ) : open === 'inactive' ? (
             <p>They stay on record and can be made active again from their page.</p>
           ) : (
             <label>
-              <span className="label-text">{open === 'dgroup' ? 'D-group' : 'Ministry'}</span>
+              <span className="label-text">
+                {open === 'dgroup' ? 'D-group' : open === 'ministry' ? 'Ministry' : 'Satellite'}
+              </span>
               <select name="to" required>
                 {choices?.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -473,6 +577,7 @@ function BulkBar({ people, onDone }: { people: Attendee[]; onDone: () => void })
           {open === 'dgroup' && (
             <p className="hint">Anyone already in another D-group is moved to this one.</p>
           )}
+          {open === 'branch' && <p className="hint">Their Church IDs are permanent and stay the same.</p>}
           {failed.length > 0 && (
             <div className="banner bad" role="alert">
               <p>Not done for:</p>
