@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import { servingAs, StreakHype } from '../components/Streak';
+import { play, soundFor } from '../components/sound';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiError, call, useApi } from '../api';
@@ -59,16 +60,18 @@ export function HerePage() {
       params: { id },
       body: { code },
     })
-      .then((r) =>
+      .then((r) => {
+        play('in');
         setState({
           tone: 'good',
           title: `Welcome, ${r.displayName}!`,
           detail: ['You are checked in.', servingAs(r.volunteerRole)].filter(Boolean).join(' '),
           streak: r.streak,
-        }),
-      )
+        });
+      })
       .catch((e: unknown) => {
         const error = e instanceof ApiError ? e : new ApiError({});
+        play(soundFor(error.code));
         if (error.code === 'DUPLICATE_CHECKIN')
           setState({
             tone: 'warn',

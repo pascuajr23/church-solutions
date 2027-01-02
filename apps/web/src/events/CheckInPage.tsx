@@ -8,6 +8,7 @@ import { Scanner } from '../components/Scanner';
 import { Banner, Dialog, Loaded, Reason } from '../components/ui';
 import { dateOf, dateTime, fieldText, time } from '../lib';
 import { StreakNote } from '../components/Streak';
+import { play, soundFor } from '../components/sound';
 import { readQueue, saveScan, useSendSaved } from './offline';
 import { useStation } from './station';
 import { Countdown } from '../components/Countdown';
@@ -166,11 +167,13 @@ function Kiosk({ event }: { event: ChurchEvent }) {
     setBusy(true);
     try {
       await call('nxtgenPickUp', { params, body: { ...adult, childIds: [leaving.childId] } });
+      play('out');
       setResult({ tone: 'good', title: 'Checked out', name: leaving.name });
       setLeaving(null);
     } catch (e) {
       const error = e instanceof ApiError ? e : new ApiError({});
       const blocked = error.code === 'NOT_A_PICKUP' || error.code === 'SCAN_REQUIRED';
+      play(soundFor(error.code));
       setResult({
         tone: 'bad',
         title:
@@ -221,6 +224,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
           body: { ...scan, stationLabel: readStation() || undefined },
           idempotencyKey: key,
         });
+        play('in');
         setResult({
           tone: 'good',
           title: done.volunteerRole ? `Checked in · serving as ${done.volunteerRole}` : 'Checked in',
@@ -246,6 +250,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         }
         if (error.code === 'UNAUTHENTICATED') void queryClient.invalidateQueries({ queryKey: ['me'] });
         const refused = refusal(error, scan, key);
+        play(soundFor(error.code));
         if ((error.code === 'NOT_REGISTERED' || error.code === 'CHECKIN_NOT_OPEN') && !scan.approvedBy)
           refused.override = {
             what: `${refused.name ?? 'They'}: ${refused.title.toLowerCase()}`,
@@ -282,10 +287,12 @@ function Kiosk({ event }: { event: ChurchEvent }) {
     setBusy(true);
     try {
       await call('checkOut', { params: { id: event.id, attendeeId }, body: { back: out } });
+      play(out ? 'in' : 'out');
       setResult({ tone: 'good', title: out ? 'Checked back in' : 'Checked out', name: r.name });
       void queryClient.invalidateQueries({ queryKey: ['getEvent'] });
     } catch (e) {
       const error = e instanceof ApiError ? e : new ApiError({});
+      play('error');
       setResult({ tone: 'bad', title: 'Not checked out', name: r.name, detail: error.message });
     } finally {
       setBusy(false);

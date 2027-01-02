@@ -9,6 +9,7 @@ import { Scanner } from '../components/Scanner';
 import { Banner, Dialog, Loaded } from '../components/ui';
 import { dateTime, time } from '../lib';
 import { servingAs, StreakHype } from '../components/Streak';
+import { play, soundFor } from '../components/sound';
 import { timeRange } from '../components/When';
 import { EventNotice, StageLogo } from '../components/LifeStageLogo';
 import { Countdown } from '../components/Countdown';
@@ -89,6 +90,7 @@ function Station({ event }: { event: ChurchEvent }) {
         body: scan,
         idempotencyKey: key,
       });
+      play('in');
       setStep({
         kind: 'said',
         tone: 'good',
@@ -108,7 +110,10 @@ function Station({ event }: { event: ChurchEvent }) {
           title: 'Thank you! Your scan is saved',
           detail: 'The internet is down for a moment. You are checked in as soon as it is back.',
         });
-      } else setStep(refused(error));
+      } else {
+        play(soundFor(error.code));
+        setStep(refused(error));
+      }
     } finally {
       working.current = false;
       setBusy(false);
@@ -149,6 +154,7 @@ function Station({ event }: { event: ChurchEvent }) {
     setBusy(true);
     try {
       await call('checkOut', { params: { id: event.id, attendeeId }, body: { back: out } });
+      play(out ? 'in' : 'out');
       setStep({
         kind: 'said',
         tone: 'good',
@@ -156,6 +162,7 @@ function Station({ event }: { event: ChurchEvent }) {
         name,
       });
     } catch (e) {
+      play('error');
       setStep({
         kind: 'said',
         tone: 'bad',
