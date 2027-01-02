@@ -61,8 +61,8 @@ export function Accounts({
   const q = term.trim().toLowerCase();
   const many = me.places.length > 1;
   const [resetting, setResetting] = useState<User | null>(null);
-  const reset = useAction<'resetUser', OneTimeLink>('resetUser', ({ id, token }) => {
-    setLink(linkFor(id, token, resetting!.fullName, resetting!.email));
+  const reset = useAction<'resetUser', OneTimeLink>('resetUser', ({ id, token, emailed }) => {
+    setLink(linkFor(id, token, resetting!.fullName, resetting!.email, emailed));
     setResetting(null);
   });
   return (
@@ -142,7 +142,7 @@ export function Accounts({
                                 Change roles
                               </button>{' '}
                               <button className="link" onClick={() => setResetting(u)}>
-                                New sign-in link
+                                Reset password
                               </button>
                             </>
                           )}
@@ -165,16 +165,17 @@ export function Accounts({
       )}
       {resetting && (
         <Dialog
-          title={`New sign-in link for ${resetting.fullName}`}
-          confirm="Create link"
+          title={`Reset password for ${resetting.fullName}`}
+          confirm="Send reset link"
           busy={reset.isPending}
           error={reset.error}
           onClose={() => setResetting(null)}
           onConfirm={() => reset.mutate({ params: { id: resetting.id } })}
         >
           <p>
-            Use this when someone forgets their password or loses their phone. It also turns off their
-            two-step sign-in and unlocks the account.
+            Sends a password reset link to <strong>{resetting.email}</strong>. Use this when someone forgets
+            their password or loses their phone. It also turns off their two-step sign-in and unlocks the
+            account.
           </p>
         </Dialog>
       )}

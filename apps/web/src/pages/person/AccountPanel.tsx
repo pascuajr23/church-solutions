@@ -67,8 +67,8 @@ export function AccountPanel({ person }: { person: AttendeeDetail }) {
       </Loaded>
       {mode === 'reset' && user && (
         <Dialog
-          title={`New sign-in link for ${name}`}
-          confirm="Make link"
+          title={`Reset password for ${name}`}
+          confirm="Send reset link"
           busy={reset.isPending}
           error={reset.error}
           onClose={() => {
@@ -78,8 +78,8 @@ export function AccountPanel({ person }: { person: AttendeeDetail }) {
           onConfirm={() => reset.mutate({ params: { id: user.id } })}
         >
           <p>
-            Use this when someone forgets their password or loses their phone. It also turns off their
-            two-step sign-in and unlocks the account.
+            Sends a password reset link to <strong>{user.email}</strong>. Use this when someone forgets their
+            password or loses their phone. It also turns off their two-step sign-in and unlocks the account.
           </p>
         </Dialog>
       )}
@@ -142,7 +142,7 @@ function Account({
       ) : (
         <div className="actions">
           <button onClick={onEdit}>Change roles</button>
-          <button onClick={onReset}>New sign-in link</button>
+          <button onClick={onReset}>Reset password</button>
         </div>
       )}
     </>

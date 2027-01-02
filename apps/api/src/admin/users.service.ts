@@ -94,10 +94,13 @@ export class UsersService {
   }
 
   private async lockTarget(q: Query, ctx: Ctx, id: string) {
-    const [user] = await q<{ id: string; fullName: string; status: string; attendeeId: string }>(
-      'SELECT id, full_name, status, attendee_id FROM users WHERE id = $1 FOR UPDATE',
-      [id],
-    );
+    const [user] = await q<{
+      id: string;
+      email: string;
+      fullName: string;
+      status: string;
+      attendeeId: string;
+    }>('SELECT id, email, full_name, status, attendee_id FROM users WHERE id = $1 FOR UPDATE', [id]);
     // Someone from this satellite, or someone who works here.
     const places = user && [
       await branchOf(q, 'user', id),
@@ -224,19 +227,22 @@ export class UsersService {
     if (!(await sendLink(user.email, user.name, token))) throw new AppError('EMAIL_NOT_SENT');
   }
 
-  reset(ctx: Ctx, id: string): Promise<OneTimeLink> {
+  async reset(ctx: Ctx, id: string): Promise<OneTimeLink> {
     // Otherwise whoever finds a signed-in device could take over the account without knowing the password.
     if (id === ctx.actor.id)
       throw new AppError('FORBIDDEN', { title: 'Change your own password under My account.' });
-    return this.db.tx(async (q) => {
-      await this.lockTarget(q, ctx, id);
+    const { email, fullName, token } = await this.db.tx(async (q) => {
+      const target = await this.lockTarget(q, ctx, id);
       await q(
         `UPDATE users SET mfa_enabled = false, mfa_secret = NULL, failed_login_count = 0, locked_until = NULL WHERE id = $1`,
         [id],
       );
       await audit(q, ctx, 'user.reset_link_issued', 'user', id);
-      return { id, token: await this.auth.createLink(q, id) };
+      return { email: target.email, fullName: target.fullName, token: await this.auth.createLink(q, id) };
     });
+    const emailed = await sendLink(email, fullName, token);
+    if (emailed) await this.db.tx((q) => audit(q, ctx, 'user.link_emailed', 'user', id));
+    return { id, token, emailed };
   }
 
   roles() {
