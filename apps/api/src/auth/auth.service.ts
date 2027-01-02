@@ -1,7 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Me, Parsed, Permission, Place } from '@church/api-contract';
 import { hash, verify } from '@node-rs/argon2';
-import { Access, type BranchNode, type Grant, type Tree, treeOf } from '../lib/access.js';
+import {
+  Access,
+  type BranchNode,
+  type Grant,
+  grantsOf,
+  limitColumns,
+  type Tree,
+  treeOf,
+} from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { CONFIG, type Config } from '../lib/config.js';
 import { hashToken, newToken, newTotpSecret, seal, unseal, verifyTotp } from '../lib/crypto.js';
@@ -134,17 +142,40 @@ export class AuthService {
        admin AS (SELECT EXISTS (SELECT 1 FROM sessions s JOIN user_roles ur ON ur.user_id = s.user_id
          JOIN roles r ON r.id = ur.role_id AND r.is_system WHERE s.token_hash = $1) AS yes),
        -- Testing as one role counts only for a system administrator, and then nothing else they hold counts.
-       viewing AS (SELECT r.id AS role_id, r.name AS role, b.id AS branch_id, b.name AS place
-         FROM sessions s JOIN roles r ON r.id = s.view_as_role_id JOIN branches b ON b.id = s.view_as_branch_id, admin
-         WHERE s.token_hash = $1 AND admin.yes)
+       -- No role and a ministry: testing as that ministry's head.
+       viewing AS (SELECT s.view_as_role_id AS role_id, COALESCE(r.name, 'Head of ' || m.name) AS role, b.id AS branch_id, b.name AS place,
+           s.view_as_ministry_id AS ministry_id, s.view_as_life_stage_id AS life_stage_id, s.view_as_location_id AS location_id,
+           m.life_stage_id AS ministry_stage, m.branch_id AS ministry_branch,
+           COALESCE((SELECT for_children FROM life_stages WHERE id = m.life_stage_id), false) AS children,
+           CASE WHEN r.id IS NULL THEN NULL ELSE COALESCE(m.name, ls.name, l.name) END AS limit_name
+         FROM sessions s JOIN branches b ON b.id = s.view_as_branch_id LEFT JOIN roles r ON r.id = s.view_as_role_id
+         LEFT JOIN ministries m ON m.id = s.view_as_ministry_id LEFT JOIN life_stages ls ON ls.id = s.view_as_life_stage_id
+         LEFT JOIN locations l ON l.id = s.view_as_location_id, admin
+         WHERE s.token_hash = $1 AND admin.yes AND (r.id IS NOT NULL OR m.id IS NOT NULL))
        SELECT u.id, u.email, u.full_name, u.attendee_id, a.branch_id AS home_branch_id, s.csrf_token, $1 AS session_hash,
          (SELECT yes FROM admin) AS is_system_admin,
-         (SELECT json_build_object('role', role, 'place', place) FROM viewing) AS viewing_as,
+         (SELECT json_build_object('role', role, 'place', place, 'limit', limit_name) FROM viewing) AS viewing_as,
          CASE WHEN EXISTS (SELECT 1 FROM viewing)
-           THEN COALESCE((SELECT json_agg(json_build_object('permission', rp.permission, 'branchId', v.branch_id))
-                          FROM viewing v JOIN role_permissions rp ON rp.role_id = v.role_id), '[]')
-           ELSE COALESCE((SELECT json_agg(json_build_object('permission', p.permission, 'branchId', p.branch_id))
-                          FROM user_permissions p WHERE p.user_id = u.id), '[]') END AS grants,
+           THEN COALESCE((SELECT json_agg(g) FROM (
+                  SELECT rp.permission, v.branch_id AS "branchId", v.ministry_id AS "ministryId", v.life_stage_id AS "lifeStageId",
+                    v.location_id AS "locationId", v.ministry_stage AS "ministryStage"
+                  FROM viewing v JOIN role_permissions rp ON rp.role_id = v.role_id
+                  UNION ALL
+                  -- What heading a ministry brings, as in the user_permissions view, and changing that ministry.
+                  SELECT p, v.ministry_branch, NULL, NULL, NULL, NULL FROM viewing v
+                    CROSS JOIN unnest(ARRAY['attendee.search_limited', 'attendee.create']) p WHERE v.role_id IS NULL
+                  UNION ALL
+                  -- Their own events of the ministry's life stage, like a real head.
+                  SELECT p, v.ministry_branch, v.ministry_id, NULL, NULL, v.ministry_stage FROM viewing v
+                    CROSS JOIN unnest(ARRAY['event.read', 'event.manage', 'volunteer.manage', 'registration.manage', 'registration.override',
+                      'checkin.perform', 'attendance.override', 'checkin.by_name', 'report.view', 'report.export']) p
+                    WHERE v.role_id IS NULL
+                  UNION ALL
+                  SELECT 'attendee.minors', v.ministry_branch, NULL, NULL, NULL, NULL FROM viewing v WHERE v.role_id IS NULL AND v.children
+                  UNION ALL
+                  SELECT 'ministry.manage', v.ministry_branch, v.ministry_id, NULL, NULL, v.ministry_stage FROM viewing v WHERE v.role_id IS NULL
+                ) g), '[]')
+           ELSE ${grantsOf('u.id')} END AS grants,
          CASE WHEN EXISTS (SELECT 1 FROM viewing) THEN '{}'::text[]
            ELSE ARRAY(SELECT DISTINCT permission FROM event_duties d WHERE d.user_id = u.id) END AS duties
        FROM sessions s JOIN users u ON u.id = s.user_id JOIN attendees a ON a.id = u.attendee_id
@@ -185,7 +216,7 @@ export class AuthService {
       permissions: [...actor.permissions],
       places: places.map((p) => ({
         ...p,
-        makesEvents: actor.access.can('event.manage', p.id),
+        makesEvents: actor.access.eventLimitAt('event.manage', p.id) !== undefined,
         managesAccounts: actor.access.can('user.manage', p.id),
       })),
       ...row!,
@@ -196,6 +227,14 @@ export class AuthService {
             places: await this.db.query(
               `SELECT id, name FROM branches WHERE is_active ORDER BY kind <> 'church', kind <> 'hub', lower(name)`,
             ),
+            ministries: await this.db.query(
+              `SELECT m.id, m.name, m.branch_id, l.name AS life_stage FROM ministries m LEFT JOIN life_stages l ON l.id = m.life_stage_id
+               ORDER BY lower(m.name)`,
+            ),
+            lifeStages: await this.db.query('SELECT id, name FROM life_stages ORDER BY position'),
+            locations: await this.db.query(
+              'SELECT id, name, branch_id FROM locations WHERE is_active ORDER BY lower(name)',
+            ),
             version: VERSION,
           }
         : null,
@@ -203,30 +242,33 @@ export class AuthService {
   }
 
   /** Debug menu: a system administrator tests the app with one role at one place, until they stop or sign out. */
-  async viewAs(ctx: Ctx, { roleId, branchId }: Parsed<'viewAs'>) {
+  async viewAs(ctx: Ctx, { roleId, branchId, limit }: Parsed<'viewAs'>) {
     const { actor } = ctx;
     if (!actor.isSystemAdmin) throw new AppError('FORBIDDEN');
     await this.db.tx(async (q) => {
       const [found] = await q(
-        `SELECT 1 FROM roles r, branches b WHERE r.id = $1 AND b.id = $2 AND b.is_active`,
+        `SELECT 1 FROM branches b WHERE b.id = $2 AND b.is_active AND ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM roles WHERE id = $1))`,
         [roleId, branchId],
       );
       if (!found) throw new AppError('NOT_FOUND');
-      await q('UPDATE sessions SET view_as_role_id = $2, view_as_branch_id = $3 WHERE token_hash = $1', [
-        actor.sessionHash,
-        roleId,
-        branchId,
-      ]);
-      await audit(q, ctx, 'user.view_as', 'role', roleId, { after: { branchId } });
+      const [ministry, stage, location] = await limitColumns(q, limit, branchId);
+      await q(
+        `UPDATE sessions SET view_as_role_id = $2, view_as_branch_id = $3, view_as_ministry_id = $4,
+           view_as_life_stage_id = $5, view_as_location_id = $6 WHERE token_hash = $1`,
+        [actor.sessionHash, roleId, branchId, ministry, stage, location],
+      );
+      await audit(q, ctx, 'user.view_as', 'user', actor.id, { after: { roleId, branchId, limit } });
     });
   }
 
   async stopViewAs(ctx: Ctx) {
     const { actor } = ctx;
     await this.db.tx(async (q) => {
-      await q('UPDATE sessions SET view_as_role_id = NULL, view_as_branch_id = NULL WHERE token_hash = $1', [
-        actor.sessionHash,
-      ]);
+      await q(
+        `UPDATE sessions SET view_as_role_id = NULL, view_as_branch_id = NULL, view_as_ministry_id = NULL,
+           view_as_life_stage_id = NULL, view_as_location_id = NULL WHERE token_hash = $1`,
+        [actor.sessionHash],
+      );
       if (actor.viewingAs) await audit(q, ctx, 'user.view_as_stopped', 'user', actor.id);
     });
   }

@@ -28,7 +28,7 @@ export interface Actor {
   /** Holds the system role, whatever they are testing as. */
   isSystemAdmin: boolean;
   /** Testing the app as one role at one place: then only that role's permissions count. */
-  viewingAs?: { role: string; place: string };
+  viewingAs?: { role: string; place: string; limit: string | null };
 }
 export interface AppRequest extends Request {
   requestId: string;

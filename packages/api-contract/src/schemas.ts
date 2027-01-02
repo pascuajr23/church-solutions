@@ -78,7 +78,9 @@ const weeklyTime = z
 const serviceDate = { weeklyTimeId: z.uuid(), serviceDate: z.iso.date() };
 
 /** A role counts at one place and everywhere under it. */
-const grant = z.object({ roleId: z.uuid(), branchId: z.uuid() });
+/** Only one ministry's, life stage's or location's events (and that ministry or location). See LIMITS. */
+const limit = z.object({ kind: z.enum(['ministry', 'lifeStage', 'location']), id: z.uuid() });
+const grant = z.object({ roleId: z.uuid(), branchId: z.uuid(), limit: limit.nullish() });
 const optionalId = z.uuid().nullish();
 
 export const schemas = {
@@ -88,7 +90,20 @@ export const schemas = {
   mfaCode: z.object({ code: code6 }),
   forgotPassword: z.object({ email }),
   emailLink: z.object({ token: z.string().min(20).max(200) }),
-  viewAs: z.object({ roleId: z.uuid(), branchId: z.uuid() }),
+  // No role: testing as the head of the ministry in limit, with what heading it brings.
+  viewAs: z
+    .object({ roleId: z.uuid().nullable(), branchId: z.uuid(), limit: limit.nullish() })
+    .refine((v) => v.roleId || v.limit?.kind === 'ministry', 'Choose a role, or a ministry to head.'),
+  // A permission given to one person, or taken away from them (allow false, never with a limit), at one place.
+  saveException: z
+    .object({
+      permission: z.string().max(60),
+      branchId: z.uuid(),
+      allow: z.boolean(),
+      limit: limit.nullish(),
+      note: z.string().trim().max(200).nullish(),
+    })
+    .refine((v) => v.allow || !v.limit, 'Taking a permission away is for the whole place.'),
   passwordOnly: z.object({ password: z.string().min(1).max(200) }),
 
   createUser: z.object({ email, attendeeId: z.uuid(), roles: z.array(grant).max(50) }),
@@ -570,6 +585,7 @@ export const schemas = {
     .refine((b) => !b.approvedBy || b.overrideReason, { path: ['overrideReason'], error: 'Give a reason' }),
   /** Staff check out children still inside: one left behind, or everyone at the end of the service. */
   nxtgenRelease: z.object({ childIds: z.array(z.uuid()).min(1).max(500), reason }),
+  weeklyReport: z.object({ on: z.boolean() }),
   requestBooking: z
     .object({ title: text(120), startsAt: z.iso.datetime(), endsAt: z.iso.datetime() })
     .refine((b) => b.endsAt > b.startsAt, { path: ['endsAt'], error: 'Must be after the start' }),

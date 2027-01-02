@@ -35,6 +35,7 @@ export const PERMISSIONS = {
   'analytics.view': 'View trends and charts for their satellites',
   'care.manage': 'Read and follow up prayer and care requests for the care team',
   'care.private': 'Also read prayer and care requests meant for pastors only',
+  'attendee.minors': "See children's records and link their parent, guardian and who may take them home",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 /** These reach the whole church, so they only count in a role given for the whole church. */
@@ -44,6 +45,34 @@ export const CHURCH_WIDE: readonly Permission[] = [
   'glc.catalog',
   'backup.download',
 ];
+
+/** What is done at an event. A role limited to a ministry, life stage or location keeps these, at matching events only. */
+const AT_EVENTS: readonly Permission[] = [
+  'event.read',
+  'event.manage',
+  'event.all',
+  'event.checkin_window',
+  'registration.manage',
+  'registration.override',
+  'checkin.perform',
+  'attendance.override',
+  'attendance.correct',
+  'checkin.by_name',
+  'report.view',
+  'report.export',
+  'volunteer.manage',
+  'nxtgen.checkin',
+];
+/**
+ * What a limited role or permission still gives. Anything else in it counts for nothing, so a limit never gives more
+ * than it says. A ministry's events are those of its life stage.
+ */
+export const LIMITS = {
+  ministry: [...AT_EVENTS, 'ministry.manage'],
+  lifeStage: AT_EVENTS,
+  location: [...AT_EVENTS, 'location.manage'],
+} as const satisfies Record<string, readonly Permission[]>;
+export type LimitKind = keyof typeof LIMITS;
 
 export const ERRORS = {
   VALIDATION_FAILED: [400, 'Some details need fixing.'],
@@ -111,6 +140,11 @@ export const ERRORS = {
   NOT_DROPPED_OFF: [409, 'This child is not checked in here.'],
   ROOM_TAKEN: [409, 'The room is already booked or used by an event at that time.'],
   REASON_REQUIRED: [422, 'Please give a reason.'],
+  NO_RECIPIENTS: [
+    409,
+    'This satellite has no pastor or administrator with an account. Give someone that role there first.',
+  ],
+  EMAIL_FAILED: [502, 'The email did not go. Try again in a few minutes.'],
   RATE_LIMITED: [429, 'Too many tries. Wait a minute and try again.'],
   INTERNAL: [500, 'Something went wrong. Nothing was saved. Try again.'],
 } as const;

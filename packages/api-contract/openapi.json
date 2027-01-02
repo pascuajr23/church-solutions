@@ -214,14 +214,50 @@
                 "type": "object",
                 "properties": {
                   "roleId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "branchId": {
                     "type": "string",
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "limit": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "ministry",
+                              "lifeStage",
+                              "location"
+                            ]
+                          },
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -496,6 +532,35 @@
                           "type": "string",
                           "format": "uuid",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "limit": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ministry",
+                                    "lifeStage",
+                                    "location"
+                                  ]
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "id"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -587,6 +652,35 @@
                           "type": "string",
                           "format": "uuid",
                           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "limit": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ministry",
+                                    "lifeStage",
+                                    "location"
+                                  ]
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "id"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -618,6 +712,154 @@
           },
           "409": {
             "description": "PERSON_HAS_ACCOUNT"
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/exceptions": {
+      "post": {
+        "operationId": "addException",
+        "summary": "Give one person a permission, or take one away, on top of their roles",
+        "x-permission": "user.manage",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "permission": {
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "branchId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "allow": {
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "ministry",
+                              "lifeStage",
+                              "location"
+                            ]
+                          },
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "permission",
+                  "branchId",
+                  "allow"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/exceptions/{exceptionId}/remove": {
+      "post": {
+        "operationId": "removeException",
+        "summary": "Remove a permission given to, or taken from, one person",
+        "x-permission": "user.manage",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exceptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
           }
         }
       }
@@ -803,7 +1045,8 @@
                         "checkin.by_name",
                         "analytics.view",
                         "care.manage",
-                        "care.private"
+                        "care.private",
+                        "attendee.minors"
                       ]
                     }
                   }
@@ -901,7 +1144,8 @@
                         "checkin.by_name",
                         "analytics.view",
                         "care.manage",
-                        "care.private"
+                        "care.private",
+                        "attendee.minors"
                       ]
                     }
                   }
@@ -1485,7 +1729,10 @@
       "get": {
         "operationId": "listAttendees",
         "summary": "Search people. ?show= is staff, volunteers, no-dgroup, missed-services, missed-dgroup and more",
-        "x-permission": "attendee.read",
+        "x-permission": [
+          "attendee.read",
+          "attendee.minors"
+        ],
         "x-event-scoped": false,
         "parameters": [],
         "responses": {
@@ -1798,7 +2045,10 @@
       "get": {
         "operationId": "getAttendee",
         "summary": "Attendee profile and history",
-        "x-permission": "attendee.read",
+        "x-permission": [
+          "attendee.read",
+          "attendee.minors"
+        ],
         "x-event-scoped": false,
         "parameters": [
           {
@@ -2449,7 +2699,10 @@
       "post": {
         "operationId": "verifyGuardian",
         "summary": "Record that staff confirmed guardian consent",
-        "x-permission": "attendee.write",
+        "x-permission": [
+          "attendee.write",
+          "attendee.minors"
+        ],
         "x-event-scoped": false,
         "parameters": [
           {
@@ -2540,7 +2793,10 @@
       "post": {
         "operationId": "unlinkGuardian",
         "summary": "Take away the link to their parent or guardian; the written name and phone stay",
-        "x-permission": "attendee.write",
+        "x-permission": [
+          "attendee.write",
+          "attendee.minors"
+        ],
         "x-event-scoped": false,
         "parameters": [
           {
@@ -2575,7 +2831,10 @@
       "post": {
         "operationId": "linkGuardian",
         "summary": "Link a child to their parent's or guardian's own church record",
-        "x-permission": "attendee.write",
+        "x-permission": [
+          "attendee.write",
+          "attendee.minors"
+        ],
         "x-event-scoped": false,
         "parameters": [
           {
@@ -2703,7 +2962,10 @@
       "get": {
         "operationId": "listPickups",
         "summary": "Who besides the parent may check a child out",
-        "x-permission": "attendee.read",
+        "x-permission": [
+          "attendee.read",
+          "attendee.minors"
+        ],
         "x-event-scoped": false,
         "parameters": [
           {
@@ -2733,7 +2995,10 @@
       "post": {
         "operationId": "staffAddPickup",
         "summary": "Let someone check a child out, for families who do not use the app",
-        "x-permission": "attendee.write",
+        "x-permission": [
+          "attendee.write",
+          "attendee.minors"
+        ],
         "x-event-scoped": false,
         "parameters": [
           {
@@ -2798,7 +3063,10 @@
       "post": {
         "operationId": "staffRemovePickup",
         "summary": "Stop someone checking a child out",
-        "x-permission": "attendee.write",
+        "x-permission": [
+          "attendee.write",
+          "attendee.minors"
+        ],
         "x-event-scoped": false,
         "parameters": [
           {
@@ -11864,6 +12132,159 @@
           },
           "403": {
             "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/reports": {
+      "get": {
+        "operationId": "satelliteReports",
+        "summary": "The satellites the user may see, who gets each one’s report, and whether it goes every Monday",
+        "x-permission": "analytics.view",
+        "x-event-scoped": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/reports/{id}/report.pdf": {
+      "get": {
+        "operationId": "satelliteReportPdf",
+        "summary": "One satellite’s attendance report as a PDF: services and every life stage",
+        "x-permission": "analytics.view",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/reports/{id}/email": {
+      "post": {
+        "operationId": "emailSatelliteReport",
+        "summary": "Email the PDF report to the satellite’s pastors and administrators",
+        "x-permission": "analytics.view",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "description": "NO_RECIPIENTS"
+          },
+          "502": {
+            "description": "EMAIL_FAILED"
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/reports/{id}/weekly": {
+      "put": {
+        "operationId": "weeklySatelliteReport",
+        "summary": "Email the report to them every Monday morning, or stop",
+        "x-permission": "analytics.view",
+        "x-event-scoped": false,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "on": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "on"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "VALIDATION_FAILED"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "description": "FORBIDDEN"
+          },
+          "404": {
+            "description": "NOT_FOUND"
           }
         }
       }

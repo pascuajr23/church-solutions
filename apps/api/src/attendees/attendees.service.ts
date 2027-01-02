@@ -141,10 +141,12 @@ export class AttendeesService {
       ctx.actor.access.units('attendee.read'),
       cursor && UUID.test(cursor) ? cursor : null,
       idBody,
+      ctx.actor.access.units('attendee.minors'),
     ];
+    // Looking after children ($4) shows only people under 18.
     const rows = await this.db.query<Row>(
       `SELECT ${COLUMNS} FROM attendees a JOIN branches b ON b.id = a.branch_id
-       WHERE a.branch_id = ANY($1) AND ($2::uuid IS NULL OR a.id < $2) AND (a.status <> 'erased' OR a.id_body = $3)
+       WHERE (a.branch_id = ANY($1) OR (a.branch_id = ANY($4) AND a.birth_date > current_date - interval '18 years')) AND ($2::uuid IS NULL OR a.id < $2) AND (a.status <> 'erased' OR a.id_body = $3)
          AND ${searchClause(q, params)} AND ${Object.hasOwn(SHOW, show) ? SHOW[show] : 'true'}
        ORDER BY a.id DESC LIMIT ${PAGE_SIZE + 1}`,
       params,

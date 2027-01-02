@@ -1,4 +1,4 @@
-import type { Permission, Repeats } from './codes.js';
+import type { LimitKind, Permission, Repeats } from './codes.js';
 
 export type EventStatus = 'draft' | 'published' | 'closed' | 'cancelled' | 'archived';
 export interface Page<T> {
@@ -19,11 +19,15 @@ export interface Me {
   mfaEnabled: boolean;
   csrfToken: string;
   /** A system administrator testing the app with one role at one place. */
-  viewingAs: { role: string; place: string } | null;
+  viewingAs: { role: string; place: string; limit: string | null } | null;
   /** The debug menu's choices: only for system administrators, and there while they test as another role. */
   debug: {
     roles: { id: string; name: string }[];
     places: { id: string; name: string }[];
+    /** For limiting the role, or heading a ministry. branchId says where each is. */
+    ministries: { id: string; name: string; branchId: string; lifeStage: string | null }[];
+    lifeStages: { id: string; name: string }[];
+    locations: { id: string; name: string; branchId: string }[];
     version: AppVersion;
   } | null;
 }
@@ -64,7 +68,27 @@ export interface User {
   churchId: string;
   /** Their own satellite. */
   branchName: string;
-  roles: { id: string; name: string; branchId: string; branchName: string }[];
+  roles: {
+    id: string;
+    name: string;
+    branchId: string;
+    branchName: string;
+    /** What the role is limited to, if anything. */
+    limit: { kind: LimitKind; id: string; name: string } | null;
+  }[];
+  exceptions: UserException[];
+}
+/** A permission given to one person, or taken away from them, on top of their roles. */
+export interface UserException {
+  id: string;
+  permission: Permission;
+  branchId: string;
+  branchName: string;
+  allow: boolean;
+  limit: { kind: LimitKind; id: string; name: string } | null;
+  note: string | null;
+  grantedBy: string | null;
+  grantedAt: string;
 }
 /** Shown once. The token goes after # in the link, so it never reaches server logs. */
 export interface OneTimeLink {
@@ -1064,6 +1088,14 @@ export interface Analytics {
   }[];
 }
 export type AgeGroupCount = HeadCount & { label: string };
+/** A satellite's analytics report: who it goes to, and whether it goes every Monday. */
+export interface SatelliteReport {
+  id: string;
+  name: string;
+  weekly: boolean;
+  /** Pastors and administrators there with an account: names only. */
+  recipients: string[];
+}
 /** RFC 7807 problem details. */
 export interface Problem {
   type: string;

@@ -263,3 +263,13 @@
     background: CanvasText;
   }
 }
+
+/* The report panel sits between the filters and the figures. */
+.report-panel {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.report-panel .stage-filter {
+  margin: 0;
+}

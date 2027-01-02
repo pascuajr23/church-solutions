@@ -738,9 +738,13 @@ dd {
   gap: 0.5rem 1rem;
   align-items: center;
   justify-content: center;
-  padding: 0.5rem 1rem;
+  /* A card of its own under the header, lined up with it, never touching it. */
+  width: min(94rem, calc(100% - 2rem));
+  margin: 1rem auto 0;
+  padding: 0.5rem 0.5rem 0.5rem 1.5rem;
   background: var(--butter);
-  border-bottom: 1px solid var(--butter-edge);
+  border: 1px solid var(--butter-edge);
+  border-radius: 32px;
 }
 .viewing-as button {
   min-height: 40px;
@@ -2318,6 +2322,17 @@ h3 {
 .grants small {
   display: block;
   color: var(--muted);
+}
+.grants li .field {
+  margin-top: 0.5rem;
+}
+.grant-limits,
+fieldset.exceptions {
+  display: grid;
+  gap: 1rem;
+}
+.grant-limits {
+  margin-top: 1rem;
 }
 /* Inside a dialog it takes its own room, because a dialog cuts off what hangs over its edge. */
 dialog .popover {

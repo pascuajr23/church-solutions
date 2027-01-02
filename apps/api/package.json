@@ -12,12 +12,16 @@
   },
   "dependencies": {
     "@church/api-contract": "workspace:*",
+    "@fontsource-variable/inter-tight": "^6.0.1",
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@fontsource/instrument-serif": "^6.0.0",
     "@nestjs/common": "^12.7.6",
     "@nestjs/core": "^12.7.6",
     "@nestjs/platform-express": "^12.7.6",
     "@node-rs/argon2": "^2.2.2",
     "express": "^5.3.0",
     "nodemailer": "^11.4.1",
+    "pdfkit": "^0.22.0",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
@@ -27,6 +31,7 @@
     "@types/express": "^5.0.6",
     "@types/node": "^24.19.5",
     "@types/nodemailer": "^8.0.2",
+    "@types/pdfkit": "^0.17.7",
     "@types/pg": "^8.23.1"
   }
 }

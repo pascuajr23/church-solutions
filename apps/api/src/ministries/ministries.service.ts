@@ -14,13 +14,13 @@ import {
   WAITING,
 } from '../volunteers/volunteers.service.js';
 
-/** $1: places where the user manages every ministry. $2: the signed-in user, who otherwise manages the ones they head. */
+/** $1: places where the user manages every ministry, and ministries they manage through a limited role. $2: the signed-in user, who otherwise manages the ones they head. */
 const SELECT = `SELECT m.id, m.name, m.branch_id, b.name AS branch_name, m.life_stage_id, ARRAY(SELECT name FROM ministry_roles WHERE ministry_id = m.id ORDER BY position) AS roles,
   ARRAY(SELECT a.first_name || ' ' || a.last_name FROM ministry_members mm JOIN attendees a ON a.id = mm.attendee_id
         WHERE mm.ministry_id = m.id AND mm.is_head ORDER BY 1) AS heads,
   (SELECT count(*)::int FROM ministry_members mm WHERE mm.ministry_id = m.id) AS member_count,
   c.can_edit, CASE WHEN c.can_edit THEN ${WAITING} ELSE 0 END AS pending
-  FROM ministries m JOIN branches b ON b.id = m.branch_id CROSS JOIN LATERAL (SELECT m.branch_id = ANY($1) OR EXISTS (
+  FROM ministries m JOIN branches b ON b.id = m.branch_id CROSS JOIN LATERAL (SELECT m.branch_id = ANY($1) OR m.id = ANY($1) OR EXISTS (
     SELECT 1 FROM ministry_members h JOIN users u USING (attendee_id) JOIN attendees a ON a.id = h.attendee_id AND a.status = 'active'
     WHERE h.ministry_id = m.id AND h.is_head AND u.id = $2) AS can_edit) c`;
 /** Ministries of their own satellite ($3), and where they serve or are the head. */
@@ -34,16 +34,23 @@ export class MinistriesService {
     @Inject(VolunteersService) private readonly volunteers: VolunteersService,
   ) {}
 
-  private manages = (ctx: Ctx, { branchId }: MinistrySummary) =>
-    ctx.actor.access.can('ministry.manage', branchId);
+  private manages = (ctx: Ctx, { id, branchId }: MinistrySummary) =>
+    ctx.actor.access.canMinistry('ministry.manage', { id, branchId });
 
   private scope({ actor: { access, id, homeBranchId } }: Ctx) {
-    return [[...access.places()].filter((p) => access.can('ministry.manage', p)), id, homeBranchId];
+    return [
+      [
+        ...[...access.places()].filter((p) => access.can('ministry.manage', p)),
+        ...access.limitedMinistries('ministry.manage'),
+      ],
+      id,
+      homeBranchId,
+    ];
   }
 
   list(ctx: Ctx) {
     return this.db.query<MinistrySummary>(
-      `${SELECT} WHERE m.branch_id = ANY($4) OR ${THEIRS} ORDER BY lower(m.name), lower(b.name)`,
+      `${SELECT} WHERE m.branch_id = ANY($4) OR m.id = ANY($1) OR ${THEIRS} ORDER BY lower(m.name), lower(b.name)`,
       [...this.scope(ctx), ctx.actor.access.units('ministry.manage')],
     );
   }

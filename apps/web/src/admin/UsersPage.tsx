@@ -1,5 +1,10 @@
 import {
   CHURCH_WIDE,
+  type LifeStage,
+  type LimitKind,
+  LIMITS,
+  type Location,
+  type MinistrySummary,
   type OneTimeLink,
   PERMISSIONS,
   type Permission,
@@ -150,7 +155,7 @@ export function Accounts({
       </Loaded>
       {editing && (
         <EditUser
-          user={editing === 'new' ? undefined : editing}
+          user={editing === 'new' ? undefined : (users.data?.find((u) => u.id === editing.id) ?? editing)}
           owner={person}
           self={editing !== 'new' && editing.id === me.id}
           onClose={() => setEditing(null)}
@@ -178,7 +183,12 @@ export function Accounts({
 
 /** The place is only worth saying to someone who works with several. */
 const roleNames = (u: User, withPlace: boolean) =>
-  u.roles.map((r) => (withPlace ? `${r.name} (${r.branchName})` : r.name)).join(', ');
+  u.roles
+    .map((r) => {
+      const where = [withPlace && r.branchName, r.limit?.name].filter(Boolean).join(', ');
+      return where ? `${r.name} (${where})` : r.name;
+    })
+    .join(', ');
 
 function EditUser({
   user,
@@ -204,7 +214,11 @@ function EditUser({
     () =>
       user?.roles
         .filter((r) => me.places.some((p) => p.id === r.branchId))
-        .map((r) => ({ roleId: r.id, branchId: r.branchId })) ?? [],
+        .map((r) => ({
+          roleId: r.id,
+          branchId: r.branchId,
+          limit: r.limit && { kind: r.limit.kind, id: r.limit.id },
+        })) ?? [],
   );
   // The server refuses roles with more access than the person giving them has.
   const offered = roles.data?.filter(
@@ -288,25 +302,42 @@ function EditUser({
             )}
           </p>
           {only ? (
-            offered?.map((r) => (
-              <label key={r.id} className="tick">
-                <input
-                  type="checkbox"
-                  checked={grants.some((g) => g.roleId === r.id)}
-                  onChange={(e) =>
-                    setGrants(
-                      e.target.checked
-                        ? [...grants, { roleId: r.id, branchId: only.id }]
-                        : grants.filter((g) => g.roleId !== r.id),
-                    )
-                  }
-                />
-                <span>
-                  <strong>{r.name}</strong>
-                  <small>{summary(r)}</small>
-                </span>
-              </label>
-            ))
+            offered
+              ?.map((r) => (
+                <label key={r.id} className="tick">
+                  <input
+                    type="checkbox"
+                    checked={grants.some((g) => g.roleId === r.id)}
+                    onChange={(e) =>
+                      setGrants(
+                        e.target.checked
+                          ? [...grants, { roleId: r.id, branchId: only.id }]
+                          : grants.filter((g) => g.roleId !== r.id),
+                      )
+                    }
+                  />
+                  <span>
+                    <strong>{r.name}</strong>
+                    <small>{summary(r)}</small>
+                  </span>
+                </label>
+              ))
+              .concat(
+                grants.length ? (
+                  <div key="limits" className="grant-limits">
+                    {grants.map((g) => (
+                      <LimitPicker
+                        key={g.roleId}
+                        label={`Limit ${offered?.find((r) => r.id === g.roleId)?.name ?? 'role'} to`}
+                        value={g.limit}
+                        onChange={(limit) => setGrants(grants.map((x) => (x === g ? { ...g, limit } : x)))}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  []
+                ),
+              )
           ) : (
             <GrantList
               roles={offered ?? []}
@@ -317,6 +348,7 @@ function EditUser({
           )}
         </fieldset>
       )}
+      {user && !self && <Exceptions user={user} />}
       {user && !self && (
         <Field
           label="Account is active"
@@ -330,9 +362,206 @@ function EditUser({
   );
 }
 
+interface Limit {
+  kind: LimitKind;
+  id: string;
+}
 interface Grant {
   roleId: string;
   branchId: string;
+  limit?: Limit | null;
+}
+const sameLimit = (a?: Limit | null, b?: Limit | null) => a?.kind === b?.kind && a?.id === b?.id;
+const LIMIT_NOTE = 'Limited, it only counts at matching events, and for that ministry or room.';
+
+/** Whole place, or one ministry, life stage or location there. `kinds` leaves out what cannot be limited. */
+function LimitPicker({
+  label,
+  value,
+  onChange,
+  kinds = ['ministry', 'lifeStage', 'location'],
+}: {
+  label: string;
+  value?: Limit | null;
+  onChange: (limit: Limit | null) => void;
+  kinds?: LimitKind[];
+}) {
+  const ministries = useApi<MinistrySummary[]>('listMinistries');
+  const stages = useApi<LifeStage[]>('listLifeStages');
+  const locations = useApi<Location[]>('listLocations');
+  const id = `limit-${label.replace(/\W+/g, '-')}`;
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <select
+        id={id}
+        value={value ? `${value.kind}:${value.id}` : ''}
+        onChange={(e) => {
+          const [kind, limitId] = e.target.value.split(':') as [LimitKind, string];
+          onChange(e.target.value ? { kind, id: limitId } : null);
+        }}
+      >
+        <option value="">The whole place</option>
+        {kinds.includes('lifeStage') && (
+          <optgroup label="Life stage">
+            {stages.data?.map((l) => (
+              <option key={l.id} value={`lifeStage:${l.id}`}>
+                {l.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {kinds.includes('ministry') && (
+          <optgroup label="Ministry">
+            {ministries.data?.map((m) => (
+              <option key={m.id} value={`ministry:${m.id}`}>
+                {m.name}, {m.branchName}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {kinds.includes('location') && (
+          <optgroup label="Location">
+            {locations.data?.map((l) => (
+              <option key={l.id} value={`location:${l.id}`}>
+                {l.name}, {l.branchName}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+      {value && <p className="hint">{LIMIT_NOTE}</p>}
+    </div>
+  );
+}
+
+/** Permissions given to, or taken from, this one person on top of their roles. */
+function Exceptions({ user }: { user: User }) {
+  const me = useMe();
+  const places = me.places.filter((p) => p.managesAccounts);
+  const [permission, setPermission] = useState<Permission | ''>('');
+  const [allow, setAllow] = useState(true);
+  const [branchId, setBranchId] = useState(places[0]?.id ?? '');
+  const [limit, setLimit] = useState<Limit | null>(null);
+  const [note, setNote] = useState('');
+  const add = useAction('addException', () => {
+    setPermission('');
+    setLimit(null);
+    setNote('');
+  });
+  const remove = useAction('removeException');
+  // Only what the giver holds themselves; the server checks the place too.
+  const offered = (Object.keys(PERMISSIONS) as Permission[]).filter((p) => me.permissions.includes(p));
+  const kinds = permission
+    ? (Object.keys(LIMITS) as LimitKind[]).filter((k) =>
+        (LIMITS[k] as readonly Permission[]).includes(permission),
+      )
+    : [];
+  return (
+    <fieldset className="exceptions">
+      <legend>Just for this person</legend>
+      <p className="hint">Give one permission, or take one away, on top of their roles. Taking away wins.</p>
+      {user.exceptions.length > 0 && (
+        <ul className="grants">
+          {user.exceptions.map((x) => (
+            <li key={x.id}>
+              <span>
+                <strong>
+                  {x.allow ? 'Given' : 'Taken away'}: {PERMISSIONS[x.permission] ?? x.permission}
+                </strong>
+                <small>
+                  {[x.branchName, x.limit?.name, x.note, x.grantedBy && `by ${x.grantedBy}`]
+                    .filter(Boolean)
+                    .join(', ')}
+                </small>
+              </span>
+              <button
+                type="button"
+                className="link"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate({ params: { id: user.id, exceptionId: x.id } })}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="pair">
+        <div className="field">
+          <label htmlFor="exception-permission">Permission</label>
+          <select
+            id="exception-permission"
+            value={permission}
+            onChange={(e) => {
+              setPermission(e.target.value as Permission);
+              setLimit(null);
+            }}
+          >
+            <option value="" disabled>
+              Choose a permission
+            </option>
+            {offered.map((p) => (
+              <option key={p} value={p}>
+                {PERMISSIONS[p]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="exception-allow">Give or take away</label>
+          <select
+            id="exception-allow"
+            value={allow ? 'give' : 'take'}
+            onChange={(e) => {
+              setAllow(e.target.value === 'give');
+              setLimit(null);
+            }}
+          >
+            <option value="give">Give it to them</option>
+            <option value="take">Take it away from them</option>
+          </select>
+        </div>
+      </div>
+      <div className="pair">
+        {places.length > 1 && (
+          <div className="field">
+            <label htmlFor="exception-place">Where</label>
+            <select id="exception-place" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {places.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {allow && kinds.length > 0 && (
+          <LimitPicker label="Only for" value={limit} onChange={setLimit} kinds={kinds} />
+        )}
+      </div>
+      <Field
+        label="Why (optional)"
+        name="exception-note"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        maxLength={200}
+      />
+      <button
+        type="button"
+        disabled={!permission || !branchId || add.isPending}
+        onClick={() =>
+          add.mutate({
+            params: { id: user.id },
+            body: { permission, branchId, allow, limit, note: note || null },
+          })
+        }
+      >
+        {allow ? 'Give permission' : 'Take permission away'}
+      </button>
+      <ErrorBanner error={add.error ?? remove.error} />
+    </fieldset>
+  );
 }
 /** For people who work with several places: each role with the place where it counts. */
 function GrantList({
@@ -354,8 +583,8 @@ function GrantList({
     const church =
       role.permissions.some((p) => CHURCH_WIDE.includes(p)) && places.find((p) => p.kind === 'church');
     const branchId = church ? church.id : at;
-    if (!grants.some((g) => g.roleId === roleId && g.branchId === branchId))
-      onChange([...grants, { roleId, branchId }]);
+    if (!grants.some((g) => g.roleId === roleId && g.branchId === branchId && !g.limit))
+      onChange([...grants, { roleId, branchId, limit: null }]);
   };
   return (
     <>
@@ -390,12 +619,25 @@ function GrantList({
           const role = roles.find((r) => r.id === g.roleId);
           const place = places.find((p) => p.id === g.branchId)?.name;
           return (
-            <li key={g.roleId + g.branchId}>
+            <li key={g.roleId + g.branchId + (g.limit?.id ?? '')}>
               <span>
                 <strong>
                   {role?.name}, {place}
                 </strong>
                 {role && <small>{summary(role)}</small>}
+                <LimitPicker
+                  label={`Limit ${role?.name ?? 'role'} at ${place ?? 'this place'} to`}
+                  value={g.limit}
+                  onChange={(limit) =>
+                    !grants.some(
+                      (x) =>
+                        x !== g &&
+                        x.roleId === g.roleId &&
+                        x.branchId === g.branchId &&
+                        sameLimit(x.limit, limit),
+                    ) && onChange(grants.map((x) => (x === g ? { ...g, limit } : x)))
+                  }
+                />
               </span>
               <button
                 type="button"

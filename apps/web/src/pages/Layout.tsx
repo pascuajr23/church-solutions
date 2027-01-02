@@ -1,5 +1,5 @@
-import { Settle } from '../components/ui';
-import type { AppVersion, MyVolunteering, PortalNotice } from '@church/api-contract';
+import { ErrorBanner, Settle } from '../components/ui';
+import type { AppVersion, LimitKind, MyVolunteering, PortalNotice } from '@church/api-contract';
 import { dateTime } from '../lib';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router';
 import { CalendarIcon, GroupIcon } from '../components/icons';
@@ -44,7 +44,7 @@ export function Layout() {
             <span className="nav-label">Events</span>
             {!!unread && <span className="count">{unread}</span>}
           </NavLink>
-          {can('attendee.read') && (
+          {(can('attendee.read') || can('attendee.minors')) && (
             <NavLink to="/attendees" aria-label="People" title="People">
               <GroupIcon />
               <span className="nav-label">People</span>
@@ -158,21 +158,33 @@ const restart = () => {
 function DebugMenu() {
   const { debug, viewingAs } = useMe();
   const [place, setPlace] = useState('');
+  const [only, setOnly] = useState('');
   const view = useAction('viewAs', restart);
   const stop = useAction('stopViewAs', restart);
   if (!debug) return null;
   const at = place || debug.places[0]?.id || '';
+  const [kind, id] = only.split(':') as [LimitKind, string];
+  const limit = only ? { kind, id } : null;
+  const ministry = kind === 'ministry' ? debug.ministries.find((m) => m.id === id) : undefined;
+  const testing =
+    viewingAs && [viewingAs.role, viewingAs.limit && `for ${viewingAs.limit}`].filter(Boolean).join(' ');
   return (
     <Popover className="debug-menu" label="Debug menu" button={<span className="debug-label">Debug</span>}>
       {() => (
         <div className="debug-body">
           <p className="hint">
-            {viewingAs ? `Testing as ${viewingAs.role} at ${viewingAs.place}.` : 'Using your own roles.'} Only
-            you see this menu, and each switch is logged.
+            {viewingAs ? `Testing as ${testing} at ${viewingAs.place}.` : 'Using your own roles.'} Only you
+            see this menu, and each switch is logged.
           </p>
           <label>
             At
-            <select value={at} onChange={(e) => setPlace(e.target.value)}>
+            <select
+              value={at}
+              onChange={(e) => {
+                setPlace(e.target.value);
+                setOnly('');
+              }}
+            >
               {debug.places.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -180,19 +192,63 @@ function DebugMenu() {
               ))}
             </select>
           </label>
+          <label>
+            Only for
+            <select value={only} onChange={(e) => setOnly(e.target.value)}>
+              <option value="">The whole place</option>
+              <optgroup label="Ministry">
+                {debug.ministries
+                  .filter((m) => m.branchId === at)
+                  .map((m) => (
+                    <option key={m.id} value={`ministry:${m.id}`}>
+                      {m.name}
+                      {m.lifeStage && ` (${m.lifeStage})`}
+                    </option>
+                  ))}
+              </optgroup>
+              <optgroup label="Life stage">
+                {debug.lifeStages.map((l) => (
+                  <option key={l.id} value={`lifeStage:${l.id}`}>
+                    {l.name}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Location">
+                {debug.locations
+                  .filter((l) => l.branchId === at)
+                  .map((l) => (
+                    <option key={l.id} value={`location:${l.id}`}>
+                      {l.name}
+                    </option>
+                  ))}
+              </optgroup>
+            </select>
+          </label>
           <ul>
+            {ministry && (
+              <li>
+                <button
+                  disabled={view.isPending}
+                  aria-current={viewingAs?.role === `Head of ${ministry.name}` || undefined}
+                  onClick={() => view.mutate({ body: { roleId: null, branchId: at, limit } })}
+                >
+                  Head of {ministry.name}
+                </button>
+              </li>
+            )}
             {debug.roles.map((r) => (
               <li key={r.id}>
                 <button
                   disabled={view.isPending}
                   aria-current={viewingAs?.role === r.name || undefined}
-                  onClick={() => view.mutate({ body: { roleId: r.id, branchId: at } })}
+                  onClick={() => view.mutate({ body: { roleId: r.id, branchId: at, limit } })}
                 >
                   {r.name}
                 </button>
               </li>
             ))}
           </ul>
+          <ErrorBanner error={view.error} />
           {viewingAs && (
             <button className="primary" disabled={stop.isPending} onClick={() => stop.mutate({})}>
               Back to my own roles
@@ -251,7 +307,8 @@ function ViewingAs() {
   return (
     <div className="viewing-as no-print" role="status">
       <span>
-        Testing as <strong>{viewingAs.role}</strong> at {viewingAs.place}
+        Testing as <strong>{viewingAs.role}</strong>
+        {viewingAs.limit && <> for {viewingAs.limit}</>} at {viewingAs.place}
       </span>
       <button disabled={stop.isPending} onClick={() => stop.mutate({})}>
         Back to my own roles

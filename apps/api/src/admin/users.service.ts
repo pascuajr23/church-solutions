@@ -1,7 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { OneTimeLink, Parsed, Permission, Role, User } from '@church/api-contract';
+import {
+  LIMITS,
+  type OneTimeLink,
+  type Parsed,
+  PERMISSIONS,
+  type Permission,
+  type Role,
+  type User,
+} from '@church/api-contract';
 import { AuthService } from '../auth/auth.service.js';
-import { branchOf } from '../lib/access.js';
+import { branchOf, limitColumns, limitJson } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { hashToken } from '../lib/crypto.js';
@@ -16,8 +24,9 @@ export function assertHolds(ctx: Ctx, permissions: Permission[], branchId: strin
 
 /** Also counts what someone may do as a ministry head. */
 export async function assertBelow(q: Query, ctx: Ctx, userId: string) {
+  // Limited ones too: a limit narrows a permission, it does not make it one the actor may hand out.
   const held = await q<{ permission: Permission; branchId: string }>(
-    'SELECT permission, branch_id FROM user_permissions WHERE user_id = $1',
+    'SELECT DISTINCT permission, branch_id FROM user_grants WHERE user_id = $1 AND allow',
     [userId],
   );
   for (const h of held) assertHolds(ctx, [h.permission], h.branchId);
@@ -33,8 +42,11 @@ export class UsersService {
   list(ctx: Ctx, attendeeId?: string) {
     return this.db.query<User>(
       `SELECT u.id, u.email, full_name, u.status, mfa_enabled, last_login_at, attendee_id, a.church_id, h.name AS branch_name,
-         COALESCE((SELECT json_agg(json_build_object('id', r.id, 'name', r.name, 'branchId', b.id, 'branchName', b.name) ORDER BY r.name, b.name)
-                   FROM user_roles ur JOIN roles r ON r.id = ur.role_id JOIN branches b ON b.id = ur.branch_id WHERE ur.user_id = u.id), '[]') AS roles
+         COALESCE((SELECT json_agg(json_build_object('id', r.id, 'name', r.name, 'branchId', b.id, 'branchName', b.name, 'limit', ${limitJson('ur')}) ORDER BY r.name, b.name)
+                   FROM user_roles ur JOIN roles r ON r.id = ur.role_id JOIN branches b ON b.id = ur.branch_id WHERE ur.user_id = u.id), '[]') AS roles,
+         COALESCE((SELECT json_agg(json_build_object('id', e.id, 'permission', e.permission, 'branchId', e.branch_id, 'branchName', b.name,
+                     'allow', e.allow, 'limit', ${limitJson('e')}, 'note', e.note, 'grantedBy', g.full_name, 'grantedAt', e.granted_at) ORDER BY e.granted_at)
+                   FROM user_exceptions e JOIN branches b ON b.id = e.branch_id LEFT JOIN users g ON g.id = e.granted_by WHERE e.user_id = u.id), '[]') AS exceptions
        FROM users u JOIN attendees a ON a.id = u.attendee_id JOIN branches h ON h.id = a.branch_id
        WHERE (a.branch_id = ANY($1) OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.branch_id = ANY($1)))
          AND ($2::text IS NULL OR a.id::text = $2)
@@ -52,12 +64,20 @@ export class UsersService {
       );
       assertHolds(ctx, ['user.manage', ...granted.map((g) => g.permission)], branchId);
     }
+    const limits = await Promise.all(roles.map((r) => limitColumns(q, r.limit, r.branchId)));
     const places = [...ctx.actor.access.places()].filter((id) => ctx.actor.access.can('user.manage', id));
     await q('DELETE FROM user_roles WHERE user_id = $1 AND branch_id = ANY($2)', [userId, places]);
     await q(
-      `INSERT INTO user_roles (user_id, role_id, branch_id)
-       SELECT $1, r.id, x.branch FROM unnest($2::uuid[], $3::uuid[]) x(role, branch) JOIN roles r ON r.id = x.role ON CONFLICT DO NOTHING`,
-      [userId, roles.map((r) => r.roleId), roles.map((r) => r.branchId)],
+      `INSERT INTO user_roles (user_id, role_id, branch_id, ministry_id, life_stage_id, location_id)
+       SELECT $1, r.id, x.branch, x.ministry, x.stage, x.location
+       FROM unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::uuid[]) x(role, branch, ministry, stage, location)
+       JOIN roles r ON r.id = x.role ON CONFLICT DO NOTHING`,
+      [
+        userId,
+        roles.map((r) => r.roleId),
+        roles.map((r) => r.branchId),
+        ...[0, 1, 2].map((i) => limits.map((l) => l[i])),
+      ],
     );
   }
 
@@ -87,6 +107,58 @@ export class UsersService {
       throw new AppError('NOT_FOUND');
     await assertBelow(q, ctx, id);
     return user;
+  }
+
+  /**
+   * A permission given to one person, or taken away from them, at one place. Only someone who holds it there may do
+   * either, and nobody changes their own.
+   */
+  addException(ctx: Ctx, userId: string, body: Parsed<'saveException'>) {
+    if (userId === ctx.actor.id) throw new AppError('FORBIDDEN');
+    const permission = body.permission as Permission;
+    if (!Object.hasOwn(PERMISSIONS, permission))
+      throw new AppError('VALIDATION_FAILED', {
+        fields: { permission: 'Choose a permission from the list.' },
+      });
+    if (body.limit && !(LIMITS[body.limit.kind] as readonly Permission[]).includes(permission))
+      throw new AppError('VALIDATION_FAILED', { title: 'That permission cannot be limited that way.' });
+    assertHolds(ctx, ['user.manage', permission], body.branchId);
+    return this.db.tx(async (q) => {
+      await this.lockTarget(q, ctx, userId);
+      const [ministry, stage, location] = await limitColumns(q, body.limit, body.branchId);
+      const key = [userId, permission, body.branchId, ministry, stage, location];
+      await q(
+        `DELETE FROM user_exceptions WHERE user_id = $1 AND permission = $2 AND branch_id = $3
+           AND ministry_id IS NOT DISTINCT FROM $4 AND life_stage_id IS NOT DISTINCT FROM $5 AND location_id IS NOT DISTINCT FROM $6`,
+        key,
+      );
+      const id = uuidv7();
+      await q(
+        `INSERT INTO user_exceptions (id, user_id, permission, branch_id, ministry_id, life_stage_id, location_id, allow, note, granted_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [id, ...key, body.allow, body.note || null, ctx.actor.id],
+      );
+      await audit(q, ctx, body.allow ? 'user.permission_given' : 'user.permission_taken', 'user', userId, {
+        after: body,
+      });
+      return { id };
+    });
+  }
+
+  removeException(ctx: Ctx, userId: string, exceptionId: string) {
+    if (userId === ctx.actor.id) throw new AppError('FORBIDDEN');
+    return this.db.tx(async (q) => {
+      await this.lockTarget(q, ctx, userId);
+      const [gone] = await q<{ permission: Permission; branchId: string }>(
+        'SELECT permission, branch_id FROM user_exceptions WHERE id = $1 AND user_id = $2',
+        [exceptionId, userId],
+      );
+      if (!gone) throw new AppError('NOT_FOUND');
+      assertHolds(ctx, ['user.manage', gone.permission], gone.branchId);
+      await q('DELETE FROM user_exceptions WHERE id = $1', [exceptionId]);
+      await audit(q, ctx, 'user.permission_exception_removed', 'user', userId, { before: gone });
+      return {};
+    });
   }
 
   create(ctx: Ctx, body: Parsed<'createUser'>): Promise<OneTimeLink> {

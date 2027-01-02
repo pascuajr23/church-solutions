@@ -27,6 +27,16 @@ export class AdminController {
     return {};
   }
 
+  @Route('addException')
+  addException(@Context() ctx: Ctx, @Param('id') id: string, @Body() body: Parsed<'saveException'>) {
+    return this.users.addException(ctx, id, body);
+  }
+
+  @Route('removeException')
+  removeException(@Context() ctx: Ctx, @Param('id') id: string, @Param('exceptionId') exceptionId: string) {
+    return this.users.removeException(ctx, id, exceptionId);
+  }
+
   @Route('resetUser')
   resetUser(@Context() ctx: Ctx, @Param('id') id: string) {
     return this.users.reset(ctx, id);

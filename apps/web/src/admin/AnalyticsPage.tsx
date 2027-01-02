@@ -1,7 +1,7 @@
-import type { Analytics, LifeStage } from '@church/api-contract';
+import type { Analytics, LifeStage, SatelliteReport } from '@church/api-contract';
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { useApi } from '../api';
-import { Headline, Loaded } from '../components/ui';
+import { urlFor, useAction, useApi } from '../api';
+import { Banner, ErrorBanner, Field, Headline, Loaded } from '../components/ui';
 import { shortDate } from '../lib';
 import './analytics.css';
 
@@ -52,8 +52,83 @@ export function AnalyticsPage() {
           </span>
         )}
       </div>
+      <ReportPanel />
       <Loaded of={data}>{(a) => <Report a={a} />}</Loaded>
     </>
+  );
+}
+
+/** One satellite's attendance report: download it, email it to its pastors now, or every Monday at 8 in the morning. */
+function ReportPanel() {
+  const list = useApi<SatelliteReport[]>('satelliteReports').data ?? [];
+  const [chosen, setChosen] = useState('');
+  const [sentTo, setSentTo] = useState<string[] | null>(null);
+  const send = useAction<'emailSatelliteReport', { sentTo: string[] }>('emailSatelliteReport', (r) =>
+    setSentTo(r.sentTo),
+  );
+  const weekly = useAction('weeklySatelliteReport');
+  const report = list.find((s) => s.id === chosen) ?? list[0];
+  if (!report) return null;
+  const params = { id: report.id };
+  const nobody = report.recipients.length === 0;
+  return (
+    <section className="panel report-panel">
+      <h2>Satellite report</h2>
+      <p className="hint">
+        A PDF of attendance at Sunday services and every life stage, with the latest figures each one has.
+      </p>
+      {list.length > 1 && (
+        <label className="stage-filter">
+          <span className="label-text">Satellite</span>
+          <select
+            value={report.id}
+            onChange={(e) => {
+              setChosen(e.target.value);
+              setSentTo(null);
+              send.reset();
+            }}
+          >
+            {list.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <p className="hint">
+        {nobody
+          ? `Nobody to email yet: ${report.name} has no pastor or administrator with an account.`
+          : `Emails go to ${report.recipients.join(', ')}.`}
+      </p>
+      <div className="actions">
+        <a className="button" href={urlFor('satelliteReportPdf', params)} download>
+          Download PDF
+        </a>
+        <button
+          type="button"
+          disabled={nobody || send.isPending}
+          onClick={() => {
+            setSentTo(null);
+            send.mutate({ params });
+          }}
+        >
+          {send.isPending ? 'Sending…' : 'Send by email'}
+        </button>
+      </div>
+      <Field
+        label="Send every Monday"
+        name="weekly"
+        type="checkbox"
+        checked={report.weekly}
+        disabled={weekly.isPending}
+        onChange={(e) => weekly.mutate({ params, body: { on: e.target.checked } })}
+        hint="Emails this report to them at 8 in the morning, Manila time."
+        error={weekly.error}
+      />
+      {sentTo && <Banner tone="good">Sent to {sentTo.join(', ')}.</Banner>}
+      <ErrorBanner error={send.error ?? weekly.error} />
+    </section>
   );
 }
 

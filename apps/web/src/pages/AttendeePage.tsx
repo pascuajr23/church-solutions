@@ -206,7 +206,9 @@ function Profile({
 /** One place for family at every age: who they belong to, who to call, and for a child who may take them home. */
 function Family({ person }: { person: AttendeeDetail }) {
   const can = useCan();
-  const edits = can('attendee.write') && !person.otherSatellite;
+  // Looking after children is enough to set a child's parent or guardian.
+  const edits =
+    (can('attendee.write') || (person.isMinor && can('attendee.minors'))) && !person.otherSatellite;
   const unlink = useAction('unlinkGuardian');
   const children = person.household.filter((h) => h.relation === 'child');
   const siblings = person.household.filter((h) => h.relation === 'sibling');
@@ -277,7 +279,9 @@ function Family({ person }: { person: AttendeeDetail }) {
       )}
       <ErrorBanner error={unlink.error} />
       {person.isMinor && g && <GuardianConsent person={person} />}
-      {person.isMinor && can('attendee.read') && !person.otherSatellite && <Pickups person={person} />}
+      {person.isMinor && (can('attendee.read') || can('attendee.minors')) && !person.otherSatellite && (
+        <Pickups person={person} />
+      )}
       {!person.isMinor && (
         <p className="hint">
           Adults leave events on their own. Who may pick someone up is asked only for children.
@@ -415,6 +419,7 @@ function LinkGuardian({ person }: { person: AttendeeDetail }) {
 /** Besides the parent, who may check a child out, such as a grandparent or an older brother. */
 function Pickups({ person }: { person: AttendeeDetail }) {
   const can = useCan();
+  const changes = can('attendee.write') || can('attendee.minors');
   const params = { id: person.id };
   const list = useApi<Pickup[]>('listPickups', params);
   const add = useAction('staffAddPickup');
@@ -428,7 +433,7 @@ function Pickups({ person }: { person: AttendeeDetail }) {
         {list.data?.map((p) => (
           <li key={p.attendeeId}>
             {p.name} <span className="hint">{p.relation}</span>{' '}
-            {can('attendee.write') && (
+            {changes && (
               <button
                 className="link"
                 disabled={remove.isPending}
@@ -440,7 +445,7 @@ function Pickups({ person }: { person: AttendeeDetail }) {
           </li>
         ))}
       </ul>
-      {can('attendee.write') && (
+      {changes && (
         <form
           className="inline-form"
           onSubmit={(e) => {
@@ -489,7 +494,7 @@ function GuardianConsent({ person }: { person: AttendeeDetail }) {
       ) : (
         <Banner tone="warn">
           <p>Consent was ticked during online registration. Contact the guardian, then confirm it here.</p>
-          {can('attendee.write') && !person.otherSatellite && (
+          {(can('attendee.write') || can('attendee.minors')) && !person.otherSatellite && (
             <button disabled={verify.isPending} onClick={() => verify.mutate({ params: { id: person.id } })}>
               Guardian confirmed consent
             </button>

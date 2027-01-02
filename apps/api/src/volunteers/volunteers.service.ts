@@ -18,6 +18,7 @@ import type {
 import { servesAt } from '../events/events.service.js';
 import { placesFor } from '../events/registrations.service.js';
 import { audit } from '../lib/audit.js';
+import type { EventPlace } from '../lib/access.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { notify } from '../lib/notify.js';
 import { AppError } from '../lib/errors.js';
@@ -184,10 +185,14 @@ export class VolunteersService {
   }
 
   /** Nobody gives a volunteer more than they may do themselves. */
-  private async assertDuty(q: Query, { actor: { access } }: Ctx, branchId: string, role: string) {
+  private async assertDuty(q: Query, { actor: { access } }: Ctx, eventId: string, role: string) {
     // Lowercased by the database, as event_duties does. JavaScript sees some letters differently.
-    const [{ duty } = { duty: '' }] = await q<{ duty: string }>('SELECT lower($1) AS duty', [role]);
-    if (!(DUTIES[duty] ?? []).every((p) => access.can(p, branchId)))
+    const [{ duty, ...event }] = await q<EventPlace & { duty: string }>(
+      'SELECT lower($2) AS duty, branch_id, life_stage_id, location_id FROM events WHERE id = $1',
+      [eventId, role],
+    );
+    // At that event: a ministry head may give what they may do at their own ministry's events.
+    if (!(DUTIES[duty!] ?? []).every((p) => access.canAtEvent(p, event)))
       throw new AppError('FORBIDDEN', {
         title: `Volunteers with the role ${role} can register people or check them in, so only someone who may do that can give it.`,
       });
@@ -262,7 +267,7 @@ export class VolunteersService {
     if (sessions.length !== sessionIds.length) throw new AppError('NOT_FOUND');
     // Saving the same role again changes nothing, so a waiting request for that session stays open.
     const changed = sessions.filter((s) => s.role !== role);
-    if (changed.length) await this.assertDuty(q, ctx, event.branchId, role);
+    if (changed.length) await this.assertDuty(q, ctx, eventId, role);
     const away = changed.filter((s) => s.away || s.busy);
     if (away.length && !body.anyway) {
       const day = (d: Date) =>
@@ -561,7 +566,7 @@ export class VolunteersService {
   }
 
   async decideIn(q: Query, ctx: Ctx, eventId: string, id: string, approve: boolean) {
-    const { branchId } = await this.lockEvent(q, eventId);
+    await this.lockEvent(q, eventId);
     const [request] = await q<{
       attendeeId: string;
       sessionId: string;
@@ -595,7 +600,7 @@ export class VolunteersService {
         });
       const target = toSessionId && toRole ? { sessionId: toSessionId, role: toRole } : null;
       if (target) {
-        await this.assertDuty(q, ctx, branchId, target.role);
+        await this.assertDuty(q, ctx, eventId, target.role);
         target.role = await this.assertOpen(
           q,
           eventId,
@@ -659,7 +664,7 @@ export class VolunteersService {
       const short: RotationResult['short'] = [];
       let assigned = 0;
       for (const slot of slots.filter((x) => x.missing > 0)) {
-        const allowed = await this.assertDuty(q, ctx, event.branchId, slot.role).then(
+        const allowed = await this.assertDuty(q, ctx, eventId, slot.role).then(
           () => true,
           () => false,
         );

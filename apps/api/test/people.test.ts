@@ -1072,7 +1072,8 @@ test('leading a ministry is enough to make an event and staff it, until it ends'
     );
   ok(await head.client.post('/my/registrations', { eventId: id, attendeeIds: [head.attendeeId] }));
   const other = await w.event(w.admin);
-  expectError(await head.client.get(`/events/${other.id}/volunteers`), 'FORBIDDEN');
+  // Outside their ministry an event tells them nothing.
+  expectError(await head.client.get(`/events/${other.id}/volunteers`), 'NOT_FOUND');
 
   // Someone who manages accounts but holds no event rights cannot take over a head's.
   const { id: role } = ok(

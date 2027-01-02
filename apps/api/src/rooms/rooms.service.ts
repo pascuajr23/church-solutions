@@ -22,8 +22,12 @@ export class RoomsService {
   rooms(ctx: Ctx): Promise<Room[]> {
     return this.db.query<Room>(
       `SELECT l.id, l.name, b.name AS satellite_name, l.seats FROM locations l JOIN branches b ON b.id = l.branch_id
-       WHERE l.is_active AND (l.branch_id = ANY($1) OR l.branch_id = ANY($2)) ORDER BY b.name, lower(l.name)`,
-      [ctx.actor.access.around, ctx.actor.access.units('location.manage')],
+       WHERE l.is_active AND (l.branch_id = ANY($1) OR l.branch_id = ANY($2) OR l.id = ANY($3)) ORDER BY b.name, lower(l.name)`,
+      [
+        ctx.actor.access.around,
+        ctx.actor.access.units('location.manage'),
+        ctx.actor.access.limitedLocations('location.manage'),
+      ],
     );
   }
 
@@ -36,9 +40,13 @@ export class RoomsService {
 
   list(ctx: Ctx): Promise<Booking[]> {
     return this.db.query<Booking>(
-      `${BOOKING} WHERE l.branch_id = ANY($2) AND k.ends_at > now() - interval '1 day' AND k.status IN ('requested', 'approved')
+      `${BOOKING} WHERE (l.branch_id = ANY($2) OR l.id = ANY($3)) AND k.ends_at > now() - interval '1 day' AND k.status IN ('requested', 'approved')
        ORDER BY k.status = 'approved', k.starts_at LIMIT 500`,
-      [ctx.actor.id, ctx.actor.access.units('location.manage')],
+      [
+        ctx.actor.id,
+        ctx.actor.access.units('location.manage'),
+        ctx.actor.access.limitedLocations('location.manage'),
+      ],
     );
   }
 
@@ -70,10 +78,10 @@ export class RoomsService {
       [roomId],
     );
     const { access } = ctx.actor;
-    if (!room || !(access.around.includes(room.branchId) || access.can('location.manage', room.branchId)))
-      throw new AppError('NOT_FOUND');
+    const manages = !!room && access.canLocation('location.manage', { id: roomId, branchId: room.branchId });
+    if (!room || !(access.around.includes(room.branchId) || manages)) throw new AppError('NOT_FOUND');
     // Whoever manages the room books it outright. Everyone else asks.
-    const approved = access.can('location.manage', room.branchId);
+    const approved = manages;
     const id = uuidv7();
     await this.db.tx(async (q) => {
       await this.assertFree(q, roomId, body.startsAt, body.endsAt, null);
@@ -120,7 +128,8 @@ export class RoomsService {
       const row = await this.get(q, id);
       if (
         !row ||
-        (row.requestedBy !== ctx.actor.id && !ctx.actor.access.can('location.manage', row.branchId))
+        (row.requestedBy !== ctx.actor.id &&
+          !ctx.actor.access.canLocation('location.manage', { id: row.locationId, branchId: row.branchId }))
       )
         throw new AppError('NOT_FOUND');
       if (!['requested', 'approved'].includes(row.status)) throw new AppError('ALREADY_DECIDED');
@@ -141,7 +150,11 @@ export class RoomsService {
   async decide(ctx: Ctx, id: string, approve: boolean) {
     await this.db.tx(async (q) => {
       const row = await this.get(q, id);
-      if (!row || !ctx.actor.access.can('location.manage', row.branchId)) throw new AppError('NOT_FOUND');
+      if (
+        !row ||
+        !ctx.actor.access.canLocation('location.manage', { id: row.locationId, branchId: row.branchId })
+      )
+        throw new AppError('NOT_FOUND');
       if (row.status !== 'requested') throw new AppError('ALREADY_DECIDED');
       if (approve) await this.assertFree(q, row.locationId, row.startsAt, row.endsAt, id);
       await q(`UPDATE room_bookings SET status = $2, decided_by = $3, decided_at = now() WHERE id = $1`, [

@@ -67,7 +67,16 @@ export class AccessGuard implements CanActivate {
     if (route.on) {
       if (!actor.access.holdsAny(accepted)) throw new AppError('FORBIDDEN');
       const branchId = await branchOf(this.db.query, route.on, id);
-      if (!accepted.some((p) => actor.access.can(p, branchId))) throw new AppError('NOT_FOUND');
+      const held = accepted.filter((p) => actor.access.can(p, branchId));
+      if (!held.length) throw new AppError('NOT_FOUND');
+      // Looking after children reaches a person only while they are under 18.
+      if (held.every((p) => p === 'attendee.minors')) {
+        const [child] = await this.db.query(
+          `SELECT 1 FROM attendees WHERE id = $1 AND birth_date > current_date - interval '18 years'`,
+          [id],
+        );
+        if (!child) throw new AppError('NOT_FOUND');
+      }
       return;
     }
     if (!accepted.some((p) => actor.permissions.has(p))) throw new AppError('FORBIDDEN');

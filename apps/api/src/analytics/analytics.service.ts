@@ -1,11 +1,14 @@
-import { Inject, Injectable } from '@nestjs/common';
-import type { Analytics, HeadCount } from '@church/api-contract';
+import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import type { Analytics, HeadCount, SatelliteReport } from '@church/api-contract';
 import { z } from 'zod';
 import { ageGroup, byAge } from '../lib/age.js';
+import { audit } from '../lib/audit.js';
+import { layout, paragraph, sendEmail, small } from '../lib/email.js';
 import { AppError } from '../lib/errors.js';
 import { Db } from '../lib/db.js';
 import { missedServices } from '../lib/people.js';
 import type { Ctx } from '../lib/route.js';
+import { type Gathering, type ReportData, reportPdf, TIME_ZONE } from './report-pdf.js';
 
 const LOCAL = (col: string) => `(${col} AT TIME ZONE 'Asia/Manila')`;
 /** Events of the chosen life stage ($3), or every event. */
@@ -15,16 +18,42 @@ const FIRSTS = `firsts AS (SELECT DISTINCT ON (t.attendee_id) t.attendee_id, t.c
   FROM attendance_records t WHERE t.status = 'valid' ORDER BY t.attendee_id, t.checked_in_at)`;
 const FIRST_TIMER = `a.first_visit AND e.branch_id = ANY($1) AND ${STAGE}`;
 
+/** Who a satellite's report goes to: its pastors and administrators with an account. */
+const RECIPIENTS = `SELECT DISTINCT u.full_name AS name, u.email FROM users u
+  JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
+  WHERE u.status = 'active' AND ur.branch_id = b.id AND r.name IN ('Pastor', 'Satellite Administrator')`;
+/** The Monday report goes out from this hour, Manila time. */
+const WEEKLY_HOUR = 8;
+
 /** Trends over the places the admin may see. $1: those places, $2: since when. */
 @Injectable()
-export class AnalyticsService {
+export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
+  private timer?: NodeJS.Timeout;
+
   constructor(@Inject(Db) private readonly db: Db) {}
+
+  onModuleInit() {
+    const run = () =>
+      void this.sendWeekly().catch((e) =>
+        console.error(
+          JSON.stringify({ level: 'error', event: 'weekly_report_failed', name: e?.name, code: e?.code }),
+        ),
+      );
+    this.timer = setInterval(run, 10 * 60_000);
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
 
   async get(ctx: Ctx, monthsText?: string, lifeStage?: string): Promise<Analytics> {
     const months = Math.min(24, Math.max(1, Number(monthsText) || 12));
     if (lifeStage && !z.uuid().safeParse(lifeStage).success) throw new AppError('VALIDATION_FAILED');
-    const stage = lifeStage || null;
-    const places = ctx.actor.access.units('analytics.view');
+    return this.figures(ctx.actor.access.units('analytics.view'), months, lifeStage || null);
+  }
+
+  /** The Analytics page's figures for these places. */
+  private async figures(places: string[], months: number, stage: string | null): Promise<Analytics> {
     const since = new Date();
     since.setMonth(since.getMonth() - months);
     const p = [places, since];
@@ -122,4 +151,184 @@ export class AnalyticsService {
       lifeStageId: stage,
     };
   }
+
+  /** The satellites the user may see, with who their report goes to. */
+  reports(ctx: Ctx) {
+    return this.db.query<SatelliteReport>(
+      `SELECT b.id, b.name, b.weekly_report AS weekly, ARRAY(SELECT x.name FROM (${RECIPIENTS}) x ORDER BY lower(x.name)) AS recipients
+       FROM branches b WHERE b.kind = 'satellite' AND b.is_active AND b.id = ANY($1) ORDER BY lower(b.name) LIMIT 500`,
+      [ctx.actor.access.units('analytics.view')],
+    );
+  }
+
+  /** Services and every life stage at one satellite: the last 8 days each had check-ins, with the Analytics totals. */
+  async reportData(id: string, at = new Date()): Promise<ReportData> {
+    const [place] = await this.db.query<{ name: string; church: string }>(
+      `SELECT b.name, (SELECT church_name FROM settings) AS church FROM branches b WHERE b.id = $1 AND b.kind = 'satellite'`,
+      [id],
+    );
+    if (!place) throw new AppError('NOT_FOUND');
+    const [a, stages, days] = await Promise.all([
+      this.figures([id], 3, null),
+      this.db.query<{ name: string }>('SELECT name FROM life_stages ORDER BY position, lower(name)'),
+      // Adults check in, children are dropped off: both are attendance. A service with no life stage is a Sunday service.
+      this.db.query<Gathering & { grp: string | null }>(
+        `WITH ${FIRSTS},
+         came AS (
+           SELECT e.life_stage_id, ${LOCAL('t.checked_in_at')}::date AS day,
+             (a.first_visit AND f.attendee_id IS NOT NULL) AS first_time
+           FROM attendance_records t JOIN events e ON e.id = t.event_id JOIN attendees a ON a.id = t.attendee_id
+           LEFT JOIN firsts f ON f.attendee_id = t.attendee_id AND f.event_id = t.event_id AND f.checked_in_at = t.checked_in_at
+           WHERE t.status = 'valid' AND e.branch_id = $1 AND (e.life_stage_id IS NOT NULL OR e.kind = 'service')
+           UNION ALL
+           SELECT e.life_stage_id, ${LOCAL('k.dropped_at')}::date, false
+           FROM kid_checkins k JOIN events e ON e.id = k.event_id
+           WHERE e.branch_id = $1 AND (e.life_stage_id IS NOT NULL OR e.kind = 'service')),
+         g AS (SELECT life_stage_id, day, count(*)::int AS count, count(*) FILTER (WHERE first_time)::int AS first_timers,
+                 row_number() OVER (PARTITION BY life_stage_id ORDER BY day DESC) AS n
+               FROM came WHERE day <= ${LOCAL('$2::timestamptz')}::date GROUP BY 1, 2)
+         SELECT l.name AS grp, to_char(g.day, 'YYYY-MM-DD') AS day, g.count, g.first_timers
+         FROM g LEFT JOIN life_stages l ON l.id = g.life_stage_id WHERE g.n <= 8 ORDER BY g.day`,
+        [id, at],
+      ),
+    ]);
+    const of = (name: string | null) => days.filter((d) => d.grp === name).map(({ grp: _, ...d }) => d);
+    const s = a.satellites[0];
+    return {
+      church: place.church,
+      satellite: place.name,
+      madeAt: at,
+      tiles: [
+        ['People', a.totals.people],
+        ['New people', a.totals.newPeople],
+        ['First-timers', s?.firstTimers ?? 0],
+        ['In a D-group', a.totals.dgroupMembers],
+        ['Drifting away', a.drifting],
+      ],
+      groups: [
+        { name: 'Sunday services', gatherings: of(null) },
+        ...stages.map((l) => ({ name: l.name, gatherings: of(l.name) })),
+      ],
+    };
+  }
+
+  async pdf(ctx: Ctx, id: string) {
+    const data = await this.reportData(id);
+    await audit(this.db.query, ctx, 'analytics.report_downloaded', 'branch', id);
+    return { filename: fileName(data), content: await reportPdf(data) };
+  }
+
+  /** Emails the PDF to the satellite's pastors and administrators. Null when there is nobody to send it to. */
+  private async send(id: string, at = new Date()) {
+    const to = await this.db.query<{ name: string; email: string }>(
+      `SELECT x.* FROM branches b, LATERAL (${RECIPIENTS}) x WHERE b.id = $1`,
+      [id],
+    );
+    if (!to.length) return null;
+    const data = await this.reportData(id, at);
+    const { subject, text, html } = reportEmail(data);
+    const sent = await sendEmail(
+      to.map((r) => r.email),
+      subject,
+      text,
+      {
+        html,
+        attachments: [
+          { filename: fileName(data), content: await reportPdf(data), contentType: 'application/pdf' },
+        ],
+      },
+    );
+    return sent ? to.map((r) => r.name) : false;
+  }
+
+  async email(ctx: Ctx, id: string) {
+    await this.reportData(id); // NOT_FOUND for a place that is not a satellite
+    const sent = await this.send(id);
+    if (sent === null) throw new AppError('NO_RECIPIENTS');
+    if (!sent) throw new AppError('EMAIL_FAILED');
+    await audit(this.db.query, ctx, 'analytics.report_emailed', 'branch', id, { after: { to: sent } });
+    return { sentTo: sent };
+  }
+
+  async setWeekly(ctx: Ctx, id: string, on: boolean) {
+    const [row] = await this.db.query<{ id: string }>(
+      `UPDATE branches SET weekly_report = $2 WHERE id = $1 AND kind = 'satellite' RETURNING id`,
+      [id, on],
+    );
+    if (!row) throw new AppError('NOT_FOUND');
+    await audit(this.db.query, ctx, 'analytics.weekly_report', 'branch', id, { after: { weekly: on } });
+    return { weekly: on };
+  }
+
+  /**
+   * On Monday from 8 in the morning, Manila time, sends each satellite's report once. Marking it first means two
+   * servers or a restart never send it twice; a failed send is unmarked, so the next run tries again.
+   */
+  async sendWeekly(at = new Date()) {
+    const due = await this.db.query<{ id: string }>(
+      `UPDATE branches SET weekly_report_sent_on = ${LOCAL('$1::timestamptz')}::date
+       WHERE weekly_report AND kind = 'satellite' AND is_active
+         AND extract(isodow FROM ${LOCAL('$1::timestamptz')}) = 1 AND extract(hour FROM ${LOCAL('$1::timestamptz')}) >= $2
+         AND weekly_report_sent_on IS DISTINCT FROM ${LOCAL('$1::timestamptz')}::date
+       RETURNING id`,
+      [at, WEEKLY_HOUR],
+    );
+    const sent: string[] = [];
+    for (const { id } of due) {
+      const result = await this.send(id, at);
+      if (result === false)
+        await this.db.query('UPDATE branches SET weekly_report_sent_on = NULL WHERE id = $1', [id]);
+      else if (result) sent.push(id);
+    }
+    return sent;
+  }
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const fileName = (d: ReportData) =>
+  `${d.satellite.replace(/[^\w-]+/g, '-')}-report-${d.madeAt.toLocaleDateString('sv-SE', { timeZone: TIME_ZONE })}.pdf`;
+
+/** The report email: a short summary of each group's latest figures, in words and as the website's card. */
+export function reportEmail(data: ReportData) {
+  const when = data.madeAt.toLocaleDateString('en-PH', {
+    timeZone: TIME_ZONE,
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const day = (d: string) =>
+    new Date(`${d}T00:00:00Z`).toLocaleDateString('en-PH', {
+      timeZone: 'UTC',
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    });
+  const page = `${process.env.APP_ORIGIN ?? ''}/analytics`;
+  const rows = data.groups.map((g) => {
+    const last = g.gatherings.at(-1);
+    return { name: g.name, value: last ? `${last.count.toLocaleString('en-PH')} on ${day(last.day)}` : null };
+  });
+  const why = `You get this because you are a pastor or administrator at ${data.satellite}. Anyone with the Analytics page can turn off the Monday email there.`;
+  const cell = 'padding:8px 0;border-bottom:1px solid #e4dfd4;';
+  return {
+    subject: `${data.satellite} attendance report, ${when}`,
+    text: `Hello,\n\nThe attendance report for ${data.satellite} is attached as a PDF. The latest check-ins:\n\n${rows
+      .map((r) => `${r.name}: ${r.value ?? 'no check-ins yet'}`)
+      .join('\n')}\n\nMore on the Analytics page: ${page}\n\n${why}\n`,
+    html: layout(
+      'Attendance report',
+      `${data.satellite}, ${when}`,
+      paragraph(
+        `The attendance report for ${escapeHtml(data.satellite)} is attached as a PDF. The latest check-ins:`,
+      ) +
+        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;border-collapse:collapse;">${rows
+          .map(
+            (r) =>
+              `<tr><td style="${cell}">${escapeHtml(r.name)}</td><td align="right" style="${cell}${r.value ? 'font-weight:600;' : 'color:#5c5853;'}">${escapeHtml(r.value ?? 'No check-ins yet')}</td></tr>`,
+          )
+          .join('')}</table>` +
+        paragraph(`More on the <a href="${escapeHtml(page)}" style="color:#0d0d0e;">Analytics page</a>.`) +
+        small(escapeHtml(why)),
+    ),
+  };
 }

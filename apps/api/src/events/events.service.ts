@@ -12,7 +12,7 @@ import type {
   EventReminders,
 } from '@church/api-contract';
 import { notify } from '../lib/notify.js';
-import { eventAccess } from '../lib/access.js';
+import { eventAccess, limitedEvents } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { Db, PAGE_SIZE, type Query, toPage, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -141,7 +141,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   ) {
     const { access, id, attendeeId } = ctx.actor;
     const past = filter.when === 'past';
-    const manages = `(e.branch_id = ANY($1) AND (e.branch_id = ANY($2) OR e.id IN (SELECT event_id FROM event_staff WHERE user_id = $3)))`;
+    const manages = `((e.branch_id = ANY($1) AND (e.branch_id = ANY($2) OR e.id IN (SELECT event_id FROM event_staff WHERE user_id = $3)))
+      OR ${limitedEvents('e', '$10')} OR (${limitedEvents('e', '$11')} AND e.id IN (SELECT event_id FROM event_staff WHERE user_id = $3)))`;
     const rows = await this.db.query<EventSummary>(
       `SELECT e.id, e.name, e.kind, e.approval, e.branch_id, b.name AS branch_name, b.kind AS branch_kind, e.location_text, e.starts_at, e.ends_at, e.recurring,
          e.status, e.capacity, e.assigned, ${REGISTERED}, ${BANNER}, ${WEEKLY_TIMES},
@@ -165,6 +166,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         filter.q?.trim().slice(0, 100) ?? '',
         /^[0-9a-f-]{36}$/i.test(filter.cursor ?? '') ? filter.cursor : null,
         uuidOrNull(filter.lifeStage),
+        access.eventLimits('event.all'),
+        access.eventLimits('event.read'),
       ],
     );
     return toPage(rows);
@@ -181,8 +184,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
        WHERE s.starts_at < $2 AND s.ends_at > $1 AND ($9::uuid IS NULL OR e.life_stage_id = $9) AND (
            (e.status IN ('published', 'closed', 'archived') AND (e.branch_id = ANY($6) OR ${servesAt('$5')}
              OR e.id IN (SELECT event_id FROM event_registrations WHERE attendee_id = $5 AND status = 'registered')))
-           OR (e.status = 'draft' AND e.branch_id = ANY($6) AND e.branch_id = ANY($7)
-             AND (e.branch_id = ANY($3) OR e.id IN (SELECT event_id FROM event_staff WHERE user_id = $4))))
+           OR (e.status = 'draft' AND ((e.branch_id = ANY($6) AND e.branch_id = ANY($7)
+             AND (e.branch_id = ANY($3) OR e.id IN (SELECT event_id FROM event_staff WHERE user_id = $4)))
+             OR ${limitedEvents('e', '$10')}
+             OR (${limitedEvents('e', '$11')} AND e.id IN (SELECT event_id FROM event_staff WHERE user_id = $4)))))
        UNION ALL
        SELECT c.id, NULL, c.name, s.id, s.topic, COALESCE(c.location_text, l.name), s.starts_at, s.ends_at, 'published', false, false
        FROM glc_sessions s JOIN glc_classes c ON c.id = s.class_id LEFT JOIN locations l ON l.id = c.location_id
@@ -199,6 +204,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         access.units('event.read'),
         access.units('glc.manage'),
         uuidOrNull(lifeStage),
+        access.eventLimits('event.all'),
+        access.eventLimits('event.read'),
       ],
     );
   }
@@ -373,7 +380,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     const closes = body.checkinClosesMinutesAfter ?? current.closes;
     if (
       (opens !== current.opens || closes !== current.closes) &&
-      !ctx.actor.access.can('event.checkin_window', branchId)
+      !ctx.actor.access.can('event.checkin_window', branchId) &&
+      ctx.actor.access.eventLimitAt('event.checkin_window', branchId) === undefined
     )
       throw new AppError('FORBIDDEN');
     return [opens, closes];
@@ -401,6 +409,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       await this.setLocation(q, id, body.locationId);
       await this.saveSessions(q, ctx, id, body.sessions);
       await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2)', [id, ctx.actor.id]);
+      await this.keepInLimit(q, ctx, id);
       await audit(q, ctx, 'event.created', 'event', id, { after: body });
       return { id };
     });
@@ -675,6 +684,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       await this.saveWeeklyTimes(q, id, body.weeklyTimes);
       await this.planAhead(q, [id]);
       await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2)', [id, ctx.actor.id]);
+      await this.keepInLimit(q, ctx, id);
       await audit(q, ctx, 'event.created', 'event', id, { after: body });
       return { id };
     });
@@ -708,6 +718,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       await this.setLocation(q, id, body.locationId);
       await this.saveWeeklyTimes(q, id, body.weeklyTimes);
       await this.planAhead(q, [id]);
+      await this.keepInLimit(q, ctx, id);
       await audit(q, ctx, 'event.updated', 'event', id, { before, after: body });
     });
   }
@@ -847,8 +858,28 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  /**
+   * Someone who makes events only through a limit keeps each event inside it: it takes their life stage (a ministry
+   * head's: their ministry's, or none), and their location when it has none. Another location is refused.
+   */
+  private async keepInLimit(q: Query, ctx: Ctx, id: string) {
+    const [event] = await q<{ branchId: string; locationId: string | null }>(
+      'SELECT branch_id, location_id FROM events WHERE id = $1',
+      [id],
+    );
+    const limit = event && ctx.actor.access.eventLimitAt('event.manage', event.branchId);
+    if (!limit) return;
+    if (limit.locationId && event!.locationId && event!.locationId !== limit.locationId)
+      throw new AppError('VALIDATION_FAILED', {
+        fields: { locationId: 'You may only make events at your own location.' },
+      });
+    if (limit.locationId && !event!.locationId) await this.setLocation(q, id, limit.locationId);
+    if (!limit.locationId)
+      await q('UPDATE events SET life_stage_id = $2 WHERE id = $1', [id, limit.lifeStageId]);
+  }
+
   private assertPlace(ctx: Ctx, branchId: string) {
-    if (!ctx.actor.access.can('event.manage', branchId))
+    if (ctx.actor.access.eventLimitAt('event.manage', branchId) === undefined)
       throw new AppError('VALIDATION_FAILED', {
         fields: { branchId: 'Choose a place where you may make events.' },
       });
@@ -874,7 +905,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       place &&
       (locationId === current ||
         access.isUnder(branchId, place.branchId) ||
-        access.can('event.manage', place.branchId));
+        access.can('event.manage', place.branchId) ||
+        access.eventLimitAt('event.manage', place.branchId)?.locationId === locationId);
     if (!allowed) throw new AppError('NOT_FOUND');
     return place.seats;
   }
@@ -956,6 +988,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       if (body.kind) await q('UPDATE events SET kind = $2 WHERE id = $1', [id, body.kind]);
       if (body.fee !== undefined) await q('UPDATE events SET fee = $2 WHERE id = $1', [id, body.fee]);
       await this.setStageAndNotice(q, ctx, id, branchId, body, false);
+      await this.keepInLimit(q, ctx, id);
       await audit(q, ctx, 'event.updated', 'event', id, { before, after: body });
     });
   }

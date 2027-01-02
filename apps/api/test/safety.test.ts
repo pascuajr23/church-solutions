@@ -260,7 +260,7 @@ test('only a system administrator can test as another role, and then holds only 
   const mine = new Set(ok(await w.admin.get('/auth/me')).permissions);
   ok(await w.admin.post('/auth/view-as', { roleId: head.id, branchId: w.main.id }));
   const testing = ok(await w.admin.get('/auth/me'));
-  assert.deepEqual(testing.viewingAs, { role: 'Ministry Head', place: w.main.name });
+  assert.deepEqual(testing.viewingAs, { role: 'Ministry Head', place: w.main.name, limit: null });
   assert.ok(testing.debug.roles.some((r: { id: string }) => r.id === head.id));
   assert.ok(testing.permissions.length < mine.size);
   // What the role cannot do is refused, though their own roles could.
