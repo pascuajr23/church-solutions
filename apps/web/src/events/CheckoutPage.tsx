@@ -26,10 +26,8 @@ export function EventOptions({ event }: { event: ChurchEvent }) {
     phoneCheckin: event.phoneCheckin,
   };
   return (
-    <fieldset className="panel event-options no-print">
-      <legend>
-        <h2>This event needs</h2>
-      </legend>
+    <div className="panel event-options no-print" role="group" aria-labelledby="event-options-title">
+      <h2 id="event-options-title">This event needs</h2>
       {OPTIONS.filter(([key]) => key !== 'registration' || !event.recurring).map(([key, label, hint]) => (
         <div key={key} className="field check">
           <input
@@ -57,7 +55,7 @@ export function EventOptions({ event }: { event: ChurchEvent }) {
         </div>
       ))}
       <ErrorBanner error={save.error} />
-    </fieldset>
+    </div>
   );
 }
 
