@@ -767,6 +767,19 @@ dd {
   .debug-menu .debug-label {
     display: none;
   }
+  /* The button is not at the bar's right edge here, so the panel hangs from the whole bar instead of the button. */
+  .debug-menu.popover-root {
+    position: static;
+  }
+  .debug-menu .popover {
+    top: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    width: auto;
+    max-height: calc(100dvh - 120px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 .debug-body {
   display: grid;
