@@ -90,7 +90,8 @@ export function Scanner({
     </p>
   ) : (
     <>
-      <div key={camera} id={id} className="scanner" />
+      {/* The screen's own camera is shown mirrored, so a card moves the way the hand holding it does. */}
+      <div key={camera} id={id} className={facing === 'user' ? 'scanner mirror' : 'scanner'} />
       {cameras.length > 1 && (
         <label className="camera-pick">
           Camera

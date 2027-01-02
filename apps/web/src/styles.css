@@ -1349,12 +1349,24 @@ dialog.id-enlarged .id-card.id-card {
   height: 11cqw;
 }
 .scanner {
+  position: relative;
   width: 100%;
   max-width: 34rem;
-  min-height: 16rem;
+  /* Square like the picture asked for; a camera that sends 4:3 anyway (front cameras, webcams) is cropped to fill it. */
+  aspect-ratio: 1;
   overflow: hidden;
   border-radius: 24px;
-  background: var(--ink);
+  background: #0d0d0e;
+}
+.scanner video {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover;
+}
+.scanner.mirror video {
+  transform: scaleX(-1);
 }
 
 .kiosk {
@@ -2782,12 +2794,7 @@ button.link.quiet {
 /* The scanner fits one screen like an app: a compact header, then the camera. Settings are below, a scroll away. */
 .kiosk .scanner {
   max-width: min(34rem, calc(100dvh - 15rem));
-  min-height: 0;
   justify-self: center;
-}
-.kiosk .scanner video {
-  display: block;
-  object-fit: cover;
 }
 .kiosk .kiosk-settings {
   margin-top: 2rem;
