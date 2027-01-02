@@ -50,6 +50,36 @@ const ROLES: Record<string, Permission[]> = {
     'report.view',
     'report.export',
   ],
+  // Oversees every event and ministry of a life stage, without pastoral or account rights.
+  'Life Stage Head': [
+    'attendee.search_limited',
+    'attendee.create',
+    'event.read',
+    'event.manage',
+    'event.all',
+    'event.checkin_window',
+    'volunteer.manage',
+    'registration.manage',
+    'registration.override',
+    'checkin.perform',
+    'attendance.override',
+    'checkin.by_name',
+    'ministry.manage',
+    'report.view',
+    'report.export',
+  ],
+  // Assigned to a ministry within a life stage: manages that ministry and serves on all events of its life stage.
+  'Core Team': [
+    'attendee.search_limited',
+    'ministry.manage',
+    'event.read',
+    'event.all',
+    'volunteer.manage',
+    'registration.manage',
+    'checkin.perform',
+    'checkin.by_name',
+    'report.view',
+  ],
   'Registration Personnel': [
     'attendee.read',
     'attendee.create',
@@ -79,6 +109,16 @@ const ROLES: Record<string, Permission[]> = {
     'event.all',
     'nxtgen.checkin',
     'checkin.perform',
+  ],
+  // NxtGen personnel given the step up: check children in/out by name and link guardians/pickups.
+  'NxtGen Lead': [
+    'attendee.search_limited',
+    'attendee.minors',
+    'event.read',
+    'event.all',
+    'nxtgen.checkin',
+    'checkin.perform',
+    'checkin.by_name',
   ],
   'Check-in Personnel': ['attendee.search_limited', 'event.read', 'event.all', 'checkin.perform'],
   // Check-in personnel given the step up: they may also check people in and out by name.

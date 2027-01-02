@@ -64,7 +64,7 @@ export function Profile() {
             <dl>
               <div>
                 <dt>Church ID</dt>
-                <dd>{p.churchId}</dd>
+                <dd className="id-code">{p.churchId}</dd>
               </div>
               <div>
                 <dt>Name</dt>
@@ -136,7 +136,7 @@ function Child({ child }: { child: FamilyChild }) {
   return (
     <article className="child">
       <h3>
-        {child.name} <span className="hint">{child.churchId}</span>
+        {child.name} <span className="hint id-code">{child.churchId}</span>
       </h3>
       {child.inRoom && (
         <Banner tone="info">

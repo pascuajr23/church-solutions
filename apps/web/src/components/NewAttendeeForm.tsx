@@ -64,7 +64,7 @@ export function NewAttendeeForm({ onCreated, onExisting, onCancel }: Props) {
           <ul className="plain">
             {match.problem.candidates?.map((c) => (
               <li key={c.id}>
-                {c.displayName}, {c.churchId}{' '}
+                {c.displayName}, <span className="id-code">{c.churchId}</span>{' '}
                 <button type="button" onClick={() => onExisting(c)}>
                   Use this record
                 </button>

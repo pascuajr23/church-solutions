@@ -157,7 +157,7 @@ export function AttendanceTab({ event }: { event: ChurchEvent }) {
               <tr key={r.id} className={r.status === 'voided' ? 'voided' : ''}>
                 <td data-label="Name">
                   {r.lastName}, {r.firstName}
-                  <small className="hint">{r.churchId}</small>
+                  <small className="hint id-code">{r.churchId}</small>
                 </td>
                 {several && <td data-label="Session">{at(r.sessionId)}</td>}
                 <td data-label="Checked in">{dateTime(r.checkedInAt)}</td>

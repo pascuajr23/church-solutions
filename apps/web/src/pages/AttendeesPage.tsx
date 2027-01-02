@@ -28,6 +28,7 @@ export const ministryText = (m: MyMinistry) =>
 interface Row {
   id: string;
   name: string;
+  churchId: string;
   hint: string;
   badges: [tone: string, text: string][];
   /** The colour of the dot before the name: where they are in church life, at a glance. */
@@ -63,8 +64,8 @@ function rowOf(a: Attendee, dgroups: boolean): Row {
             ? 'serving'
             : 'dgroup'
           : 'none',
+    churchId: a.churchId,
     hint: [
-      a.churchId,
       a.otherSatellite,
       dgroups && (a.dgroup?.name ?? 'in no D-group'),
       dgroups && (a.lastDgroupAt ? `last came ${shortDate(a.lastDgroupAt)}` : 'never came'),
@@ -254,7 +255,12 @@ function PeopleList({ openId }: { openId?: string }) {
                 <span className="who">
                   <strong>{p.name}</strong>
                   {/* Beside an open record the list is names only, so it stays easy to scan. */}
-                  {!openId && <span className="hint">{p.hint}</span>}
+                  {!openId && (
+                    <span className="hint">
+                      <span className="id-code">{p.churchId}</span>
+                      {p.hint && `, ${p.hint}`}
+                    </span>
+                  )}
                 </span>
                 {p.badges.map(([tone, text]) => (
                   <span key={text} className={`status ${tone}`}>

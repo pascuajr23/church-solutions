@@ -273,7 +273,7 @@ function StudentRow({ glc, student, open }: { glc: GlcClass; student: Student; o
           <strong>{student.displayName}</strong>
         )}
         <span className="hint">
-          {student.churchId}
+          <span className="id-code">{student.churchId}</span>
           {student.otherSatellite && `, from ${student.otherSatellite}`}
         </span>
       </div>

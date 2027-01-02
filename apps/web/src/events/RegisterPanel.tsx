@@ -176,7 +176,7 @@ export function RegisterPanel({ event }: { event: ChurchEvent }) {
                     {p.firstName} {p.lastName}
                   </strong>
                   <span>
-                    {p.churchId}
+                    <span className="id-code">{p.churchId}</span>
                     {p.isMinor && ', under 18'}
                     {p.otherSatellite && `, ${p.otherSatellite}`}
                   </span>

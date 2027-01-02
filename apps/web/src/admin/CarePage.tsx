@@ -34,7 +34,7 @@ export function CarePage() {
               {requests.map((c) => (
                 <li key={c.id} className="panel">
                   <p>
-                    <strong>{c.name}</strong> · {c.churchId} · {c.branchName}
+                    <strong>{c.name}</strong> · <span className="id-code">{c.churchId}</span> · {c.branchName}
                     {c.phone && ` · ${c.phone}`}
                   </p>
                   <p className="hint">

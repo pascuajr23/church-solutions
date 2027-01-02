@@ -114,11 +114,11 @@ export function InRooms({ event }: { event: ChurchEvent }) {
                         <tr key={k.childId + k.droppedAt}>
                           <td>{k.name}</td>
                           <td>{k.room}</td>
-                          <td>{time(k.droppedAt)}</td>
+                          <td className="time">{time(k.droppedAt)}</td>
                           <td>{k.droppedBy}</td>
                           <td>
                             {k.pickedAt ? (
-                              time(k.pickedAt)
+                              <span className="time">{time(k.pickedAt)}</span>
                             ) : releases ? (
                               <button className="link" onClick={() => setReleasing([k])}>
                                 Still in: check out

@@ -177,19 +177,51 @@ export class Access {
     );
   }
 
-  /** For one ministry: at its place, or through a role limited to it. */
-  canMinistry(permission: Permission, ministry: { id: string; branchId: string }) {
+  /** For one ministry: at its place, or through a role limited to it or its life stage. */
+  canMinistry(
+    permission: Permission,
+    ministry: { id: string; branchId: string; lifeStageId?: string | null },
+  ) {
     return (
       this.can(permission, ministry.branchId) ||
       this.limited.some(
-        (l) => l.permission === permission && l.ministryId === ministry.id && l.places.has(ministry.branchId),
+        (l) =>
+          l.permission === permission &&
+          l.places.has(ministry.branchId) &&
+          (l.ministryId === ministry.id ||
+            (!l.ministryId && !l.locationId && !!l.stage && l.stage === ministry.lifeStageId)),
       )
     );
   }
 
-  /** Ministries reached only through a limit, for `m.id = ANY($n)`. */
+  /** Ministries reached only through a ministry limit, for `m.id = ANY($n)`. */
   limitedMinistries(permission: Permission) {
     return this.limited.filter((l) => l.permission === permission && l.ministryId).map((l) => l.ministryId!);
+  }
+
+  /** Ministries reached through a life-stage limit, for {@link limitedMinistriesByStage}. */
+  ministryStageLimits(permission: Permission) {
+    return JSON.stringify(
+      this.limited
+        .filter((l) => l.permission === permission && !l.ministryId && !l.locationId && !!l.stage)
+        .map((l) => ({
+          places: [...l.places].filter((id) => !this.chosen || this.chosen.has(id)),
+          stage: l.stage,
+        })),
+    );
+  }
+
+  /**
+   * Someone who may only create ministries through a life-stage limit: the life stage a new ministry takes.
+   * Null when they may create any ministry there, undefined when they may not create one at all.
+   */
+  ministryLimitAt(permission: Permission, branchId: string) {
+    if (this.can(permission, branchId)) return null;
+    const l = this.limited.find(
+      (x) =>
+        x.permission === permission && x.places.has(branchId) && !x.ministryId && !x.locationId && !!x.stage,
+    );
+    return l && { lifeStageId: l.stage! };
   }
 
   /** For one location: at its place, or through a role limited to it. */
@@ -242,6 +274,11 @@ export const limitedEvents = (e: string, param: string) =>
   `EXISTS (SELECT 1 FROM jsonb_to_recordset(${param}::jsonb) x(places uuid[], stage uuid, nostage boolean, location uuid)
      WHERE ${e}.branch_id = ANY(x.places) AND CASE WHEN x.location IS NOT NULL THEN ${e}.location_id = x.location
        WHEN x.nostage THEN ${e}.life_stage_id IS NULL ELSE ${e}.life_stage_id = x.stage END)`;
+
+/** For a list of ministries: one the user reaches through a life-stage-limited grant. The parameter is {@link Access.ministryStageLimits}. */
+export const limitedMinistriesByStage = (m: string, param: string) =>
+  `EXISTS (SELECT 1 FROM jsonb_to_recordset(${param}::jsonb) x(places uuid[], stage uuid)
+     WHERE ${m}.branch_id = ANY(x.places) AND ${m}.life_stage_id = x.stage)`;
 
 /** The place a record belongs to, or null when there is no such record. */
 export async function branchOf(q: Query, kind: string, id: string) {

@@ -27,17 +27,20 @@ export function Window({ churchId }: { churchId: string }) {
         const next = parts[i + 1];
         const right = p.x + p.width;
         const d = `M${p.x + (i ? p.lean * 0.4 : 0)} 0H${right + (next ? next.lean * 0.4 : 0)}L${right - (next ? next.lean * 0.4 : 0)} 5H${p.x - (i ? p.lean * 0.4 : 0)}Z`;
-        return (
-          <path
-            key={i}
-            d={d}
-            fill={p.color}
-            stroke="#fff"
-            strokeWidth="2"
-            vectorEffect="non-scaling-stroke"
-          />
-        );
+        return <path key={i} d={d} fill={p.color} />;
       })}
+      {parts.slice(1).map((p, i) => (
+        <line
+          key={i}
+          x1={p.x + p.lean * 0.4}
+          y1={0}
+          x2={p.x - p.lean * 0.4}
+          y2={5}
+          stroke="#fff"
+          strokeWidth="2"
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
     </svg>
   );
 }
@@ -68,23 +71,89 @@ const LONG = 26;
 
 export type Card = Pick<IssuedId, 'churchId' | 'displayName' | 'token'>;
 
-export function IdCard({ card, churchName }: { card: Card; churchName: string }) {
+export function IdCard({
+  card,
+  churchName,
+  enlargeable = true,
+}: {
+  card: Card;
+  churchName: string;
+  enlargeable?: boolean;
+}) {
   const barcode = useRef<SVGSVGElement>(null);
+  const [enlarged, setEnlarged] = useState(false);
   // In braces: JsBarcode returns an object, which React would call as a cleanup and crash the page.
   useEffect(() => {
     JsBarcode(barcode.current, card.churchId, BARCODE);
   }, [card.churchId]);
   return (
-    <article className="id-card" aria-label={`Church ID of ${card.displayName}`}>
-      <Window churchId={card.churchId} />
-      <div className="id-body">
-        <p className="id-church">{churchName}</p>
-        <p className={card.displayName.length > LONG ? 'id-name long' : 'id-name'}>{card.displayName}</p>
-        <QrImage text={card.token} label="Personal QR code" />
-        <p className="id-number">{card.churchId}</p>
-        <svg ref={barcode} className="barcode" preserveAspectRatio="none" aria-hidden="true" />
+    <>
+      <article
+        className="id-card"
+        aria-label={
+          enlargeable
+            ? `Church ID of ${card.displayName}. Click to enlarge`
+            : `Church ID of ${card.displayName}`
+        }
+        role={enlargeable ? 'button' : undefined}
+        tabIndex={enlargeable ? 0 : undefined}
+        title={enlargeable ? 'Click to enlarge' : undefined}
+        onClick={enlargeable ? () => setEnlarged(true) : undefined}
+        onKeyDown={
+          enlargeable
+            ? (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setEnlarged(true);
+                }
+              }
+            : undefined
+        }
+      >
+        <Window churchId={card.churchId} />
+        <div className="id-body">
+          <p className="id-church">{churchName}</p>
+          <p className={card.displayName.length > LONG ? 'id-name long' : 'id-name'}>{card.displayName}</p>
+          <QrImage text={card.token} label="Personal QR code" />
+          <p className="id-number">{card.churchId}</p>
+          <svg ref={barcode} className="barcode" preserveAspectRatio="none" aria-hidden="true" />
+        </div>
+      </article>
+      {enlarged && <EnlargedIdCard card={card} churchName={churchName} onClose={() => setEnlarged(false)} />}
+    </>
+  );
+}
+
+function EnlargedIdCard({
+  card,
+  churchName,
+  onClose,
+}: {
+  card: Card;
+  churchName: string;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="id-enlarged no-print"
+      aria-label={`Enlarged Church ID of ${card.displayName}`}
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) ref.current?.close();
+      }}
+    >
+      <div className="id-enlarged-body">
+        <IdCard card={card} churchName={churchName} enlargeable={false} />
+        <button type="button" onClick={() => ref.current?.close()}>
+          Close
+        </button>
       </div>
-    </article>
+    </dialog>
   );
 }
 
@@ -128,6 +197,7 @@ export async function savePicture(card: Card, churchName: string) {
   JsBarcode(barcode, card.churchId, BARCODE);
 
   const body = "'Manrope Variable', sans-serif";
+  const mono = "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace";
   const font = (weight: number, size: number, family = body) => `${weight} ${size * u}px ${family}`;
   const nameSize = card.displayName.length > LONG ? 7 : 9;
   const nameFont = font(600, nameSize, `'Inter Tight Variable', ${body}`);
@@ -155,7 +225,7 @@ export async function savePicture(card: Card, churchName: string) {
         ),
     ],
     [62 * u, picture(qr, 62 * u)],
-    [9.1 * u, text(card.churchId, font(700, 7), ink)],
+    [9.1 * u, text(card.churchId, font(700, 6.2, mono), ink)],
     [11 * u, picture(barcode, 86 * u)],
   ];
   // The same room between all of them, as on the page.

@@ -173,6 +173,8 @@ export class AuthService {
                   UNION ALL
                   SELECT 'attendee.minors', v.ministry_branch, NULL, NULL, NULL, NULL FROM viewing v WHERE v.role_id IS NULL AND v.children
                   UNION ALL
+                  SELECT 'nxtgen.checkin', v.ministry_branch, v.ministry_id, NULL, NULL, v.ministry_stage FROM viewing v WHERE v.role_id IS NULL AND v.children
+                  UNION ALL
                   SELECT 'ministry.manage', v.ministry_branch, v.ministry_id, NULL, NULL, v.ministry_stage FROM viewing v WHERE v.role_id IS NULL
                 ) g), '[]')
            ELSE ${grantsOf('u.id')} END AS grants,

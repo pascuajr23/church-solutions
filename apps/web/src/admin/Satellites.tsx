@@ -99,7 +99,7 @@ function Tree({
               <div>
                 <strong>{b.name}</strong>
                 <span className="hint">
-                  {KINDS[b.kind]}, {b.code}
+                  {KINDS[b.kind]}, <span className="id-code">{b.code}</span>
                   {!b.isActive && ', not in use'}
                 </span>
               </div>

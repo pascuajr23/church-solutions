@@ -153,11 +153,14 @@ export function ImportPeople() {
                       <span className={`status ${TONE[r.status]}`}>{LABEL[r.status]}</span>
                     </td>
                     <td>
-                      {[r.churchId, r.message].filter(Boolean).join('. ')}
+                      {r.churchId && <span className="id-code">{r.churchId}</span>}
+                      {r.churchId && r.message && '. '}
+                      {r.message}
                       {r.candidates?.map((c, i) =>
                         c.id ? (
                           <div key={c.id}>
-                            Maybe <Link to={`/attendees/${c.id}`}>{c.displayName}</Link>, {c.churchId}
+                            Maybe <Link to={`/attendees/${c.id}`}>{c.displayName}</Link>,{' '}
+                            <span className="id-code">{c.churchId}</span>
                           </div>
                         ) : (
                           <div key={i}>Maybe {c.displayName ?? 'someone'} from another satellite</div>

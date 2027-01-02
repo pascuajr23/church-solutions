@@ -222,6 +222,7 @@
   font-size: 0.88rem;
   font-weight: 400;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .session-tabs > button > .session-note {
   font-weight: 600;
@@ -613,6 +614,7 @@ form:has(> .event-form) {
   margin: 0 1.5rem 0 1rem;
   font-size: 0.8rem;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .hall-hours span {
   position: absolute;
@@ -680,6 +682,7 @@ form:has(> .event-form) {
 .hall-list li > span:first-child {
   min-width: 10.5rem;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .hall-key {
   display: flex;

@@ -15,7 +15,7 @@ export function Countdown({ ms, label = 'Back to the start in' }: { ms: number; 
     <div className="countdown" aria-hidden="true">
       <span className="countdown-bar" style={{ animationDuration: `${ms}ms` }} />
       <span className="hint">
-        {label} {left}s
+        {label} <span className="countdown-time">{left}s</span>
       </span>
     </div>
   );

@@ -18,6 +18,7 @@
   --lift: 0 1px 2px rgb(60 50 30 / 0.08), 0 10px 30px -18px rgb(60 50 30 / 0.35);
   --display: 'Inter Tight Variable', 'Manrope Variable', system-ui, sans-serif;
   --serif: 'Instrument Serif', Georgia, serif;
+  --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   font:
     16px/1.5 'Manrope Variable',
     system-ui,
@@ -91,6 +92,21 @@ ul {
 }
 ul.plain li {
   margin-top: 0.5rem;
+}
+code,
+kbd,
+pre,
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.id-code,
+.time,
+time {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 pre {
   white-space: pre-wrap;
@@ -520,7 +536,18 @@ tbody tr:last-child td {
   }
 }
 td[data-label='Church ID'] {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+td[data-label='Saved'],
+td[data-label='When'],
+td[data-label='Asked'],
+td[data-label='Checked in'],
+td[data-label='Registered'],
+td[data-label='Last sign-in'] {
+  font-variant-numeric: tabular-nums;
 }
 .voided td:not(.keep) {
   text-decoration: line-through;
@@ -1186,21 +1213,48 @@ section > :is(dl, table, form) {
   margin-inline: auto;
   border-radius: 5.9% / 3.7%;
   overflow: hidden;
-  background: var(--card);
+  background: #fff;
+  color: #0d0d0e;
   box-shadow: var(--lift);
 }
-/* A white outline, like the lines between the panes, drawn over the window so its rounded corners stay whole. */
+.id-card.id-card[role='button'] {
+  cursor: zoom-in;
+}
+/* A thin black outline, uniform in light and dark themes, drawn over the window so rounded corners stay whole. */
 .id-card.id-card::after {
   content: '';
   position: absolute;
   inset: 0;
-  border: 2px solid #fff;
+  border: 1px solid #0d0d0e;
   border-radius: inherit;
   pointer-events: none;
+}
+.id-card.id-card.bone::after {
+  display: none;
 }
 .id-card .window {
   flex: none;
   height: 22cqw;
+  background: #fff;
+}
+dialog.id-enlarged {
+  width: auto;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+}
+dialog.id-enlarged::backdrop {
+  background: rgb(13 13 14 / 0.72);
+}
+.id-enlarged-body {
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+}
+dialog.id-enlarged .id-card.id-card {
+  width: min(26rem, calc(100vw - 2rem), calc((100dvh - 7rem) * 54 / 85.6));
 }
 .window {
   display: block;
@@ -1228,7 +1282,7 @@ section > :is(dl, table, form) {
 .id-church {
   font-size: 5cqw;
   line-height: 1.3;
-  color: var(--muted);
+  color: #5c5853;
 }
 .id-name {
   display: -webkit-box;
@@ -1246,10 +1300,12 @@ section > :is(dl, table, form) {
   font-size: 7cqw;
 }
 .id-number {
-  font-size: 7cqw;
+  font-family: var(--mono);
+  font-size: 6.2cqw;
   font-weight: 700;
   line-height: 1.3;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .id-card .qr {
@@ -2015,9 +2071,14 @@ section > :is(dl, table, form) {
   font-weight: 600;
   color: var(--gold);
 }
+.when-one .hint,
+.when-list .hint {
+  font-variant-numeric: tabular-nums;
+}
 .when-tile strong {
   font-family: var(--display);
   font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
 }
 .when-place {
   display: flex;
@@ -2553,11 +2614,13 @@ dialog .share-card {
   user-select: none;
   animation: shimmer 1.6s linear infinite;
 }
-span.bone {
+:where(span.bone) {
   display: inline-block;
   border-radius: 0.4em;
+  line-height: 1.1;
+  vertical-align: middle;
 }
-span.bone:empty {
+:where(span.bone:empty:not(.dot, .icon-bone, .tab-bone)) {
   min-width: 8em;
   min-height: 1em;
 }
@@ -3076,8 +3139,19 @@ dialog.quick-search li[role='option'] {
 dialog.quick-search li[aria-selected='true'] {
   background: var(--stone);
 }
+dialog.quick-search li .status {
+  flex-shrink: 0;
+}
+dialog.quick-search li strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 dialog.quick-search li .hint {
   margin-inline-start: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .countdown {
@@ -3149,9 +3223,6 @@ dialog.quick-search li .hint {
 :root[data-theme='dark'] .status.info {
   color: #bcc4f5;
 }
-:root[data-theme='dark'] .id-card::after {
-  border-color: var(--line);
-}
 @media (prefers-reduced-motion: reduce) {
   .popover,
   .self-start,
@@ -3218,7 +3289,6 @@ dialog.quick-search li .hint {
   width: 100%;
 }
 .theme-switch kbd {
-  font: inherit;
   font-size: 0.75rem;
   padding: 0 0.25rem;
   border: 1px solid var(--line);
@@ -3348,6 +3418,14 @@ dialog.phone-qr img {
 .countdown .hint {
   color: inherit;
   opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+.countdown-time {
+  display: inline-block;
+  min-width: 3ch;
+  text-align: left;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 /* Once the ID is shown, it takes the page's full width so the card and the phone box sit side by side. */
 .public .public-grid:has(.new-id) {

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Ministry, MinistrySchedule, MinistrySummary, Parsed, Permission } from '@church/api-contract';
 import { assertHolds } from '../admin/users.service.js';
+import { limitedMinistriesByStage } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -14,13 +15,13 @@ import {
   WAITING,
 } from '../volunteers/volunteers.service.js';
 
-/** $1: places where the user manages every ministry, and ministries they manage through a limited role. $2: the signed-in user, who otherwise manages the ones they head. */
+/** $1: places where the user manages every ministry, and ministries they manage through a ministry-limited role. $2: the signed-in user. $4: life-stage-limited ministry.manage grants. */
 const SELECT = `SELECT m.id, m.name, m.branch_id, b.name AS branch_name, m.life_stage_id, ARRAY(SELECT name FROM ministry_roles WHERE ministry_id = m.id ORDER BY position) AS roles,
   ARRAY(SELECT a.first_name || ' ' || a.last_name FROM ministry_members mm JOIN attendees a ON a.id = mm.attendee_id
         WHERE mm.ministry_id = m.id AND mm.is_head ORDER BY 1) AS heads,
   (SELECT count(*)::int FROM ministry_members mm WHERE mm.ministry_id = m.id) AS member_count,
   c.can_edit, CASE WHEN c.can_edit THEN ${WAITING} ELSE 0 END AS pending
-  FROM ministries m JOIN branches b ON b.id = m.branch_id CROSS JOIN LATERAL (SELECT m.branch_id = ANY($1) OR m.id = ANY($1) OR EXISTS (
+  FROM ministries m JOIN branches b ON b.id = m.branch_id CROSS JOIN LATERAL (SELECT m.branch_id = ANY($1) OR m.id = ANY($1) OR ${limitedMinistriesByStage('m', '$4')} OR EXISTS (
     SELECT 1 FROM ministry_members h JOIN users u USING (attendee_id) JOIN attendees a ON a.id = h.attendee_id AND a.status = 'active'
     WHERE h.ministry_id = m.id AND h.is_head AND u.id = $2) AS can_edit) c`;
 /** Ministries of their own satellite ($3), and where they serve or are the head. */
@@ -34,8 +35,8 @@ export class MinistriesService {
     @Inject(VolunteersService) private readonly volunteers: VolunteersService,
   ) {}
 
-  private manages = (ctx: Ctx, { id, branchId }: MinistrySummary) =>
-    ctx.actor.access.canMinistry('ministry.manage', { id, branchId });
+  private manages = (ctx: Ctx, { id, branchId, lifeStageId }: MinistrySummary) =>
+    ctx.actor.access.canMinistry('ministry.manage', { id, branchId, lifeStageId });
 
   private scope({ actor: { access, id, homeBranchId } }: Ctx) {
     return [
@@ -45,19 +46,20 @@ export class MinistriesService {
       ],
       id,
       homeBranchId,
+      access.ministryStageLimits('ministry.manage'),
     ];
   }
 
   list(ctx: Ctx) {
     return this.db.query<MinistrySummary>(
-      `${SELECT} WHERE m.branch_id = ANY($4) OR m.id = ANY($1) OR ${THEIRS} ORDER BY lower(m.name), lower(b.name)`,
+      `${SELECT} WHERE m.branch_id = ANY($5) OR m.id = ANY($1) OR ${limitedMinistriesByStage('m', '$4')} OR ${THEIRS} ORDER BY lower(m.name), lower(b.name)`,
       [...this.scope(ctx), ctx.actor.access.units('ministry.manage')],
     );
   }
 
   /** The ministry, for someone who may change it. */
   private async own(q: Query, ctx: Ctx, id: string) {
-    const [ministry] = await q<MinistrySummary>(`${SELECT} WHERE m.id = $4 AND (c.can_edit OR ${THEIRS})`, [
+    const [ministry] = await q<MinistrySummary>(`${SELECT} WHERE m.id = $5 AND (c.can_edit OR ${THEIRS})`, [
       ...this.scope(ctx),
       id,
     ]);
@@ -115,9 +117,16 @@ export class MinistriesService {
     return this.db.tx(async (q) => {
       const ministryId = id ?? uuidv7();
       let before: MinistrySummary | undefined;
+      let nextStage = lifeStageId;
       if (id) {
         await this.lock(q, id);
         before = await this.own(q, ctx, id);
+        if (
+          nextStage !== undefined &&
+          nextStage !== before.lifeStageId &&
+          !ctx.actor.access.can('ministry.manage', before.branchId)
+        )
+          throw new AppError('FORBIDDEN');
         const kept = roles.map((r) => r.toLowerCase());
         const gone = before.roles.filter((r) => !kept.includes(r.toLowerCase()));
         if (gone.length) await this.assertUnused(q, before.branchId, gone);
@@ -138,7 +147,10 @@ export class MinistriesService {
       } else {
         if (!branchId)
           throw new AppError('VALIDATION_FAILED', { fields: { branchId: 'Choose a satellite.' } });
-        if (!ctx.actor.access.can('ministry.manage', branchId)) throw new AppError('NOT_FOUND');
+        const limit = ctx.actor.access.ministryLimitAt('ministry.manage', branchId);
+        if (limit === undefined) throw new AppError('NOT_FOUND');
+        if (limit) nextStage = limit.lifeStageId;
+        await this.assertMayGive(q, ctx, branchId, roles);
         await q('INSERT INTO ministries (id, name, branch_id) VALUES ($1, $2, $3)', [
           ministryId,
           name,
@@ -150,12 +162,12 @@ export class MinistriesService {
          SELECT $1, r, n, $3 FROM unnest($2::text[]) WITH ORDINALITY x(r, n)`,
         [ministryId, roles, before?.branchId ?? branchId],
       );
-      if (lifeStageId !== undefined) {
-        if (lifeStageId && !(await q('SELECT 1 FROM life_stages WHERE id = $1', [lifeStageId])).length)
+      if (nextStage !== undefined) {
+        if (nextStage && !(await q('SELECT 1 FROM life_stages WHERE id = $1', [nextStage])).length)
           throw new AppError('VALIDATION_FAILED', {
             fields: { lifeStageId: 'Choose a life stage from the list.' },
           });
-        await q('UPDATE ministries SET life_stage_id = $2 WHERE id = $1', [ministryId, lifeStageId]);
+        await q('UPDATE ministries SET life_stage_id = $2 WHERE id = $1', [ministryId, nextStage]);
       }
       await audit(q, ctx, id ? 'ministry.updated' : 'ministry.created', 'ministry', ministryId, {
         before: before && { name: before.name, roles: before.roles },

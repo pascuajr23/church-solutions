@@ -81,7 +81,7 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
               <td>
                 {r.lastName}, {r.firstName}
               </td>
-              <td>{r.churchId}</td>
+              <td className="id-code">{r.churchId}</td>
             </tr>
           ))}
         </tbody>
@@ -151,7 +151,7 @@ export function RegistrationsTab({ event }: { event: ChurchEvent }) {
                 <td data-label="Name">
                   {r.lastName}, {r.firstName}
                   {r.isMinor && <span className="status plain tag">Under 18</span>}
-                  <small className="hint">{r.churchId}</small>
+                  <small className="hint id-code">{r.churchId}</small>
                 </td>
                 <td data-label="Registered">
                   {dateTime(r.registeredAt)}

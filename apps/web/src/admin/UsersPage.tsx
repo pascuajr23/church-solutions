@@ -323,16 +323,21 @@ function EditUser({
                 </label>
               ))
               .concat(
-                grants.length ? (
+                grants.some((g) => limitKindsFor(offered?.find((r) => r.id === g.roleId)).length > 0) ? (
                   <div key="limits" className="grant-limits">
-                    {grants.map((g) => (
-                      <LimitPicker
-                        key={g.roleId}
-                        label={`Limit ${offered?.find((r) => r.id === g.roleId)?.name ?? 'role'} to`}
-                        value={g.limit}
-                        onChange={(limit) => setGrants(grants.map((x) => (x === g ? { ...g, limit } : x)))}
-                      />
-                    ))}
+                    {grants.map((g) => {
+                      const role = offered?.find((r) => r.id === g.roleId);
+                      const kinds = limitKindsFor(role);
+                      return kinds.length > 0 ? (
+                        <LimitPicker
+                          key={g.roleId}
+                          label={`Limit ${role?.name ?? 'role'} to`}
+                          value={g.limit}
+                          kinds={kinds}
+                          onChange={(limit) => setGrants(grants.map((x) => (x === g ? { ...g, limit } : x)))}
+                        />
+                      ) : null;
+                    })}
                   </div>
                 ) : (
                   []
@@ -373,6 +378,13 @@ interface Grant {
 }
 const sameLimit = (a?: Limit | null, b?: Limit | null) => a?.kind === b?.kind && a?.id === b?.id;
 const LIMIT_NOTE = 'Limited, it only counts at matching events, and for that ministry or room.';
+/** Which limit kinds keep at least one permission on this role. */
+const limitKindsFor = (role?: Role) =>
+  role
+    ? (Object.keys(LIMITS) as LimitKind[]).filter((k) =>
+        role.permissions.some((p) => (LIMITS[k] as readonly Permission[]).includes(p)),
+      )
+    : [];
 
 /** Whole place, or one ministry, life stage or location there. `kinds` leaves out what cannot be limited. */
 function LimitPicker({
@@ -618,6 +630,7 @@ function GrantList({
         {grants.map((g) => {
           const role = roles.find((r) => r.id === g.roleId);
           const place = places.find((p) => p.id === g.branchId)?.name;
+          const kinds = limitKindsFor(role);
           return (
             <li key={g.roleId + g.branchId + (g.limit?.id ?? '')}>
               <span>
@@ -625,19 +638,22 @@ function GrantList({
                   {role?.name}, {place}
                 </strong>
                 {role && <small>{summary(role)}</small>}
-                <LimitPicker
-                  label={`Limit ${role?.name ?? 'role'} at ${place ?? 'this place'} to`}
-                  value={g.limit}
-                  onChange={(limit) =>
-                    !grants.some(
-                      (x) =>
-                        x !== g &&
-                        x.roleId === g.roleId &&
-                        x.branchId === g.branchId &&
-                        sameLimit(x.limit, limit),
-                    ) && onChange(grants.map((x) => (x === g ? { ...g, limit } : x)))
-                  }
-                />
+                {kinds.length > 0 && (
+                  <LimitPicker
+                    label={`Limit ${role?.name ?? 'role'} at ${place ?? 'this place'} to`}
+                    value={g.limit}
+                    kinds={kinds}
+                    onChange={(limit) =>
+                      !grants.some(
+                        (x) =>
+                          x !== g &&
+                          x.roleId === g.roleId &&
+                          x.branchId === g.branchId &&
+                          sameLimit(x.limit, limit),
+                      ) && onChange(grants.map((x) => (x === g ? { ...g, limit } : x)))
+                    }
+                  />
+                )}
               </span>
               <button
                 type="button"

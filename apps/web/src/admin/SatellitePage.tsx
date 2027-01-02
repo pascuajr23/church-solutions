@@ -103,7 +103,9 @@ function DetailsForm({
       }}
     >
       <BranchFields branch={branch} error={save.error} />
-      <p className="hint">New Church IDs here start with {branch.code}.</p>
+      <p className="hint">
+        New Church IDs here start with <span className="id-code">{branch.code}</span>.
+      </p>
       <ErrorBanner error={save.error} />
       {save.isSuccess && <Banner tone="good">Details saved.</Banner>}
       <button className="primary" disabled={save.isPending}>

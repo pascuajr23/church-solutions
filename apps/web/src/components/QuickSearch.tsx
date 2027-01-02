@@ -108,7 +108,7 @@ function Finder({ onClose }: { onClose: () => void }) {
           >
             <span className="status plain">{h.kind}</span>
             <strong>{h.label}</strong>
-            <span className="hint">{h.hint}</span>
+            <span className={h.kind === 'Person' ? 'hint id-code' : 'hint'}>{h.hint}</span>
           </li>
         ))}
       </ul>

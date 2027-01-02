@@ -34,7 +34,7 @@ export function VolunteerPicker({
                 {p.firstName} {p.lastName}
               </strong>
               <span>
-                {p.churchId}
+                <span className="id-code">{p.churchId}</span>
                 {p.isMinor && ', under 18'}
               </span>
               {p.otherSatellite && <span className="status info plain">{p.otherSatellite}</span>}

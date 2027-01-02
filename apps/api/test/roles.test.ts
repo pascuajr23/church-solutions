@@ -99,9 +99,10 @@ test('roles: each satellite on its own, pastors and administrators may bring in 
   // Each satellite works on its own: nobody at A sees B, only the places above both do.
   for (const action of ['see B person', 'find B by name', 'see B event', 'give role at B'])
     assert.deepEqual(who(action), ['Hub Administrator', 'System Administrator'], action);
-  // A ministry head or coordinator serves with their own people; pastors and administrators may bring in others.
+  // A ministry head, life stage head or coordinator serves with their own people; pastors and administrators may bring in others.
   assert.deepEqual(who('own event: A person'), [
     'Hub Administrator',
+    'Life Stage Head',
     'Ministry Head',
     'Pastor',
     'Satellite Administrator',

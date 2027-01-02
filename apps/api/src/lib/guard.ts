@@ -67,12 +67,21 @@ export class AccessGuard implements CanActivate {
     if (route.on) {
       if (!actor.access.holdsAny(accepted)) throw new AppError('FORBIDDEN');
       const branchId = await branchOf(this.db.query, route.on, id);
+      const lifeStageId =
+        route.on === 'ministry' && branchId
+          ? (
+              await this.db.query<{ lifeStageId: string | null }>(
+                'SELECT life_stage_id FROM ministries WHERE id = $1',
+                [id],
+              )
+            )[0]?.lifeStageId
+          : null;
       const held = branchId
         ? accepted.filter((p) =>
             route.on === 'location'
               ? actor.access.canLocation(p, { id, branchId })
               : route.on === 'ministry'
-                ? actor.access.canMinistry(p, { id, branchId })
+                ? actor.access.canMinistry(p, { id, branchId, lifeStageId })
                 : actor.access.can(p, branchId),
           )
         : [];

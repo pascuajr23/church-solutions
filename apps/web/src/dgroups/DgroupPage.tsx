@@ -111,7 +111,7 @@ function Details({ group, onDeleted }: { group: Dgroup; onDeleted?: () => void }
                   <div>
                     {person(m.attendeeId, `${m.firstName} ${m.lastName}`)}
                     <span className="hint">
-                      {m.churchId}, joined {shortDate(m.joinedAt)}
+                      <span className="id-code">{m.churchId}</span>, joined {shortDate(m.joinedAt)}
                     </span>
                   </div>
                   {m.isMinor && <span className="status plain">Under 18</span>}

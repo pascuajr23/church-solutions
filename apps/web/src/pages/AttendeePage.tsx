@@ -157,7 +157,7 @@ function Profile({
         <div>
           <h1>{nameOf(person)}</h1>
           <p className="hint">
-            {person.churchId}
+            <span className="id-code">{person.churchId}</span>
             {(several || person.otherSatellite) && `, ${person.branchName}`}
           </p>
         </div>
@@ -218,7 +218,7 @@ function Family({ person }: { person: AttendeeDetail }) {
     <li key={h.id} className="family-row">
       <span>
         <Link to={`/attendees/${h.id}`}>{h.name}</Link>
-        <span className="hint">{h.churchId}</span>
+        <span className="hint id-code">{h.churchId}</span>
       </span>
       {action}
     </li>
@@ -244,7 +244,11 @@ function Family({ person }: { person: AttendeeDetail }) {
                 <span className="hint">
                   {g.phone && <a href={`tel:${g.phone}`}>{g.phone}</a>}
                   {g.phone && ' · '}
-                  {g.record ? g.record.churchId : 'Written down only, not linked to their church record'}
+                  {g.record ? (
+                    <span className="id-code">{g.record.churchId}</span>
+                  ) : (
+                    'Written down only, not linked to their church record'
+                  )}
                 </span>
               </span>
               {edits && g.record && (
@@ -368,7 +372,7 @@ function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => vo
                     {person.guardian.record && (
                       <>
                         <br />
-                        <Link to={`/attendees/${person.guardian.record.id}`}>
+                        <Link to={`/attendees/${person.guardian.record.id}`} className="id-code">
                           {person.guardian.record.churchId}
                         </Link>
                       </>
@@ -654,7 +658,7 @@ function Merge({ person, onClose }: { person: AttendeeDetail; onClose: () => voi
       {duplicate ? (
         <p>
           <strong>
-            {duplicate.firstName} {duplicate.lastName}, {duplicate.churchId}
+            {duplicate.firstName} {duplicate.lastName}, <span className="id-code">{duplicate.churchId}</span>
           </strong>{' '}
           <button type="button" className="link" onClick={() => setDuplicate(null)}>
             Change
@@ -664,8 +668,8 @@ function Merge({ person, onClose }: { person: AttendeeDetail; onClose: () => voi
         <PersonPicker label="The duplicate, which will be removed" onPick={setDuplicate} />
       )}
       <p>
-        {name}, {person.churchId}, stays. Registrations, attendance, volunteer duties, ministries and D-groups
-        move here, and both QR codes keep working.
+        {name}, <span className="id-code">{person.churchId}</span>, stays. Registrations, attendance,
+        volunteer duties, ministries and D-groups move here, and both QR codes keep working.
       </p>
       <p>If both can sign in, only {name}'s own sign-in and roles stay. This cannot be undone.</p>
     </Dialog>

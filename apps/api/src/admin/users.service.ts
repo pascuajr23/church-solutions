@@ -57,12 +57,14 @@ export class UsersService {
 
   /** Replaces the roles at places where the actor gives roles, and leaves the ones elsewhere. */
   private async setRoles(q: Query, ctx: Ctx, userId: string, roles: Parsed<'createUser'>['roles']) {
-    for (const { roleId, branchId } of roles) {
+    for (const { roleId, branchId, limit } of roles) {
       const granted = await q<{ permission: Permission }>(
         'SELECT permission FROM role_permissions WHERE role_id = $1',
         [roleId],
       );
       assertHolds(ctx, ['user.manage', ...granted.map((g) => g.permission)], branchId);
+      if (limit && !granted.some((g) => (LIMITS[limit.kind] as readonly Permission[]).includes(g.permission)))
+        throw new AppError('VALIDATION_FAILED', { title: 'That role cannot be limited that way.' });
     }
     const limits = await Promise.all(roles.map((r) => limitColumns(q, r.limit, r.branchId)));
     const places = [...ctx.actor.access.places()].filter((id) => ctx.actor.access.can('user.manage', id));

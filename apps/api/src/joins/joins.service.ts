@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { JoinRequest, OpenMinistry, Parsed } from '@church/api-contract';
 import { DgroupsService } from '../dgroups/dgroups.service.js';
+import { limitedMinistriesByStage } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { Db, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -13,7 +14,7 @@ const ANSWERS = `(
   (r.kind = 'dgroup' AND EXISTS (SELECT 1 FROM dgroups g WHERE g.id = r.target_id
      AND (g.leader_attendee_id = $1 OR g.branch_id = ANY($2))))
   OR (r.kind = 'ministry' AND EXISTS (SELECT 1 FROM ministries m WHERE m.id = r.target_id
-     AND (m.branch_id = ANY($3) OR m.id = ANY($4) OR EXISTS (SELECT 1 FROM ministry_members h WHERE h.ministry_id = m.id AND h.attendee_id = $1 AND h.is_head)))))`;
+     AND (m.branch_id = ANY($3) OR m.id = ANY($4) OR ${limitedMinistriesByStage('m', '$5')} OR EXISTS (SELECT 1 FROM ministry_members h WHERE h.ministry_id = m.id AND h.attendee_id = $1 AND h.is_head)))))`;
 const COLUMNS = `r.id, r.kind, r.target_id, COALESCE((SELECT name FROM dgroups WHERE id = r.target_id), (SELECT name FROM ministries WHERE id = r.target_id)) AS target_name,
   r.attendee_id, a.first_name || ' ' || a.last_name AS name, a.church_id, r.roles, r.message, r.requested_at
   FROM join_requests r JOIN attendees a ON a.id = r.attendee_id`;
@@ -40,6 +41,7 @@ export class JoinsService {
         access.units('dgroup.manage'),
         access.units('ministry.manage'),
         access.limitedMinistries('ministry.manage'),
+        access.ministryStageLimits('ministry.manage'),
       ],
     );
   }
@@ -114,12 +116,13 @@ export class JoinsService {
     // Atomically claim the pending request first so concurrent approve/decline calls cannot both proceed.
     const request = await this.db.tx(async (q) => {
       const [found] = await q<JoinRequest>(
-        `SELECT ${COLUMNS} WHERE r.id = $5 AND r.status = 'pending' AND a.status = 'active' AND ${ANSWERS} FOR UPDATE OF r`,
+        `SELECT ${COLUMNS} WHERE r.id = $6 AND r.status = 'pending' AND a.status = 'active' AND ${ANSWERS} FOR UPDATE OF r`,
         [
           attendeeId,
           access.units('dgroup.manage'),
           access.units('ministry.manage'),
           access.limitedMinistries('ministry.manage'),
+          access.ministryStageLimits('ministry.manage'),
           id,
         ],
       );

@@ -349,7 +349,10 @@ function Station({ event }: { event: ChurchEvent }) {
           <ul className="dots">
             {unsent.map((u, i) => (
               <li key={i}>
-                <strong>{u.name}</strong>: {u.title} <span className="hint">({time(u.at)})</span>
+                <strong>{u.name}</strong>: {u.title}{' '}
+                <span className="hint">
+                  (<span className="time">{time(u.at)}</span>)
+                </span>
               </li>
             ))}
           </ul>

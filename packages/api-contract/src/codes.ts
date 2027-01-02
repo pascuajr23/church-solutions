@@ -69,7 +69,7 @@ const AT_EVENTS: readonly Permission[] = [
  */
 export const LIMITS = {
   ministry: [...AT_EVENTS, 'ministry.manage'],
-  lifeStage: AT_EVENTS,
+  lifeStage: [...AT_EVENTS, 'ministry.manage'],
   location: [...AT_EVENTS, 'location.manage'],
 } as const satisfies Record<string, readonly Permission[]>;
 export type LimitKind = keyof typeof LIMITS;
