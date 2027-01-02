@@ -43,13 +43,16 @@ export function HerePage() {
     title: string;
     detail?: string;
   } | null>(null);
-  const sent = useRef(false);
+  const sentFor = useRef('');
+  const code = query.get('c') ?? '';
   useEffect(() => {
-    if (sent.current) return;
-    sent.current = true;
+    const key = `${id}:${code}`;
+    if (sentFor.current === key) return;
+    sentFor.current = key;
+    setState(null);
     call<{ displayName: string; checkedInAt: string }, 'phoneCheckIn'>('phoneCheckIn', {
       params: { id },
-      body: { code: query.get('c') ?? '' },
+      body: { code },
     })
       .then((r) =>
         setState({ tone: 'good', title: `Welcome, ${r.displayName}!`, detail: 'You are checked in.' }),
@@ -66,9 +69,10 @@ export function HerePage() {
           setState({ tone: 'bad', title: 'This code is old', detail: 'Scan the QR code at the door again.' });
         else setState({ tone: 'bad', title: error.message, detail: 'A staff member at the door can help.' });
       });
-  }, [id, query]);
+  }, [id, code]);
   return (
-    <div className="narrow here-page">
+    <main className="narrow here-page">
+      <h1 className="sr-only">Phone check-in</h1>
       {state ? (
         <div className={`result ${state.tone}`} role="status">
           <span className="result-icon" aria-hidden="true">
@@ -83,6 +87,6 @@ export function HerePage() {
       <Link className="button" to="/events?view=mine">
         My events
       </Link>
-    </div>
+    </main>
   );
 }

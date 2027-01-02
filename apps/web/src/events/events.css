@@ -877,16 +877,16 @@ form:has(> .event-form) {
   gap: 0.25rem 0.75rem;
   align-items: baseline;
   padding: 0.75rem 1rem;
-  border-radius: var(--radius, 12px);
-  background: var(--surface-2, var(--stone-deep));
+  border-radius: 12px;
+  background: var(--stone-deep);
 }
 .event-guide .guide-mine span:first-of-type {
   font-size: 1.15rem;
   font-weight: 600;
 }
 .guide-item {
-  border: 1px solid var(--line, #ddd);
-  border-radius: var(--radius, 12px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
   margin-top: 0.5rem;
   padding: 0 1rem;
 }

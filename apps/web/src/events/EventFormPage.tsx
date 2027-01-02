@@ -307,7 +307,11 @@ function EventForm({
   const { error, isPending } = event ? update : create;
 
   // These compare as text, because they are all written the same way.
-  const firstStart = rows.map((r) => r.startsAt).sort()[0] ?? '';
+  const firstStart =
+    rows
+      .map((r) => r.startsAt)
+      .filter(Boolean)
+      .sort()[0] ?? '';
   const lastEnd =
     rows
       .map((r) => r.endsAt)

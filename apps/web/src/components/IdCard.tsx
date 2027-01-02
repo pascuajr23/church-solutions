@@ -256,10 +256,13 @@ function ShareCard({ card }: { card: Card }) {
       <div className="actions">
         <button
           onClick={() =>
-            void navigator.clipboard.writeText(link).then(() => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2000);
-            })
+            void navigator.clipboard
+              ?.writeText(link)
+              .then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              })
+              .catch(() => {})
           }
         >
           {copied ? 'Link copied' : 'Copy the link'}

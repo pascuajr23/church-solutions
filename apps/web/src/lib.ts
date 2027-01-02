@@ -72,8 +72,11 @@ export function isMinor(birthDate: string) {
 export function endFor(start: string, end: string) {
   if (!start || (end && end > start && end.length === start.length)) return end;
   const at = start.length > 5 ? new Date(`${start}:00Z`) : new Date(`2000-01-01T${start}:00Z`);
-  const shown = new Date(at.getTime() + 59 * 60_000).toISOString().slice(0, 16);
-  return start.length > 5 ? shown : shown.slice(11);
+  const next = new Date(at.getTime() + 59 * 60_000);
+  const shown = next.toISOString().slice(0, 16);
+  if (start.length > 5) return shown;
+  // Keep clock times on the same day so late-night starts like 23:30 end at 23:59 instead of 00:29.
+  return next.getUTCDate() > 1 ? '23:59' : shown.slice(11);
 }
 
 export const fieldText = (form: FormData, name: string) => String(form.get(name) ?? '').trim();

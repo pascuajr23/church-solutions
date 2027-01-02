@@ -31,6 +31,8 @@ const CONSTRAINTS: Record<string, ErrorCode> = {
   one_life_stage_name: 'LIFE_STAGE_EXISTS',
   one_ministry_role: 'ROLE_TAKEN',
   one_team_name: 'CONFLICT',
+  one_open_kid_checkin: 'ALREADY_DROPPED_OFF',
+  one_swap_offer: 'CONFLICT',
   volunteer_needs_dgroup: 'NOT_IN_DGROUP',
 };
 

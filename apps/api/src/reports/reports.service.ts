@@ -70,6 +70,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     };
     run();
     this.timer = setInterval(run, 5 * 60_000);
+    this.timer.unref();
   }
 
   onModuleDestroy() {
@@ -105,6 +106,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async csv(eventId: string, sessionId?: string) {
+    if (sessionId && !z.uuid().safeParse(sessionId).success) throw new AppError('NOT_FOUND');
     const [event] = await this.db.query<{ eventCode: string; timezone: string }>(
       'SELECT event_code, timezone FROM events WHERE id = $1',
       [eventId],
@@ -154,6 +156,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   /** Sessions without anyone are listed too, so gaps show. */
   async volunteersCsv(eventId: string, week?: string, sessionId?: string) {
     if (week && !z.iso.date().safeParse(week).success) throw new AppError('VALIDATION_FAILED');
+    if (sessionId && !z.uuid().safeParse(sessionId).success) throw new AppError('NOT_FOUND');
     const [event] = await this.db.query<{ eventCode: string; timezone: string }>(
       'SELECT event_code, timezone FROM events WHERE id = $1',
       [eventId],

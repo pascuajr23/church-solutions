@@ -76,6 +76,10 @@ function Finder({ onClose }: { onClose: () => void }) {
     <dialog ref={dialog} className="quick-search" onClose={onClose} aria-label="Search">
       <input
         type="search"
+        role="combobox"
+        aria-expanded={hits.length > 0}
+        aria-controls="quick-search-list"
+        aria-activedescendant={hits[active] ? `quick-hit-${active}` : undefined}
         autoFocus
         placeholder={can('attendee.read') ? 'A name, phone, Church ID or event' : 'An event name'}
         aria-label="Search"
@@ -92,14 +96,19 @@ function Finder({ onClose }: { onClose: () => void }) {
           e.preventDefault();
         }}
       />
-      <ul role="listbox" aria-label="Results">
+      <ul id="quick-search-list" role="listbox" aria-label="Results">
         {hits.map((h, i) => (
-          <li key={h.to} role="option" aria-selected={i === active}>
-            <button onClick={() => go(h)} onMouseEnter={() => setActive(i)}>
-              <span className="status plain">{h.kind}</span>
-              <strong>{h.label}</strong>
-              <span className="hint">{h.hint}</span>
-            </button>
+          <li
+            key={h.to}
+            id={`quick-hit-${i}`}
+            role="option"
+            aria-selected={i === active}
+            onClick={() => go(h)}
+            onMouseEnter={() => setActive(i)}
+          >
+            <span className="status plain">{h.kind}</span>
+            <strong>{h.label}</strong>
+            <span className="hint">{h.hint}</span>
           </li>
         ))}
       </ul>

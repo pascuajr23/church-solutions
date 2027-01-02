@@ -22,7 +22,12 @@ export class Db {
   readonly query: Query;
 
   constructor(url: string) {
-    this.pool = new pg.Pool({ connectionString: url, max: 20 });
+    this.pool = new pg.Pool({
+      connectionString: url,
+      max: 20,
+      connectionTimeoutMillis: 10_000,
+      idleTimeoutMillis: 30_000,
+    });
     this.pool.on('error', (e) =>
       console.error(JSON.stringify({ level: 'error', event: 'db_pool', message: e.message })),
     );

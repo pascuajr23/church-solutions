@@ -82,6 +82,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       );
     run();
     this.timer = setInterval(run, 5 * 60_000);
+    this.timer.unref();
   }
 
   onModuleDestroy() {
@@ -212,7 +213,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
 
   async banner(code: string) {
     const [row] = await this.db.query<{ image: Buffer; type: string }>(
-      'SELECT image, type FROM event_banners JOIN events e ON e.id = event_id WHERE event_code = $1',
+      `SELECT image, type FROM event_banners JOIN events e ON e.id = event_id
+       WHERE event_code = $1 AND e.status <> 'draft' AND e.registration`,
       [code.toLowerCase()],
     );
     if (!row) throw new AppError('NOT_FOUND');
@@ -246,12 +248,9 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
 
   /** Staff for the event see everything; anyone else only if they or their child is registered. */
   private async reminderAccess(ctx: Ctx, eventId: string) {
-    const [event] = await this.db.query<{ branchId: string; fee: number | null }>(
-      'SELECT branch_id, fee::float AS fee FROM events WHERE id = $1',
-      [eventId],
-    );
-    if (!event) throw new AppError('NOT_FOUND');
-    const canEdit = ctx.actor.access.can('event.manage', event.branchId);
+    const at = await eventAccess(this.db.query, ctx.actor, eventId);
+    if (!at) throw new AppError('NOT_FOUND');
+    const canEdit = at.may.has('event.manage');
     const mine = await this.db.query<EventReminders['mine'][number]>(
       `SELECT a.first_name || ' ' || a.last_name AS name, r.assignment, r.payment
        FROM event_registrations r JOIN attendees a ON a.id = r.attendee_id
@@ -601,8 +600,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   /** Makes the event's sessions match the list. The event row must be locked, so nobody is checking in meanwhile. */
   private async saveSessions(q: Query, ctx: Ctx, eventId: string, sessions: Parsed<'saveEvent'>['sessions']) {
     const current = await q<{ id: string; startsAt: Date; told: boolean; used: boolean }>(
-      `SELECT id, starts_at, starts_at > now() AND EXISTS (SELECT 1 FROM events WHERE id = $1 AND status <> 'draft') AS told, EXISTS (SELECT 1 FROM attendance_records WHERE session_id = s.id)
-               OR EXISTS (SELECT 1 FROM check_in_requests WHERE session_id = s.id) AS used
+      `SELECT id, starts_at, starts_at > now() AND EXISTS (SELECT 1 FROM events WHERE id = $1 AND status <> 'draft') AS told,
+              EXISTS (SELECT 1 FROM attendance_records WHERE session_id = s.id)
+                OR EXISTS (SELECT 1 FROM check_in_requests WHERE session_id = s.id)
+                OR EXISTS (SELECT 1 FROM kid_checkins WHERE session_id = s.id) AS used
        FROM event_sessions s WHERE event_id = $1`,
       [eventId],
     );
@@ -627,7 +628,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   /** Omitted means unchanged. A new event without one takes the life stage of a ministry its maker heads. */
   /** Roles needed for the whole event and the banner photo, from an event the copier can see. */
   private async copyExtras(q: Query, ctx: Ctx, from: string, id: string) {
-    if (!(await eventAccess(q, ctx.actor, from))) return;
+    const at = await eventAccess(q, ctx.actor, from);
+    if (!at || (!at.may.has('event.read') && !ctx.actor.access.can('event.read', at.branchId))) return;
     await q(
       `INSERT INTO volunteer_needs (event_id, role, needed)
        SELECT $2, role, needed FROM volunteer_needs WHERE event_id = $1 AND session_id IS NULL ON CONFLICT DO NOTHING`,
@@ -681,7 +683,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       await this.setStageAndNotice(q, ctx, id, branchId, body, true);
       if (body.copyFrom) await this.copyExtras(q, ctx, body.copyFrom, id);
       await this.setLocation(q, id, body.locationId);
-      await this.saveWeeklyTimes(q, id, body.weeklyTimes);
+      await this.saveWeeklyTimes(q, ctx, id, body.weeklyTimes);
       await this.planAhead(q, [id]);
       await q('INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2)', [id, ctx.actor.id]);
       await this.keepInLimit(q, ctx, id);
@@ -716,7 +718,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       );
       await this.setStageAndNotice(q, ctx, id, branchId, body, false);
       await this.setLocation(q, id, body.locationId);
-      await this.saveWeeklyTimes(q, id, body.weeklyTimes);
+      await this.saveWeeklyTimes(q, ctx, id, body.weeklyTimes);
       await this.planAhead(q, [id]);
       await this.keepInLimit(q, ctx, id);
       await audit(q, ctx, 'event.updated', 'event', id, { before, after: body });
@@ -726,15 +728,26 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   /** Sessions that already started never change. Volunteers stay when only the name or clock time changes. */
   private async saveWeeklyTimes(
     q: Query,
+    ctx: Ctx,
     eventId: string,
     times: Parsed<'saveRecurringEvent'>['weeklyTimes'],
   ) {
     const current = await q<{ id: string }>('SELECT id FROM weekly_times WHERE event_id = $1', [eventId]);
     if (times.some((t) => t.id && !current.some((c) => c.id === t.id))) throw new AppError('NOT_FOUND');
     const removed = current.filter((c) => !times.some((t) => t.id === c.id));
-    await q('DELETE FROM event_sessions WHERE weekly_time_id = ANY($1) AND starts_at > now()', [
-      removed.map((r) => r.id),
-    ]);
+    if (removed.length) {
+      const droppingRemoved = await q<{ id: string }>(
+        `SELECT s.id FROM event_sessions s
+         WHERE s.weekly_time_id = ANY($1) AND s.starts_at > now()
+           AND NOT EXISTS (SELECT 1 FROM attendance_records WHERE session_id = s.id)
+           AND NOT EXISTS (SELECT 1 FROM check_in_requests WHERE session_id = s.id)
+           AND NOT EXISTS (SELECT 1 FROM kid_checkins WHERE session_id = s.id)`,
+        [removed.map((r) => r.id)],
+      );
+      for (const d of droppingRemoved) await this.tellVolunteers(q, ctx, d.id, 'cancelled');
+      if (droppingRemoved.length)
+        await q('DELETE FROM event_sessions WHERE id = ANY($1)', [droppingRemoved.map((d) => d.id)]);
+    }
     await q('DELETE FROM weekly_times WHERE event_id = $1 AND id <> ALL($2)', [
       eventId,
       times.flatMap((t) => t.id ?? []),
@@ -754,12 +767,18 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           t.repeats === 'biweekly' ? t.firstDate : null,
         ],
       );
-    // Dates that no longer fit the rule go. The ones that still do keep their volunteers and changes.
-    await q(
-      `DELETE FROM event_sessions s USING weekly_times w
-       WHERE w.id = s.weekly_time_id AND w.event_id = $1 AND s.starts_at > now() AND NOT held_on(w, s.service_date)`,
+    // Dates that no longer fit the rule go (unless someone has already checked in early).
+    const dropping = await q<{ id: string }>(
+      `SELECT s.id FROM event_sessions s JOIN weekly_times w ON w.id = s.weekly_time_id
+       WHERE w.event_id = $1 AND s.starts_at > now() AND NOT held_on(w, s.service_date)
+         AND NOT EXISTS (SELECT 1 FROM attendance_records WHERE session_id = s.id)
+         AND NOT EXISTS (SELECT 1 FROM check_in_requests WHERE session_id = s.id)
+         AND NOT EXISTS (SELECT 1 FROM kid_checkins WHERE session_id = s.id)`,
       [eventId],
     );
+    for (const d of dropping) await this.tellVolunteers(q, ctx, d.id, 'cancelled');
+    if (dropping.length)
+      await q('DELETE FROM event_sessions WHERE id = ANY($1)', [dropping.map((d) => d.id)]);
     await q(
       `DELETE FROM service_changes c USING weekly_times w
        WHERE w.id = c.weekly_time_id AND w.event_id = $1 AND NOT held_on(w, c.service_date)
@@ -814,6 +833,13 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       if (found.started) throw new AppError('CONFLICT', { title: 'This service has already started.' });
       const { sessionId } = found;
       if (body.change === 'skip') {
+        const used = await q(
+          `SELECT 1 FROM attendance_records WHERE session_id = $1
+           UNION ALL SELECT 1 FROM check_in_requests WHERE session_id = $1
+           UNION ALL SELECT 1 FROM kid_checkins WHERE session_id = $1 LIMIT 1`,
+          [sessionId],
+        );
+        if (used.length) throw new AppError('SESSION_IN_USE');
         await this.tellVolunteers(q, ctx, sessionId!, 'cancelled');
         await q('DELETE FROM event_sessions WHERE id = $1', [sessionId]);
       } else {

@@ -289,6 +289,8 @@ function SetSex({ id, onDone }: { id: string; onDone: () => void }) {
       await call('setSex', { params: { id }, body: { sex } });
       void queryClient.invalidateQueries({ queryKey: ['getAttendee'] });
       onDone();
+    } catch {
+      // Unauthenticated errors are handled globally by call(); other failures leave the button retryable.
     } finally {
       setBusy(false);
     }

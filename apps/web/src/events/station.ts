@@ -12,10 +12,13 @@ export function useStation(idle: boolean) {
   idleNow.current = idle;
   useEffect(() => {
     let lock: WakeLockSentinel | undefined;
+    let cancelled = false;
     const keepAwake = async () => {
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible' || (lock && !lock.released)) return;
       try {
-        lock = await navigator.wakeLock?.request('screen');
+        const next = await navigator.wakeLock?.request('screen');
+        if (cancelled) void next?.release();
+        else lock = next;
       } catch {
         // Not allowed (low battery, older browser): the device's own sleep setting applies.
       }
@@ -39,6 +42,7 @@ export function useStation(idle: boolean) {
     }, 60 * 1000);
 
     return () => {
+      cancelled = true;
       document.removeEventListener('visibilitychange', keepAwake);
       removeEventListener('error', onError);
       removeEventListener('unhandledrejection', onError);

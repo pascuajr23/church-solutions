@@ -65,6 +65,9 @@
 .chart .mark.on {
   fill: #1757ac;
 }
+:root[data-theme='dark'] .chart .mark.on {
+  fill: #7bb4ff;
+}
 .chart .dot {
   fill: var(--series);
   stroke: var(--card);
@@ -220,19 +223,19 @@
   display: flex;
   gap: 2px;
 }
-.split > span {
+.bar-list .split > span {
   border-radius: 3px;
 }
 .male,
-.key.male {
+.legend .key.male {
   background: #257de0;
 }
 .female,
-.key.female {
+.legend .key.female {
   background: #d95f8e;
 }
 .unknown,
-.key.unknown {
+.legend .key.unknown {
   background: var(--edge);
 }
 .legend {
@@ -242,14 +245,14 @@
   gap: 0.35rem;
   margin: 0 0 0.75rem;
 }
-.key {
+.legend .key {
   display: inline-block;
   width: 10px;
   height: 10px;
   border-radius: 50%;
   margin-left: 0.5rem;
 }
-.key:first-child {
+.legend .key:first-child {
   margin-left: 0;
 }
 

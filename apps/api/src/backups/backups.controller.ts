@@ -7,6 +7,7 @@ import { audit } from '../lib/audit.js';
 import { CONFIG, type Config } from '../lib/config.js';
 import { Db } from '../lib/db.js';
 import { AppError, keepError, recentErrors } from '../lib/errors.js';
+import { rateLimit } from '../lib/rate-limit.js';
 import { Context, type Ctx, Route } from '../lib/route.js';
 
 const BACKUP = /^(church|daily)-[\d-]+\.dump$/;
@@ -34,6 +35,7 @@ export class BackupsController {
 
   @Route('reportClientError')
   report(@Context() ctx: Ctx, @Body() body: Parsed<'clientError'>) {
+    rateLimit('client-error', ctx.actor.id, 10);
     keepError({
       at: new Date().toISOString(),
       where: 'screen',

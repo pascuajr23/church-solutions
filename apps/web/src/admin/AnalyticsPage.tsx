@@ -441,7 +441,8 @@ function Chart({
   const x = (i: number) => PAD_L + slot * i + slot / 2;
   const y = (v: number) => PAD_T + plotH - (v / top) * plotH;
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
-  const shown = hover === null ? null : points[hover];
+  const active = hover !== null && hover < points.length ? hover : null;
+  const shown = active === null ? null : points[active]!;
   const total = points.reduce((sum, p) => sum + p.value, 0);
   return (
     <section className={wide ? 'panel chart wide' : 'panel chart'}>
@@ -479,7 +480,7 @@ function Chart({
               />
             );
           })
-        ) : (
+        ) : points.length > 0 ? (
           <>
             <path
               className="area"
@@ -489,14 +490,14 @@ function Chart({
               className="line"
               d={points.map((p, i) => `${i ? 'L' : 'M'}${x(i)},${y(p.value)}`).join(' ')}
             />
-            {hover !== null && (
+            {active !== null && (
               <>
-                <line className="crosshair" x1={x(hover)} x2={x(hover)} y1={PAD_T} y2={y(0)} />
-                <circle className="dot" cx={x(hover)} cy={y(points[hover]!.value)} r={5} />
+                <line className="crosshair" x1={x(active)} x2={x(active)} y1={PAD_T} y2={y(0)} />
+                <circle className="dot" cx={x(active)} cy={y(points[active]!.value)} r={5} />
               </>
             )}
           </>
-        )}
+        ) : null}
         {points.map((p, i) =>
           i === 0 || i === points.length - 1 || (points.length <= 12 && i % 2 === 0) ? (
             <text

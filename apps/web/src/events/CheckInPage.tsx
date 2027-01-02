@@ -5,7 +5,7 @@ import { Link, useParams } from 'react-router';
 import { ApiError, call, queryClient, useAction, useApi } from '../api';
 import { CameraIcon, SearchIcon } from '../components/icons';
 import { Scanner } from '../components/Scanner';
-import { Dialog, Loaded, Reason } from '../components/ui';
+import { Banner, Dialog, Loaded, Reason } from '../components/ui';
 import { dateOf, dateTime, fieldText, time } from '../lib';
 import { readQueue, saveScan, useSendSaved } from './offline';
 import { useStation } from './station';
@@ -131,10 +131,10 @@ function Kiosk({ event }: { event: ChurchEvent }) {
   const session =
     sessions.find((s) => s.id === picked.id && (picked.over || Date.parse(s.endsAt) > now)) ??
     sessions.find((s) => Date.parse(s.endsAt) > now) ??
-    sessions.at(-1)!;
-  const sessionId = session.id;
+    sessions.at(-1);
+  const sessionId = session?.id ?? '';
   // A weekly service has dates far ahead: only the sessions on the same day as this one are offered.
-  const sameDay = sessions.filter((s) => dateOf(s.startsAt) === dateOf(session.startsAt));
+  const sameDay = session ? sessions.filter((s) => dateOf(s.startsAt) === dateOf(session.startsAt)) : [];
 
   const checkOut = async (credential: string) => checkOutTo({ credential });
   const checkOutTo = async (adult: {
@@ -274,29 +274,33 @@ function Kiosk({ event }: { event: ChurchEvent }) {
   });
 
   // A USB scanner types fast and ends with Enter. Caught here too, so it works while the camera is showing.
+  const onUsbScan = useRef<(credential: string) => void>(() => {});
+  onUsbScan.current = (credential: string) => {
+    if (result?.undo) setResult(null);
+    if ((!result || result.undo) && !asking)
+      void (approving
+        ? approve(credential)
+        : leaving
+          ? checkOut(credential)
+          : send({ method: credential.startsWith('CHV1:') ? 'qr' : 'barcode', credential }));
+  };
   useEffect(() => {
     let typed = '';
     let last = 0;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select')) return;
       const now = Date.now();
       if (now - last > 80) typed = '';
       last = now;
       if (e.key === 'Enter' && typed.length >= 6) {
         const credential = typed.trim();
         typed = '';
-        if (result?.undo) setResult(null);
-        if ((!result || result.undo) && !asking)
-          void (approving
-            ? approve(credential)
-            : leaving
-              ? checkOut(credential)
-              : send({ method: credential.startsWith('CHV1:') ? 'qr' : 'barcode', credential }));
+        onUsbScan.current(credential);
       } else if (e.key.length === 1) typed += e.key;
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  });
+  }, []);
 
   // Success and duplicates clear themselves. Anything that needs a decision stays until someone acts.
   useEffect(() => {
@@ -305,6 +309,13 @@ function Kiosk({ event }: { event: ChurchEvent }) {
     const timer = setTimeout(() => setResult(null), waitFor(result));
     return () => clearTimeout(timer);
   }, [result]);
+
+  if (!session)
+    return (
+      <main className="narrow">
+        <Banner tone="warn">This event has no sessions yet.</Banner>
+      </main>
+    );
 
   return (
     <main className="kiosk">

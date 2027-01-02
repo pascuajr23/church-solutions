@@ -53,7 +53,10 @@ const session = z
     startsAt: z.iso.datetime(),
     endsAt: z.iso.datetime(),
   })
-  .refine((s) => s.endsAt > s.startsAt, { path: ['endsAt'], error: 'Must be after the start' });
+  .refine((s) => Date.parse(s.endsAt) > Date.parse(s.startsAt), {
+    path: ['endsAt'],
+    error: 'Must be after the start',
+  });
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter a time');
 const weeklyTime = z
   .object({
@@ -210,11 +213,11 @@ export const schemas = {
       notice: z.string().trim().max(500).nullable().optional(),
       version: z.number().int().optional(),
     })
-    .refine((e) => e.sessions.some((s) => e.regClosesAt <= s.endsAt), {
+    .refine((e) => e.sessions.some((s) => Date.parse(e.regClosesAt) <= Date.parse(s.endsAt)), {
       path: ['regClosesAt'],
       error: 'Must be before the event ends',
     })
-    .refine((e) => e.regOpensAt < e.regClosesAt, {
+    .refine((e) => Date.parse(e.regOpensAt) < Date.parse(e.regClosesAt), {
       path: ['regClosesAt'],
       error: 'Must be after registration opens',
     }),
@@ -228,7 +231,10 @@ export const schemas = {
       startsAt: z.iso.datetime(),
       endsAt: z.iso.datetime(),
     })
-    .refine((e) => e.endsAt > e.startsAt, { path: ['endsAt'], error: 'Must be after the start' }),
+    .refine((e) => Date.parse(e.endsAt) > Date.parse(e.startsAt), {
+      path: ['endsAt'],
+      error: 'Must be after the start',
+    }),
   decideEvent: z.object({ approve: z.boolean(), note: optionalText(500) }),
   saveRecurringEvent: z.object({
     name: text(150),
@@ -588,7 +594,10 @@ export const schemas = {
   weeklyReport: z.object({ on: z.boolean() }),
   requestBooking: z
     .object({ title: text(120), startsAt: z.iso.datetime(), endsAt: z.iso.datetime() })
-    .refine((b) => b.endsAt > b.startsAt, { path: ['endsAt'], error: 'Must be after the start' }),
+    .refine((b) => Date.parse(b.endsAt) > Date.parse(b.startsAt), {
+      path: ['endsAt'],
+      error: 'Must be after the start',
+    }),
 };
 export type Schemas = typeof schemas;
 export type SchemaName = keyof Schemas;

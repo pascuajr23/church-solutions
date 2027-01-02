@@ -213,7 +213,7 @@ export class PortalService {
         throw new AppError('ID_NOT_FOUND');
       // Checked when they are authorized. Changing the setting later does not remove anyone.
       const [{ pickupMinAge }] = await q<{ pickupMinAge: number }>('SELECT pickup_min_age FROM settings');
-      if (ageOn(person.birthDate) < pickupMinAge!) throw new AppError('TOO_YOUNG');
+      if (person.birthDate && ageOn(person.birthDate) < pickupMinAge!) throw new AppError('TOO_YOUNG');
       await q(
         `INSERT INTO pickup_people (child_id, attendee_id, relation, added_by) VALUES ($1, $2, $3, $4)
          ON CONFLICT (child_id, attendee_id) DO UPDATE SET relation = EXCLUDED.relation`,

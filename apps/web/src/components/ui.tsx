@@ -28,6 +28,7 @@ const QUARTER_HOUR = 900; // seconds
 export function Field({ label, hint, error, name, ...input }: FieldProps) {
   const id = useId();
   const problem = error?.problem.fields?.[name];
+  const note = problem ?? hint;
   const check = input.type === 'checkbox';
   const control = (
     <input
@@ -35,7 +36,7 @@ export function Field({ label, hint, error, name, ...input }: FieldProps) {
       id={id}
       name={name}
       aria-invalid={!!problem}
-      aria-describedby={`${id}-note`}
+      aria-describedby={note ? `${id}-note` : undefined}
       {...input}
     />
   );
@@ -44,9 +45,15 @@ export function Field({ label, hint, error, name, ...input }: FieldProps) {
       {check && control}
       <label htmlFor={id}>{label}</label>
       {!check && control}
-      <span id={`${id}-note`} className={problem ? 'field-error' : 'hint'}>
-        {problem ?? hint}
-      </span>
+      {note && (
+        <span
+          id={`${id}-note`}
+          className={problem ? 'field-error' : 'hint'}
+          role={problem ? 'alert' : undefined}
+        >
+          {note}
+        </span>
+      )}
     </div>
   );
 }
@@ -189,15 +196,22 @@ interface DialogProps {
 /** The native dialog keeps focus inside and closes with Escape. */
 export function Dialog({ title, children, confirm, danger, busy, error, onConfirm, onClose }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => ref.current?.showModal(), []);
+  const titleId = useId();
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    ref.current?.showModal();
+    return () => {
+      if (previous && document.contains(previous)) previous.focus();
+    };
+  }, []);
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     onConfirm(new FormData(e.currentTarget));
   };
   return (
-    <dialog ref={ref} onClose={onClose} aria-label={title}>
+    <dialog ref={ref} onClose={onClose} aria-labelledby={titleId}>
       <form onSubmit={submit}>
-        <h2>{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         {children}
         <ErrorBanner error={error} />
         <div className="actions">

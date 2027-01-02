@@ -132,14 +132,23 @@ export class VolunteersService {
       if (!team) throw new AppError('NOT_FOUND');
       const result: TeamResult = { assigned: 0, skipped: [] };
       for (const m of team.members) {
+        await q('SAVEPOINT team_member');
         try {
           await this.assignIn(q, ctx, eventId, {
             attendeeId: m.attendeeId,
             role: m.role,
             sessionIds: body.sessionIds,
           });
+          await q('RELEASE SAVEPOINT team_member');
           result.assigned++;
         } catch (e) {
+          await q('ROLLBACK TO SAVEPOINT team_member');
+          await q('RELEASE SAVEPOINT team_member');
+          const constraint = (e as { constraint?: string })?.constraint;
+          if (constraint === 'volunteer_needs_dgroup') {
+            result.skipped.push({ displayName: m.displayName, reason: ERRORS.NOT_IN_DGROUP[1] });
+            continue;
+          }
           // These are checked before anything is written, so the rest of the team still goes on.
           if (!(e instanceof AppError) || e.code === 'NOT_FOUND' || e.code === 'INVALID_TRANSITION') throw e;
           result.skipped.push({ displayName: m.displayName, reason: e.extra.title ?? ERRORS[e.code][1] });
@@ -676,6 +685,9 @@ export class VolunteersService {
                JOIN ministries m ON m.branch_id = e.branch_id JOIN ministry_members mm ON mm.ministry_id = m.id
                JOIN attendees a ON a.id = mm.attendee_id AND a.status = 'active'
                WHERE s.id = $1 AND EXISTS (SELECT 1 FROM unnest(mm.roles) r WHERE lower(r) = lower($2))
+                 AND (NOT (SELECT volunteers_need_dgroup FROM settings)
+                      OR EXISTS (SELECT 1 FROM dgroup_members dm WHERE dm.attendee_id = a.id)
+                      OR EXISTS (SELECT 1 FROM dgroups dg WHERE dg.leader_attendee_id = a.id))
                  AND NOT ${isAway('a.id')} AND NOT ${isBusy('a.id')}
                  AND NOT EXISTS (SELECT 1 FROM session_volunteers x WHERE x.session_id = s.id AND x.attendee_id = a.id)`,
               [slot.sessionId, slot.role],

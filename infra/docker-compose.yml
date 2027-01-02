@@ -12,6 +12,9 @@ services:
   migrate:
     image: ghcr.io/pascuajr23/church-solutions:${VERSION:?set VERSION to the first 7 characters of the git commit}
     command: ['node', 'dist/src/migrate.js']
+    security_opt: ['no-new-privileges:true']
+    read_only: true
+    cap_drop: [ALL]
     environment:
       MIGRATE_DATABASE_URL: postgresql://church:${POSTGRES_PASSWORD:?}@db:5432/church
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}

@@ -249,12 +249,12 @@
   font-size: clamp(1.8rem, 4vw, 2.4rem);
   overflow-wrap: anywhere;
 }
-.badges {
+.person .badges {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
-.badges:empty {
+.person .badges:empty {
   display: none;
 }
 /* A person's tag row keeps its place, tags or not, so the tabs and panel never jump. */

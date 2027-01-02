@@ -37,6 +37,10 @@ export function choosePlace(id: string) {
   else localStorage.removeItem(PLACE);
   void queryClient.resetQueries();
 }
+if (typeof addEventListener === 'function')
+  addEventListener('storage', (e) => {
+    if (e.key === PLACE) void queryClient.resetQueries();
+  });
 
 let csrfToken = '';
 export const setCsrfToken = (token: string) => (csrfToken = token);
@@ -70,7 +74,25 @@ async function send<N extends RouteName>(name: N, options: Options<N>, timeout: 
   }).catch(() => {
     throw new ApiError({});
   });
-  if (!res.ok) throw new ApiError(await res.json().catch(() => ({})));
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    if (body && typeof body === 'object' && 'code' in body) throw new ApiError(body as Partial<Problem>);
+    const code: ErrorCode =
+      res.status === 401
+        ? 'UNAUTHENTICATED'
+        : res.status === 403
+          ? 'FORBIDDEN'
+          : res.status === 429
+            ? 'RATE_LIMITED'
+            : 'INTERNAL';
+    throw new ApiError({
+      code,
+      title:
+        res.status >= 500
+          ? 'The server could not complete that right now. Try again.'
+          : 'Something went wrong. Try again.',
+    });
+  }
   return res;
 }
 
@@ -78,8 +100,14 @@ export async function call<T, N extends RouteName = RouteName>(
   name: N,
   options: Options<N> = {},
 ): Promise<T> {
-  const res = await send(name, options, options.timeout ?? 15_000);
-  return (await res.json().catch(() => ({}))) as T;
+  try {
+    const res = await send(name, options, options.timeout ?? 15_000);
+    return (await res.json().catch(() => ({}))) as T;
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'UNAUTHENTICATED' && name !== 'me')
+      void queryClient.invalidateQueries({ queryKey: ['me'] });
+    throw e;
+  }
 }
 
 /** A backup can be large, so it gets an hour. */
@@ -110,7 +138,7 @@ export function useApi<T>(
   enabled = true,
 ) {
   return useQuery<T, ApiError>({
-    queryKey: [name, params, query],
+    queryKey: [name, chosenPlace(), params, query],
     queryFn: () => call<T>(name, { params, query }),
     refetchInterval,
     enabled,
@@ -118,11 +146,11 @@ export function useApi<T>(
 }
 
 /** A change to the server. Everything on screen is refreshed afterwards. */
-export function useAction<N extends RouteName, T = unknown>(name: N, onDone?: (result: T) => void) {
+export function useAction<N extends RouteName, T = unknown>(name: N, onDone?: (result: T) => unknown) {
   return useMutation<T, ApiError, Options<N>>({
     mutationFn: (options) => call<T, N>(name, options),
     onSuccess: async (result) => {
-      onDone?.(result);
+      await onDone?.(result);
       await queryClient.invalidateQueries();
     },
   });

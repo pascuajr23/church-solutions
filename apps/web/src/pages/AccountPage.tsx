@@ -57,14 +57,18 @@ export function AccountPage() {
           <p className="hint">Your right of access: a file with what is kept about you and your children.</p>
           <button
             onClick={() =>
-              void call('myData').then((data) =>
-                Object.assign(document.createElement('a'), {
-                  href: URL.createObjectURL(
+              void call('myData')
+                .then((data) => {
+                  const url = URL.createObjectURL(
                     new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
-                  ),
-                  download: 'my-church-data.json',
-                }).click(),
-              )
+                  );
+                  Object.assign(document.createElement('a'), {
+                    href: url,
+                    download: 'my-church-data.json',
+                  }).click();
+                  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+                })
+                .catch(() => {})
             }
           >
             Download my data

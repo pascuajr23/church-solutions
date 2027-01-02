@@ -12,8 +12,11 @@ export function PublicLayout({ children }: { children: ReactNode }) {
   const signedIn = useApi<Me>('me', undefined, undefined, undefined, false).data;
   return (
     <>
-      <main className="public">
-        <div className="public-bar no-print">
+      <a className="skip-link no-print" href="#main-content">
+        Skip to main content
+      </a>
+      <div className="public">
+        <header className="public-bar no-print">
           <Link to="/">
             <img className="logo" src="/logo.png" alt="" width={34} height={34} />
             {churchName || t.ccf}
@@ -21,9 +24,9 @@ export function PublicLayout({ children }: { children: ReactNode }) {
           <Link className="button primary" to="/events">
             {signedIn ? t.openApp : t.signIn}
           </Link>
-        </div>
-        {children}
-      </main>
+        </header>
+        <main id="main-content">{children}</main>
+      </div>
       <Footer />
     </>
   );

@@ -40,6 +40,7 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
         ),
       );
     this.timer = setInterval(run, 10 * 60_000);
+    this.timer.unref();
   }
 
   onModuleDestroy() {

@@ -18,12 +18,17 @@ export function Scanner({
   // A laptop's webcam faces the user and a phone has several, so the chosen one is remembered on this device.
   const [cameras, setCameras] = useState<{ id: string; label: string }[]>([]);
   const [camera, setCamera] = useState(() => localStorage.getItem('camera') ?? '');
+  const prevStop = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     let stopped = false;
-    let stop = () => {};
+    let stop: () => Promise<unknown> = () => Promise.resolve();
     const last = { text: '', at: 0 };
+    setProblem(false);
     void (async () => {
+      // Wait for any previous camera stream to close before opening the next one.
+      await prevStop.current.catch(() => {});
+      if (stopped) return;
       const { Html5Qrcode, Html5QrcodeSupportedFormats: Formats } = await import('html5-qrcode');
       if (stopped) return;
       const reader = new Html5Qrcode(id, {
@@ -48,8 +53,11 @@ export function Scanner({
         },
         undefined,
       );
-      stop = () => void running.then(() => reader.stop()).catch(() => {});
-      if (stopped) stop();
+      stop = () => running.then(() => reader.stop()).catch(() => {});
+      if (stopped) {
+        prevStop.current = stop();
+        return;
+      }
       try {
         await running;
       } catch (error) {
@@ -72,7 +80,7 @@ export function Scanner({
     })().catch(() => !stopped && setProblem(true));
     return () => {
       stopped = true;
-      stop();
+      prevStop.current = stop();
     };
   }, [id, camera, facing]);
 
@@ -111,7 +119,10 @@ export async function readPicture(file: File): Promise<string | null> {
   const { Html5Qrcode, Html5QrcodeSupportedFormats: Formats } = await import('html5-qrcode');
   const photo = await createImageBitmap(file);
   // The library draws into an element of the page, so it gets one that nobody sees.
-  const holder = Object.assign(document.createElement('div'), { id: 'read-picture', hidden: true });
+  const holder = Object.assign(document.createElement('div'), {
+    id: `read-picture-${crypto.randomUUID()}`,
+    hidden: true,
+  });
   document.body.append(holder);
   try {
     const reader = new Html5Qrcode(holder.id, { formatsToSupport: [Formats.QR_CODE], verbose: false });

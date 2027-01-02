@@ -101,12 +101,13 @@ export class MinistriesService {
     if (ctx.actor.access.can('ministry.manage', branchId)) return;
     // Compared in SQL, exactly as the view does.
     const duties = await q(
-      `SELECT 1 FROM unnest($1::text[]) r WHERE lower(r) IN ('registration', 'check-in')`,
+      `SELECT 1 FROM unnest($1::text[]) r WHERE lower(r) IN ('registration', 'check-in', 'check-in lead')`,
       [roles],
     );
     if (duties.length)
       throw new AppError('FORBIDDEN', {
-        title: 'Only someone who manages every ministry can give the roles Registration and Check-in.',
+        title:
+          'Only someone who manages every ministry can give the roles Registration, Check-in and Check-in lead.',
       });
   }
 

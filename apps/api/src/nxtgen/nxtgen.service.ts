@@ -102,7 +102,8 @@ export class NxtgenService {
         [eventId, body.sessionId ?? null],
       );
       if (!session) throw new AppError('CHECKIN_NOT_OPEN');
-      const children = await this.allowed(q, adult.id, body.childIds);
+      const childIds = [...new Set(body.childIds)];
+      const children = await this.allowed(q, adult.id, childIds);
       for (const child of children) {
         if (child.inRoom) throw new AppError('ALREADY_DROPPED_OFF');
         await q(
@@ -118,7 +119,7 @@ export class NxtgenService {
         );
       }
       await audit(q, ctx, 'nxtgen.dropped_off', 'event', eventId, {
-        after: { by: adult.id, children: body.childIds, room: body.room },
+        after: { by: adult.id, children: childIds, room: body.room },
       });
       return this.children(q, adult.id);
     });
@@ -154,9 +155,11 @@ export class NxtgenService {
               ? this.attendees.resolve(q, body.credential)
               : this.attendees.resolveScanned(q, body.credential))
           : null;
+      const childIds = [...new Set(body.childIds)];
       const children = overriding
-        ? await this.named(q, body.childIds)
-        : await this.allowed(q, adult!.id, body.childIds);
+        ? await this.named(q, childIds)
+        : await this.allowed(q, adult!.id, childIds);
+      if (children.length !== childIds.length) throw new AppError('NOT_DROPPED_OFF');
       for (const child of children) {
         const done = await q(
           `UPDATE kid_checkins SET picked_by = $3, picked_at = now(), picked_staff = $4, release_reason = $5

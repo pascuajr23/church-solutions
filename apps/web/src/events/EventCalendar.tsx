@@ -34,7 +34,8 @@ export function EventCalendar({ lifeStage }: { lifeStage?: string }) {
   const hover = (e: CalendarEntry) => {
     const show = (el: Element) => {
       const r = el.getBoundingClientRect();
-      setPeek({ e, top: r.bottom + 4, left: Math.min(r.left, window.innerWidth - 296) });
+      const top = r.bottom + 140 > window.innerHeight ? Math.max(8, r.top - 120) : r.bottom + 4;
+      setPeek({ e, top, left: Math.max(8, Math.min(r.left, window.innerWidth - 296)) });
     };
     const hide = () => setPeek(null);
     return {
@@ -104,7 +105,13 @@ export function EventCalendar({ lifeStage }: { lifeStage?: string }) {
                               {text}
                             </Link>
                           ) : (
-                            <span key={e.sessionId} className={kind} aria-label={label(e)} {...hover(e)}>
+                            <span
+                              key={e.sessionId}
+                              className={kind}
+                              tabIndex={0}
+                              aria-label={label(e)}
+                              {...hover(e)}
+                            >
                               {text}
                             </span>
                           );

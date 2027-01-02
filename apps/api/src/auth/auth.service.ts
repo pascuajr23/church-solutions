@@ -55,11 +55,11 @@ export class AuthService {
     // Unknown emails still cost one hash check, so response time does not reveal which accounts exist.
     const stored = user?.passwordHash ?? (await (decoyHash ??= hash(newToken())));
     const passwordOk = await verify(stored, body.password);
-    if (user?.locked) throw new AppError('ACCOUNT_LOCKED');
     if (!user || !passwordOk || user.status !== 'active') {
-      if (user) await this.recordFailure(user.id, ip);
+      if (user && !user.locked) await this.recordFailure(user.id, ip);
       throw new AppError('INVALID_LOGIN');
     }
+    if (user.locked) throw new AppError('ACCOUNT_LOCKED');
     if (user.mfaEnabled) {
       if (!body.code) throw new AppError('MFA_REQUIRED');
       if (!(await this.useMfaCode(user, body.code))) {

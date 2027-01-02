@@ -12,8 +12,18 @@ export async function fillTemplate(file: Uint8Array, values: Record<string, stri
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+const MAX_ENTRIES = 200;
+const MAX_UNPACKED_BYTES = 20 * 1024 * 1024;
 const escape = (text: string) =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  text
+    // Strip illegal XML 1.0 control characters so filled documents always open cleanly.
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
 
 /** Word often splits a typed {{name}} across runs of text, so tags inside the braces are dropped before matching. */
 export const fill = (xml: string, values: Record<string, string>) =>
@@ -22,7 +32,7 @@ export const fill = (xml: string, values: Record<string, string>) =>
       .replace(/<[^>]*>/g, '')
       .trim()
       .toLowerCase();
-    return key in values ? escape(values[key]!) : whole;
+    return Object.hasOwn(values, key) ? escape(values[key]!) : whole;
   });
 
 interface Entry {
@@ -31,34 +41,65 @@ interface Entry {
 }
 
 async function unzip(file: Uint8Array): Promise<Entry[]> {
+  if (file.length < 22) throw new Error('That is not a Word or Excel file.');
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
   let end = file.length - 22;
   while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
   if (end < 0) throw new Error('That is not a Word or Excel file.');
   const count = view.getUint16(end + 10, true);
+  if (count > MAX_ENTRIES) throw new Error('That template has too many parts to open safely.');
   let at = view.getUint32(end + 16, true);
   const entries: Entry[] = [];
+  let totalUnpacked = 0;
   for (let i = 0; i < count; i++) {
+    if (at + 46 > file.length || view.getUint32(at, true) !== 0x02014b50)
+      throw new Error('That template file is damaged.');
     const method = view.getUint16(at + 10, true);
+    if (method !== 0 && method !== 8) throw new Error('That template uses an unsupported format.');
     const size = view.getUint32(at + 20, true);
     const nameLength = view.getUint16(at + 28, true);
     const skip = nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+    if (at + 46 + skip > file.length) throw new Error('That template file is damaged.');
     const local = view.getUint32(at + 42, true);
+    if (local + 30 > file.length) throw new Error('That template file is damaged.');
     const name = decoder.decode(file.subarray(at + 46, at + 46 + nameLength));
     const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+    if (start + size > file.length) throw new Error('That template file is damaged.');
     const raw = file.subarray(start, start + size);
-    const data = method === 8 ? await inflate(raw) : raw;
+    const remaining = MAX_UNPACKED_BYTES - totalUnpacked;
+    const data = method === 8 ? await inflate(raw, remaining) : raw;
+    totalUnpacked += data.length;
+    if (totalUnpacked > MAX_UNPACKED_BYTES) throw new Error('That template is too large to open safely.');
     entries.push({ name, data });
     at += 46 + skip;
   }
   return entries;
 }
 
-async function inflate(raw: Uint8Array) {
+async function inflate(raw: Uint8Array, maxBytes: number) {
   const stream = new Blob([raw as Uint8Array<ArrayBuffer>])
     .stream()
     .pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new Error('That template is too large to open safely.');
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return out;
 }
 
 const CRC = Array.from({ length: 256 }, (_, n) => {

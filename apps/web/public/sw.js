@@ -1,6 +1,6 @@
 // Keeps the app, and the event a check-in station has open, usable when the venue loses its signal.
 // Only the app itself and a few event reads are kept; check-ins made offline wait in the page, not here.
-const SHELL = 'shell-v1';
+const SHELL = 'shell-v2';
 const API = 'api-v1';
 // What a check-in station reads to draw its screen. Nothing with people's details is kept.
 const KEEP = [
@@ -26,6 +26,7 @@ async function networkFirst(request, cacheName, key = request) {
   try {
     const response = await fetch(request);
     if (response.ok) await cache.put(key, response.clone());
+    else if (cacheName === API && response.status === 401) await caches.delete(API);
     return response;
   } catch (error) {
     const kept = await cache.match(key);
@@ -38,7 +39,13 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.startsWith('/api/')) {
-    if (KEEP.some((r) => r.test(url.pathname))) e.respondWith(networkFirst(e.request, API));
+    if (KEEP.some((r) => r.test(url.pathname))) {
+      const place = e.request.headers.get('X-Place') || '';
+      const cacheKey = place
+        ? `${url.origin}${url.pathname}${url.search}#place=${encodeURIComponent(place)}`
+        : e.request;
+      e.respondWith(networkFirst(e.request, API, cacheKey));
+    }
     return;
   }
   // Every page is the same app, so one copy of it serves any address.

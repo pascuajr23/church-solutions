@@ -1,6 +1,6 @@
 import './events.css';
 import type { ChurchEvent } from '@church/api-contract';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ApiError, call, queryClient, useApi } from '../api';
 import { type Card, NewIdPanels } from '../components/IdCard';
@@ -44,7 +44,16 @@ interface Unsent {
   title: string;
   at: string;
 }
-const readUnsent = (): Unsent[] => JSON.parse(localStorage.getItem(UNSENT) ?? '[]') as Unsent[];
+const readUnsent = (): Unsent[] => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(UNSENT) ?? '[]');
+    if (!Array.isArray(parsed)) return [];
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    return parsed.filter((u): u is Unsent => !!u && typeof u.name === 'string' && Date.parse(u.at) > cutoff);
+  } catch {
+    return [];
+  }
+};
 
 export function SelfCheckInPage() {
   const { id = '' } = useParams();
@@ -56,13 +65,15 @@ function Station({ event }: { event: ChurchEvent }) {
   const navigate = useNavigate();
   const [step, setStep] = useState<Step>({ kind: 'idle' });
   const [busy, setBusy] = useState(false);
+  const working = useRef(false);
   const [leaving, setLeaving] = useState(false);
   const live = useApi<ChurchEvent>('getEvent', { id: event.id }, undefined, 60_000).data ?? event;
   const now = Date.now();
-  const session = live.sessions.find((s) => Date.parse(s.endsAt) > now) ?? live.sessions.at(-1)!;
+  const session = live.sessions.find((s) => Date.parse(s.endsAt) > now) ?? live.sessions.at(-1);
 
   const scanned = async (credential: string, isQr: boolean) => {
-    if (busy) return;
+    if (working.current || !session) return;
+    working.current = true;
     setBusy(true);
     const scan = { method: isQr ? ('qr' as const) : ('barcode' as const), credential, sessionId: session.id };
     const key = crypto.randomUUID();
@@ -91,6 +102,7 @@ function Station({ event }: { event: ChurchEvent }) {
         });
       } else setStep(refused(error));
     } finally {
+      working.current = false;
       setBusy(false);
     }
   };
@@ -148,29 +160,33 @@ function Station({ event }: { event: ChurchEvent }) {
   };
 
   // A USB scanner works at any moment, without touching the screen.
+  const keyState = useRef({ step, showUnsent, leaving, scanned });
+  keyState.current = { step, showUnsent, leaving, scanned };
   useEffect(() => {
     let typed = '';
     let last = 0;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select')) return;
+      const { step: cur, showUnsent: unsentOpen, leaving: exitOpen, scanned: handleScan } = keyState.current;
+      if (unsentOpen || exitOpen) return;
       const t = Date.now();
       if (t - last > 80) typed = '';
       last = t;
       // Space on a laptop opens the camera, for this person or the next. Not inside a scanner's burst of keys.
-      if (e.key === ' ' && !typed && (step.kind === 'idle' || step.kind === 'said')) {
+      if (e.key === ' ' && !typed && (cur.kind === 'idle' || cur.kind === 'said')) {
         e.preventDefault();
         return setStep({ kind: 'scan' });
       }
-      if (e.key === 'Escape' && step.kind === 'scan') return setStep({ kind: 'idle' });
+      if (e.key === 'Escape' && cur.kind === 'scan') return setStep({ kind: 'idle' });
       if (e.key === 'Enter' && typed.length >= 6) {
         const credential = typed.trim();
         typed = '';
-        if (step.kind !== 'new') void scanned(credential, credential.startsWith('CHV1:'));
+        if (cur.kind !== 'new') void handleScan(credential, credential.startsWith('CHV1:'));
       } else if (e.key.length === 1) typed += e.key;
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  });
+  }, []);
 
   // The camera is off unless someone is scanning, and the screen goes back to the start by itself.
   useEffect(() => {
@@ -181,6 +197,13 @@ function Station({ event }: { event: ChurchEvent }) {
     const timer = setTimeout(() => setStep({ kind: 'idle' }), wait);
     return () => clearTimeout(timer);
   }, [step]);
+
+  if (!session)
+    return (
+      <main className="narrow">
+        <Banner tone="warn">This event has no sessions yet.</Banner>
+      </main>
+    );
 
   return (
     <main className="kiosk self-checkin">
@@ -265,7 +288,7 @@ function Station({ event }: { event: ChurchEvent }) {
         <div className="self-welcome">
           <Banner tone="good">
             <strong>Welcome, {step.card.displayName}! You are checked in</strong>
-            <p>This is your church ID. To keep it on your phone, use the box on the right.</p>
+            <p>This is your church ID. Save it on your phone or take a screenshot.</p>
           </Banner>
           <NewIdPanels card={step.card} churchName={churchName} />
           <button className="primary big" onClick={() => setStep({ kind: 'idle' })}>
@@ -343,6 +366,10 @@ function Station({ event }: { event: ChurchEvent }) {
           onConfirm={async () => {
             // Signed out, so nobody who walks up next can open the staff pages from here.
             await call('logout', {}).catch(() => {});
+            localStorage.removeItem('place');
+            localStorage.removeItem('checkinQueue');
+            localStorage.removeItem(UNSENT);
+            void caches?.delete('api-v1');
             queryClient.clear();
             navigate('/login', { replace: true });
           }}

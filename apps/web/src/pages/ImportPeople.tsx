@@ -50,6 +50,7 @@ export function ImportPeople() {
 
   const choose = async (picked?: File) => {
     setResult(null);
+    setConsent(false);
     run.reset();
     setFile(picked ? { name: picked.name, csv: await picked.text() } : null);
   };
@@ -68,6 +69,7 @@ export function ImportPeople() {
             onChange={(e) => {
               setBranchId(e.target.value);
               setResult(null);
+              setConsent(false);
             }}
           >
             {active.map((b) => (

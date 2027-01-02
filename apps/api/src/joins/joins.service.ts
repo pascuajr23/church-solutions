@@ -13,7 +13,7 @@ const ANSWERS = `(
   (r.kind = 'dgroup' AND EXISTS (SELECT 1 FROM dgroups g WHERE g.id = r.target_id
      AND (g.leader_attendee_id = $1 OR g.branch_id = ANY($2))))
   OR (r.kind = 'ministry' AND EXISTS (SELECT 1 FROM ministries m WHERE m.id = r.target_id
-     AND (m.branch_id = ANY($3) OR EXISTS (SELECT 1 FROM ministry_members h WHERE h.ministry_id = m.id AND h.attendee_id = $1 AND h.is_head)))))`;
+     AND (m.branch_id = ANY($3) OR m.id = ANY($4) OR EXISTS (SELECT 1 FROM ministry_members h WHERE h.ministry_id = m.id AND h.attendee_id = $1 AND h.is_head)))))`;
 const COLUMNS = `r.id, r.kind, r.target_id, COALESCE((SELECT name FROM dgroups WHERE id = r.target_id), (SELECT name FROM ministries WHERE id = r.target_id)) AS target_name,
   r.attendee_id, a.first_name || ' ' || a.last_name AS name, a.church_id, r.roles, r.message, r.requested_at
   FROM join_requests r JOIN attendees a ON a.id = r.attendee_id`;
@@ -35,7 +35,12 @@ export class JoinsService {
     const { access, attendeeId } = ctx.actor;
     return this.db.query<JoinRequest>(
       `SELECT ${COLUMNS} WHERE r.status = 'pending' AND a.status = 'active' AND ${ANSWERS} ORDER BY r.requested_at`,
-      [attendeeId, access.units('dgroup.manage'), access.units('ministry.manage')],
+      [
+        attendeeId,
+        access.units('dgroup.manage'),
+        access.units('ministry.manage'),
+        access.limitedMinistries('ministry.manage'),
+      ],
     );
   }
 
@@ -105,26 +110,48 @@ export class JoinsService {
 
   /** Accepting adds them the usual way, with every check the D-group or ministry makes itself. */
   async decide(ctx: Ctx, id: string, approve: boolean) {
-    const [request] = (await this.toAnswer(ctx)).filter((r) => r.id === id);
-    if (!request) throw new AppError('NOT_FOUND');
-    if (approve && request.kind === 'dgroup')
-      await this.dgroups.acceptJoin(ctx, request.targetId, request.attendeeId);
-    if (approve && request.kind === 'ministry') {
-      // Keeps what they already do there, and adds what they asked for.
-      const [before] = await this.db.query<{ roles: string[] }>(
-        'SELECT roles FROM ministry_members WHERE ministry_id = $1 AND attendee_id = $2',
-        [request.targetId, request.attendeeId],
+    const { access, attendeeId } = ctx.actor;
+    // Atomically claim the pending request first so concurrent approve/decline calls cannot both proceed.
+    const request = await this.db.tx(async (q) => {
+      const [found] = await q<JoinRequest>(
+        `SELECT ${COLUMNS} WHERE r.id = $5 AND r.status = 'pending' AND a.status = 'active' AND ${ANSWERS} FOR UPDATE OF r`,
+        [
+          attendeeId,
+          access.units('dgroup.manage'),
+          access.units('ministry.manage'),
+          access.limitedMinistries('ministry.manage'),
+          id,
+        ],
       );
-      const roles = [...new Set([...(before?.roles ?? []), ...request.roles])];
-      await this.ministries.setMember(ctx, request.targetId, { attendeeId: request.attendeeId, roles });
+      if (!found) throw new AppError('NOT_FOUND');
+      await q(`UPDATE join_requests SET status = $2, decided_by = $3, decided_at = now() WHERE id = $1`, [
+        id,
+        approve ? 'accepted' : 'declined',
+        ctx.actor.id,
+      ]);
+      return found;
+    });
+    if (approve) {
+      try {
+        if (request.kind === 'dgroup')
+          await this.dgroups.acceptJoin(ctx, request.targetId, request.attendeeId);
+        if (request.kind === 'ministry') {
+          const [before] = await this.db.query<{ roles: string[] }>(
+            'SELECT roles FROM ministry_members WHERE ministry_id = $1 AND attendee_id = $2',
+            [request.targetId, request.attendeeId],
+          );
+          const roles = [...new Set([...(before?.roles ?? []), ...request.roles])];
+          await this.ministries.setMember(ctx, request.targetId, { attendeeId: request.attendeeId, roles });
+        }
+      } catch (e) {
+        await this.db.query(
+          `UPDATE join_requests SET status = 'pending', decided_by = NULL, decided_at = NULL WHERE id = $1`,
+          [id],
+        );
+        throw e;
+      }
     }
-    // shortcut: the add and this answer are two transactions; a failure between them leaves the request waiting, to answer again.
     await this.db.tx(async (q) => {
-      const done = await q(
-        `UPDATE join_requests SET status = $2, decided_by = $3, decided_at = now() WHERE id = $1 AND status = 'pending' RETURNING id`,
-        [id, approve ? 'accepted' : 'declined', ctx.actor.id],
-      );
-      if (!done.length) return;
       await notify(
         q,
         request.attendeeId,

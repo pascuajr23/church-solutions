@@ -28,6 +28,9 @@ export function Layout() {
     (useApi<PortalNotice[]>('myNotifications').data?.filter((n) => !n.read).length ?? 0);
   return (
     <div className="shell">
+      <a className="skip-link no-print" href="#main-content">
+        Skip to main content
+      </a>
       <header className="top no-print">
         <Link className="brand" to="/events" aria-label={`${churchName}, start page`}>
           <img className="logo" src="/logo.png" alt="" width={36} height={36} />
@@ -56,7 +59,7 @@ export function Layout() {
         <AccountMenu heads={!!heads} />
       </header>
       <ViewingAs />
-      <main>
+      <main id="main-content">
         <Settle>
           <Outlet />
         </Settle>
@@ -103,6 +106,8 @@ function AccountMenu({ heads }: { heads: boolean }) {
     choosePlace('');
     queryClient.clear();
     // What the check-in page kept for offline use belongs to this sign-in only.
+    localStorage.removeItem('checkinQueue');
+    localStorage.removeItem('selfCheckInUnsent');
     void caches?.delete('api-v1');
     void navigate('/login', { replace: true });
   });
@@ -149,8 +154,9 @@ function AccountMenu({ heads }: { heads: boolean }) {
   );
 }
 /** After a switch everything is loaded again, as the new role would see it. */
-const restart = () => {
+const restart = async () => {
   choosePlace('');
+  await caches?.delete('api-v1').catch(() => {});
   location.assign('/events');
 };
 

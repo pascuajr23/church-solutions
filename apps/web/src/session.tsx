@@ -24,7 +24,9 @@ export const useSettings = (): PublicSettings =>
 /** Who is signed in, also on public pages, where nobody has to be. */
 export function useSignedIn() {
   const me = useApi<Me>('me');
-  if (me.data) setCsrfToken(me.data.csrfToken);
+  useEffect(() => {
+    setCsrfToken(me.data?.csrfToken ?? '');
+  }, [me.data?.csrfToken]);
   return me;
 }
 
