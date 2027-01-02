@@ -153,8 +153,9 @@ test('only parents and the people they name pick children up, by scanning their 
     await desk.client.post(`${base}/pick-up`, { credential: stranger.token, childIds: [child.id] }),
     'NOT_A_PICKUP',
   );
-  // Without a card: NxtGen personnel scan only; staff trusted with it choose the adult from who may take the child.
-  expectError(await desk.client.get(`${base}/pickers/${child.id}`), 'FORBIDDEN');
+  // NxtGen personnel see who may take the child, as a hint of whose card to scan, but may not choose one:
+  // without a card, only staff trusted with it choose the adult by name.
+  assert.equal(ok(await desk.client.get(`${base}/pickers/${child.id}`))[0].id, parent.id);
   expectError(
     await desk.client.post(`${base}/pick-up`, { adultId: parent.id, childIds: [child.id] }),
     'FORBIDDEN',

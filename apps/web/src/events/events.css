@@ -949,3 +949,81 @@ form:has(> .event-form) {
     order: 2;
   }
 }
+
+/* The camera and, while waiting for an adult's card, what to scan: over the camera on a phone, so it is plain the
+   camera is still reading, and beside it on a wide screen. */
+.scan-stage {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.scan-stage > .scanner,
+.scan-stage > .result.leaving {
+  grid-area: 1 / 1;
+}
+.scan-stage > .camera-pick {
+  grid-area: 2 / 1;
+}
+.scan-stage > .result.leaving {
+  z-index: 1;
+  display: grid;
+  align-content: center;
+  gap: 8px;
+}
+.picker-name {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 8px 16px;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 0.35);
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: left;
+}
+.picker-name .hint {
+  color: inherit;
+  font-weight: 400;
+  opacity: 0.75;
+}
+@media (max-width: 899px) {
+  .scan-stage > .result.leaving {
+    align-self: stretch;
+    padding: 16px;
+    background: color-mix(in srgb, var(--amber) 72%, transparent);
+  }
+  /* As tall as what is over it, so the camera shows behind all of it. */
+  .scan-stage.waiting > .scanner {
+    align-self: stretch;
+    aspect-ratio: auto;
+    min-height: 20rem;
+  }
+  .scan-stage > .result.leaving .result-title {
+    font-size: 1.3rem;
+  }
+  .scan-stage > .result.leaving p {
+    margin: 0;
+    font-size: 0.95rem;
+  }
+}
+@media (min-width: 900px) {
+  .kiosk:has(.scan-stage.waiting) {
+    max-width: 72rem;
+  }
+  .scan-stage.waiting {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  /* The same height as the camera beside it. */
+  .scan-stage.waiting > .result.leaving {
+    grid-area: 1 / 1;
+    align-self: stretch;
+  }
+  .scan-stage.waiting > .scanner {
+    grid-area: 1 / 2;
+  }
+  .scan-stage.waiting > .camera-pick {
+    grid-area: 2 / 2;
+  }
+}

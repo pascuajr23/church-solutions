@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router';
 import { ApiError, call, queryClient, useAction, useApi } from '../api';
 import { CameraIcon, SearchIcon } from '../components/icons';
 import { Scanner } from '../components/Scanner';
+import { useEdgeColor } from '../components/edgeColor';
 import { Banner, Dialog, Loaded, Reason } from '../components/ui';
 import { dateOf, dateTime, fieldText, time } from '../lib';
 import { StreakNote } from '../components/Streak';
@@ -66,15 +67,8 @@ function refusal(e: ApiError, scan: Scan, key: string): Result {
     streak,
   } = e.problem;
   const serving = volunteerRole ? ` · serving as ${volunteerRole}` : '';
-  // A child scanned again while still inside is leaving: the next scan is the adult taking them.
-  if (e.code === 'DUPLICATE_CHECKIN' && inRoom && attendeeId)
-    return {
-      tone: 'warn',
-      title: 'Checking out',
-      name,
-      leave: { childId: attendeeId, name: name ?? 'them' },
-    };
-  // The same card twice in a row is a double scan, not someone leaving.
+  // The same card twice in a row is a double scan, not someone leaving: the camera reads a card held up again
+  // as soon as a result clears, and a child's card must not start their check-out.
   if (
     e.code === 'DUPLICATE_CHECKIN' &&
     checkedInAt &&
@@ -87,6 +81,14 @@ function refusal(e: ApiError, scan: Scan, key: string): Result {
       name,
       detail: `Checked in ${dateTime(checkedInAt)}`,
       streak,
+    };
+  // A child scanned again while still inside is leaving: the next scan is the adult taking them.
+  if (e.code === 'DUPLICATE_CHECKIN' && inRoom && attendeeId)
+    return {
+      tone: 'warn',
+      title: 'Checking out',
+      name,
+      leave: { childId: attendeeId, name: name ?? 'them' },
     };
   if (e.code === 'DUPLICATE_CHECKIN')
     return {
@@ -127,6 +129,8 @@ function Kiosk({ event }: { event: ChurchEvent }) {
   const [unsent, setUnsent] = useState<{ name: string; title: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
+  const resultBox = useRef<HTMLDivElement>(null);
+  useEdgeColor(resultBox, result?.tone);
   const [asking, setAsking] = useState<Result | null>(null);
   /** Checking a child out: the next scan is the adult taking them. */
   const [leaving, setLeaving] = useState<Result['leave'] | null>(null);
@@ -317,15 +321,20 @@ function Kiosk({ event }: { event: ChurchEvent }) {
 
   // A USB scanner types fast and ends with Enter. Caught here too, so it works while the camera is showing.
   const onUsbScan = useRef<(credential: string) => void>(() => {});
-  onUsbScan.current = (credential: string) => {
-    if (result?.undo) setResult(null);
-    if ((!result || result.undo) && !asking)
-      void (approving
-        ? approve(credential)
-        : leaving
-          ? checkOut(credential)
-          : send({ method: credential.startsWith('CHV1:') ? 'qr' : 'barcode', credential }));
+  onUsbScan.current = (credential: string) =>
+    scanned(credential, credential.startsWith('CHV1:') ? 'qr' : 'barcode');
+  // A new scan replaces the result showing, so the next person never waits for it to clear.
+  // Only a scan that did not send stays, until it is retried, so it is not lost.
+  const scanned = (credential: string, method: 'qr' | 'barcode') => {
+    if (asking || result?.retry) return;
+    setResult(null);
+    void (approving ? approve(credential) : leaving ? checkOut(credential) : send({ method, credential }));
   };
+  // Each time a result clears, the camera reads the card in front of it again, even the same one.
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (!result) setRound((n) => n + 1);
+  }, [result]);
   useEffect(() => {
     let typed = '';
     let last = 0;
@@ -415,84 +424,78 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         </div>
       )}
 
-      {leaving && !approving && (
-        <div className="result warn leaving" role="status">
-          <p className="result-title">Checking out {leaving.name}</p>
-          <p>
-            Now scan the ID card of the parent, guardian or an adult they authorized, such as an older
-            sibling.
-          </p>
-          {byName && (
+      {/* While waiting for an adult's card, what to scan sits over the camera on a phone and beside it on a wide screen. */}
+      <div className={leaving || approving ? 'scan-stage waiting' : 'scan-stage'}>
+        {leaving && !approving && (
+          <div className="result warn leaving" role="status">
+            <p className="result-title">Checking out {leaving.name}</p>
+            <p>
+              Now scan the ID card of the parent, guardian or an adult they authorized, such as an older
+              sibling.
+            </p>
             <Pickers
               eventId={event.id}
               childId={leaving.childId}
               busy={busy}
-              onPick={(adultId) => void checkOutTo({ adultId })}
+              onPick={byName ? (adultId) => void checkOutTo({ adultId }) : undefined}
             />
-          )}
-          <div className="actions">
-            <button onClick={() => setLeaving(null)}>Cancel</button>
-            <button
-              className="link quiet"
-              onClick={() =>
-                setApproving({
-                  what: `${leaving.name} leaves with nobody scanned`,
-                  run: (approvedBy, overrideReason) => checkOutTo({ approvedBy, overrideReason }),
-                })
-              }
-            >
-              Override…
-            </button>
-          </div>
-        </div>
-      )}
-      {approving && (
-        <div className="result warn leaving" role="status">
-          <p className="result-title">Override</p>
-          <p>{approving.what}</p>
-          <label className="override-reason">
-            Reason
-            <input
-              value={why}
-              maxLength={300}
-              onChange={(e) => setWhy(e.target.value)}
-              placeholder="Why it is allowed"
-            />
-          </label>
-          {may('attendance.override') ? null : (
-            <p>Then a ministry head, pastor or admin scans their own ID card here.</p>
-          )}
-          <div className="actions">
-            {may('attendance.override') && (
-              <button className="primary" disabled={!why.trim() || busy} onClick={() => finish(undefined)}>
-                Allow
+            <div className="actions">
+              <button onClick={() => setLeaving(null)}>Cancel</button>
+              <button
+                className="link quiet"
+                onClick={() =>
+                  setApproving({
+                    what: `${leaving.name} leaves with nobody scanned`,
+                    run: (approvedBy, overrideReason) => checkOutTo({ approvedBy, overrideReason }),
+                  })
+                }
+              >
+                Override…
               </button>
-            )}
-            <button
-              onClick={() => {
-                setApproving(null);
-                setWhy('');
-              }}
-            >
-              Cancel
-            </button>
+            </div>
           </div>
-        </div>
-      )}
-      {(mode === 'camera' || leaving || approving) && (
-        <Scanner
-          unavailable="The camera is not available. Allow camera access in your browser, or use a USB barcode scanner."
-          onScan={(credential, isQr) =>
-            !result &&
-            !asking &&
-            void (approving
-              ? approve(credential)
-              : leaving
-                ? checkOut(credential)
-                : send({ method: isQr ? 'qr' : 'barcode', credential }))
-          }
-        />
-      )}
+        )}
+        {approving && (
+          <div className="result warn leaving" role="status">
+            <p className="result-title">Override</p>
+            <p>{approving.what}</p>
+            <label className="override-reason">
+              Reason
+              <input
+                value={why}
+                maxLength={300}
+                onChange={(e) => setWhy(e.target.value)}
+                placeholder="Why it is allowed"
+              />
+            </label>
+            {may('attendance.override') ? null : (
+              <p>Then a ministry head, pastor or admin scans their own ID card here.</p>
+            )}
+            <div className="actions">
+              {may('attendance.override') && (
+                <button className="primary" disabled={!why.trim() || busy} onClick={() => finish(undefined)}>
+                  Allow
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  setApproving(null);
+                  setWhy('');
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+        {(mode === 'camera' || leaving || approving) && (
+          <Scanner
+            unavailable="The camera is not available. Allow camera access in your browser, or use a USB barcode scanner."
+            fresh={round}
+            onScan={(credential, isQr) => scanned(credential, isQr ? 'qr' : 'barcode')}
+          />
+        )}
+      </div>
 
       {mode === 'search' && !leaving && (
         <NameSearch
@@ -544,7 +547,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
       )}
       <div aria-live="assertive">
         {result && (
-          <div className={`result ${result.tone}`}>
+          <div ref={resultBox} className={`result ${result.tone}`}>
             <span className="result-icon" aria-hidden="true">
               {{ good: '✓', warn: '!', bad: '✕' }[result.tone]}
             </span>
@@ -749,7 +752,8 @@ function Pickers({
   eventId: string;
   childId: string;
   busy: boolean;
-  onPick: (adultId: string) => void;
+  /** Only for staff trusted to check out by name; everyone else sees the names as a hint of whose card to expect. */
+  onPick?: (adultId: string) => void;
 }) {
   const list = useApi<{ id: string; name: string; relation: string }[]>('nxtgenPickers', {
     id: eventId,
@@ -760,13 +764,23 @@ function Pickers({
       {(adults) =>
         adults.length ? (
           <>
-            <p>No card? Choose who is taking them, after checking who they are:</p>
+            <p>
+              {onPick
+                ? 'No card? Choose who is taking them, after checking who they are:'
+                : 'Who may take them:'}
+            </p>
             <ul className="pickers">
               {adults.map((a) => (
                 <li key={a.id}>
-                  <button disabled={busy} onClick={() => onPick(a.id)}>
-                    {a.name} <span className="hint">{a.relation}</span>
-                  </button>
+                  {onPick ? (
+                    <button disabled={busy} onClick={() => onPick(a.id)}>
+                      {a.name} <span className="hint">{a.relation}</span>
+                    </button>
+                  ) : (
+                    <span className="picker-name">
+                      {a.name} <span className="hint">{a.relation}</span>
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

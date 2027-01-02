@@ -1667,8 +1667,10 @@ export const routes = {
   nxtgenPickers: {
     method: 'GET',
     path: '/events/:id/nxtgen/pickers/:childId',
-    summary: 'Who may take a child home, to choose by name when their card cannot be scanned',
-    access: 'checkin.by_name',
+    // Staff at the scanner see the names as a hint of whose card to expect; only checkin.by_name may choose one.
+    summary:
+      'Who may take a child home, shown while they are scanned out and chosen by name when a card cannot be scanned',
+    access: ['nxtgen.checkin', 'checkin.perform', 'checkin.by_name'],
     eventScoped: true,
   },
   nxtgenPickUp: {

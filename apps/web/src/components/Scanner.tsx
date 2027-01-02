@@ -28,15 +28,19 @@ export function Scanner({
   onScan,
   unavailable = 'The camera is not available. Allow camera access in your browser, or type the ID.',
   facing = 'environment',
+  fresh,
 }: {
   onScan: (text: string, isQr: boolean) => void;
   unavailable?: string;
   /** user: the screen's own camera, for a tablet or laptop people scan themselves at. */
   facing?: 'environment' | 'user';
+  /** When this changes, the card last read counts as new: the same card held up after a result reads again at once. */
+  fresh?: unknown;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const [problem, setProblem] = useState(false);
   const latest = useRef(onScan);
+  const last = useRef({ text: '', at: 0 });
   latest.current = onScan;
   // A laptop's webcam faces the user and a phone has several, so the chosen one is remembered on this device.
   const [cameras, setCameras] = useState<{ id: string; label: string }[]>([]);
@@ -45,7 +49,6 @@ export function Scanner({
   useEffect(() => {
     let stopped = false;
     let stream: MediaStream | undefined;
-    const last = { text: '', at: 0 };
     setProblem(false);
     void (async () => {
       const read = detector();
@@ -84,8 +87,9 @@ export function Scanner({
       });
       const found = (text: string, format: string) => {
         const now = Date.now();
-        if (text === last.text && now - last.at < 3000) return void (last.at = now);
-        Object.assign(last, { text, at: now });
+        const seen = last.current;
+        if (text === seen.text && now - seen.at < 3000) return void (seen.at = now);
+        Object.assign(seen, { text, at: now });
         latest.current(text, format === 'qr_code');
       };
       await scan(view, await read, () => stopped, found, exposure(track));
@@ -95,6 +99,7 @@ export function Scanner({
       stream?.getTracks().forEach((t) => t.stop());
     };
   }, [camera, facing]);
+  useEffect(() => void Object.assign(last.current, { text: '', at: 0 }), [fresh]);
 
   return problem ? (
     <p className="field-error" role="alert">
