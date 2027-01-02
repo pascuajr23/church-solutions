@@ -1,4 +1,26 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+
+type Detector = { detect: (image: CanvasImageSource) => Promise<{ rawValue: string; format: string }[]> };
+
+let reader: Promise<Detector> | undefined;
+/**
+ * zxing-cpp in WebAssembly, on every device alike: iPhones have no barcode reader of their own,
+ * and it reads worn, tilted or far codes that the older JavaScript reader missed. Served from this site.
+ */
+function detector() {
+  return (reader ??= (async () => {
+    const [{ BarcodeDetector, prepareZXingModule }, { default: wasm }] = await Promise.all([
+      import('barcode-detector/ponyfill'),
+      import('zxing-wasm/reader/zxing_reader.wasm?url'),
+    ]);
+    prepareZXingModule({
+      overrides: {
+        locateFile: (path: string, prefix: string) => (path.endsWith('.wasm') ? wasm : prefix + path),
+      },
+    });
+    return new BarcodeDetector({ formats: ['qr_code', 'code_128'] }) as Detector;
+  })());
+}
 
 /** Reads QR and Code 128 with the camera. The same code is ignored for 3 seconds, so one card gives one scan. */
 export function Scanner({
@@ -11,87 +33,67 @@ export function Scanner({
   /** user: the screen's own camera, for a tablet or laptop people scan themselves at. */
   facing?: 'environment' | 'user';
 }) {
-  const id = 'scan' + useId().replace(/\W/g, '');
+  const video = useRef<HTMLVideoElement>(null);
   const [problem, setProblem] = useState(false);
   const latest = useRef(onScan);
   latest.current = onScan;
   // A laptop's webcam faces the user and a phone has several, so the chosen one is remembered on this device.
   const [cameras, setCameras] = useState<{ id: string; label: string }[]>([]);
   const [camera, setCamera] = useState(() => localStorage.getItem('camera') ?? '');
-  const prevStop = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     let stopped = false;
-    let stop: () => Promise<unknown> = () => Promise.resolve();
+    let stream: MediaStream | undefined;
     const last = { text: '', at: 0 };
     setProblem(false);
     void (async () => {
-      // Wait for any previous camera stream to close before opening the next one.
-      await prevStop.current.catch(() => {});
-      if (stopped) return;
-      const { Html5Qrcode, Html5QrcodeSupportedFormats: Formats } = await import('html5-qrcode');
-      if (stopped) return;
-      const reader = new Html5Qrcode(id, {
-        formatsToSupport: [Formats.QR_CODE, Formats.CODE_128],
-        verbose: false,
-        // The phone's own barcode reader where it has one (most Android phones): faster, and fine in dim rooms.
-        experimentalFeatures: { useBarCodeDetectorIfSupported: true },
-      });
-      const handle = (text: string, isQr: boolean) => {
-        const now = Date.now();
-        if (text === last.text && now - last.at < 3000) return void (last.at = now);
-        Object.assign(last, { text, at: now });
-        latest.current(text, isQr);
-      };
-      const running = reader.start(
-        camera ? { deviceId: { exact: camera } } : { facingMode: facing },
-        {
-          fps: 10,
-          // Square: it fits a phone screen below the header, whichever way the camera's picture comes.
-          aspectRatio: 1,
-          // HD where the camera has it: a card held at arm's length from a webcam needs the pixels.
-          videoConstraints: {
+      const read = detector();
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          // HD where the camera has it: a card held far from a webcam still has the pixels.
+          video: {
             ...(camera ? { deviceId: { exact: camera } } : { facingMode: facing }),
             width: { ideal: 1920 },
             height: { ideal: 1080 },
           },
-          qrbox: (w: number, h: number) => ({ width: Math.floor(w * 0.85), height: Math.floor(h * 0.7) }),
-        },
-        (text, result) => handle(text, result.result.format?.format === Formats.QR_CODE),
-        undefined,
-      );
-      stop = () => running.then(() => reader.stop()).catch(() => {});
-      if (stopped) {
-        prevStop.current = stop();
-        return;
-      }
-      try {
-        await running;
+        });
       } catch (error) {
-        // A remembered camera can be gone, or get a new ID after an update: start again with the back camera.
+        // A remembered camera can be gone, or get a new ID after an update: start again with the default one.
         if (camera && !stopped) {
           localStorage.removeItem('camera');
           return setCamera('');
         }
         throw error;
       }
-      const video = document.querySelector<HTMLVideoElement>(`#${id} video`);
-      if (video) void sharpScan(video, () => stopped, handle, Formats);
+      if (stopped) return stream.getTracks().forEach((t) => t.stop());
+      const view = video.current!;
+      view.srcObject = stream;
+      await view.play();
+      const track = stream.getVideoTracks()[0];
+      tune(track);
       // Only listed, never opened: asking for a camera again here cuts the picture off on iPhones and many Android phones.
-      // Their names are readable now that access is given.
-      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
-      if (!stopped)
-        setCameras(
-          devices
-            .filter((d) => d.kind === 'videoinput' && d.deviceId)
-            .map((d) => ({ id: d.deviceId, label: d.label })),
-        );
+      void navigator.mediaDevices.enumerateDevices().then((devices) => {
+        if (!stopped)
+          setCameras(
+            devices
+              .filter((d) => d.kind === 'videoinput' && d.deviceId)
+              .map((d) => ({ id: d.deviceId, label: d.label })),
+          );
+      });
+      const found = (text: string, format: string) => {
+        const now = Date.now();
+        if (text === last.text && now - last.at < 3000) return void (last.at = now);
+        Object.assign(last, { text, at: now });
+        latest.current(text, format === 'qr_code');
+      };
+      await scan(view, await read, () => stopped, found, exposure(track));
     })().catch(() => !stopped && setProblem(true));
     return () => {
       stopped = true;
-      prevStop.current = stop();
+      stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [id, camera, facing]);
+  }, [camera, facing]);
 
   return problem ? (
     <p className="field-error" role="alert">
@@ -100,7 +102,9 @@ export function Scanner({
   ) : (
     <>
       {/* The screen's own camera is shown mirrored, so a card moves the way the hand holding it does. */}
-      <div key={camera} id={id} className={facing === 'user' ? 'scanner mirror' : 'scanner'} />
+      <div className={facing === 'user' ? 'scanner mirror' : 'scanner'}>
+        <video ref={video} muted playsInline autoPlay />
+      </div>
       {cameras.length > 1 && (
         <label className="camera-pick">
           Camera
@@ -124,60 +128,75 @@ export function Scanner({
   );
 }
 
-type Formats = typeof import('html5-qrcode').Html5QrcodeSupportedFormats;
-const quiet = { log() {}, warn() {}, logError() {}, logErrors() {} };
+/**
+ * Reads every new frame of the square the screen shows: first small, which is quick and enough for a card held near;
+ * when that finds nothing, the same square at full size, for a card held far.
+ */
+async function scan(
+  view: HTMLVideoElement,
+  read: Detector,
+  stopped: () => boolean,
+  found: (text: string, format: string) => void,
+  light: (g: CanvasRenderingContext2D, size: number) => void,
+) {
+  const small = document.createElement('canvas');
+  const large = document.createElement('canvas');
+  const gs = small.getContext('2d', { willReadFrequently: true })!;
+  const gl = large.getContext('2d', { willReadFrequently: true })!;
+  small.width = small.height = 480;
+  let frames = 0;
+  while (!stopped()) {
+    await nextFrame(view);
+    const { videoWidth: w, videoHeight: h } = view;
+    if (!w || !h) continue;
+    const side = Math.min(w, h);
+    const [x, y] = [(w - side) / 2, (h - side) / 2];
+    gs.drawImage(view, x, y, side, side, 0, 0, 480, 480);
+    let codes = await read.detect(small).catch(() => []);
+    if (!codes.length && side > 480) {
+      large.width = large.height = Math.min(side, 1280);
+      gl.drawImage(view, x, y, side, side, 0, 0, large.width, large.width);
+      codes = await read.detect(large).catch(() => []);
+    }
+    if (codes[0]) found(codes[0].rawValue, codes[0].format);
+    else if (++frames % 5 === 0) light(gs, 480);
+  }
+}
+
+/** The next frame the camera sends, or a short wait where the browser cannot tell. */
+function nextFrame(view: HTMLVideoElement) {
+  return new Promise<unknown>((done) =>
+    'requestVideoFrameCallback' in view ? view.requestVideoFrameCallback(done) : setTimeout(done, 30),
+  );
+}
+
+type Caps = Record<string, unknown>;
+const capsOf = (track: MediaStreamTrack) => (track.getCapabilities?.() ?? {}) as Caps;
+const set = (track: MediaStreamTrack, key: string, value: unknown) =>
+  void track.applyConstraints({ advanced: [{ [key]: value } as MediaTrackConstraintSet] }).catch(() => {});
+
+/** Keeps refocusing, where the camera can, so a card brought near or taken far is sharp again. */
+function tune(track: MediaStreamTrack) {
+  if ((capsOf(track).focusMode as string[] | undefined)?.includes('continuous'))
+    set(track, 'focusMode', 'continuous');
+}
 
 /**
- * A second reader beside the library's own, which only reads a screen-sized copy of the picture.
- * This one reads the middle of the camera's full picture, so a small or far card still has the pixels,
- * and keeps the camera focused and its exposure fitted to a white card.
+ * A white card filling the picture washes it out: steps the exposure down, and back up in a dim room.
+ * Where the camera lets it be set (most Android phones, some webcams in Chrome), else its brightness.
  */
-async function sharpScan(
-  video: HTMLVideoElement,
-  stopped: () => boolean,
-  handle: (text: string, isQr: boolean) => void,
-  Formats: Formats,
-) {
-  const { Html5QrcodeShim } = await import('html5-qrcode/esm/code-decoder.js');
-  const decoder = new Html5QrcodeShim([Formats.QR_CODE, Formats.CODE_128], true, false, quiet);
-  const track = (video.srcObject as MediaStream | null)?.getVideoTracks()[0];
-  const caps = (track?.getCapabilities?.() ?? {}) as Record<string, unknown>;
-  if ((caps.focusMode as string[] | undefined)?.includes('continuous'))
-    void track!
-      .applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] })
-      .catch(() => {});
-  // Exposure where the camera lets it be set (most Android phones, some webcams in Chrome), else brightness.
-  const key = ['exposureCompensation', 'brightness'].find((k) => caps[k]) as string | undefined;
-  const range = key && (caps[key] as { min: number; max: number; step?: number });
-  let level = key ? ((track!.getSettings() as Record<string, number>)[key] ?? 0) : 0;
-  const canvas = document.createElement('canvas');
-  const g = canvas.getContext('2d', { willReadFrequently: true })!;
-  while (!stopped()) {
-    await new Promise((done) => setTimeout(done, 100));
-    const { videoWidth: w, videoHeight: h } = video;
-    if (!w || !h) continue;
-    // The middle square at full resolution, at most 1000 pixels, so phones without a native reader keep up.
-    const side = Math.min(w, h);
-    const size = Math.min(side, 1000);
-    canvas.width = canvas.height = size;
-    g.drawImage(video, (w - side) / 2, (h - side) / 2, side, side, 0, 0, size, size);
-    const found = await decoder.decodeAsync(canvas).catch(() => null);
-    if (found) {
-      handle(found.text, found.format?.format === Formats.QR_CODE);
-      continue;
-    }
-    if (!range) continue;
+function exposure(track: MediaStreamTrack) {
+  const caps = capsOf(track);
+  const key = ['exposureCompensation', 'brightness'].find((k) => caps[k]);
+  if (!key) return () => {};
+  const range = caps[key] as { min: number; max: number; step?: number };
+  let level = (track.getSettings() as Record<string, number>)[key] ?? 0;
+  return (g: CanvasRenderingContext2D, size: number) => {
     const light = brightness(g.getImageData(size / 4, size / 4, size / 2, size / 2).data);
-    // A white card fills the middle and washes out: step the exposure down; step back up in a dim room.
     const step = (range.step || (range.max - range.min) / 20) * (light > 200 ? -1 : light < 70 ? 1 : 0);
     const next = Math.min(range.max, Math.max(range.min, level + step));
-    if (next !== level) {
-      level = next;
-      void track!
-        .applyConstraints({ advanced: [{ [key!]: next } as MediaTrackConstraintSet] })
-        .catch(() => {});
-    }
-  }
+    if (next !== level) set(track, key, (level = next));
+  };
 }
 
 /** Average light of RGBA pixels, 0 to 255, from every 16th pixel. */
@@ -191,16 +210,8 @@ export function brightness(pixels: Uint8ClampedArray) {
 
 /** Finds the QR code in a photo or screenshot, without sending the picture anywhere. Null when there is none. */
 export async function readPicture(file: File): Promise<string | null> {
-  const { Html5Qrcode, Html5QrcodeSupportedFormats: Formats } = await import('html5-qrcode');
-  const photo = await createImageBitmap(file);
-  // The library draws into an element of the page, so it gets one that nobody sees.
-  const holder = Object.assign(document.createElement('div'), {
-    id: `read-picture-${crypto.randomUUID()}`,
-    hidden: true,
-  });
-  document.body.append(holder);
+  const [read, photo] = await Promise.all([detector(), createImageBitmap(file)]);
   try {
-    const reader = new Html5Qrcode(holder.id, { formatsToSupport: [Formats.QR_CODE], verbose: false });
     // A code can be too small in one size and too noisy in another.
     for (const longest of [1000, 1800, 600, 2800]) {
       const scale = Math.min(1, longest / Math.max(photo.width, photo.height));
@@ -213,13 +224,11 @@ export async function readPicture(file: File): Promise<string | null> {
       g.fillStyle = '#fff';
       g.fillRect(0, 0, canvas.width, canvas.height);
       g.drawImage(photo, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
-      const text = blob && (await reader.scanFile(new File([blob], 'id.png'), false).catch(() => null));
-      if (text) return text;
+      const qr = (await read.detect(canvas).catch(() => [])).find((c) => c.format === 'qr_code');
+      if (qr) return qr.rawValue;
     }
     return null;
   } finally {
-    holder.remove();
     photo.close();
   }
 }
