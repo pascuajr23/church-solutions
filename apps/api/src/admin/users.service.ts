@@ -9,7 +9,7 @@ import {
   type User,
 } from '@church/api-contract';
 import { AuthService } from '../auth/auth.service.js';
-import { branchOf, limitColumns, limitJson } from '../lib/access.js';
+import { branchOf, limitColumns, limitJson, limitKinds } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { hashToken } from '../lib/crypto.js';
@@ -63,7 +63,11 @@ export class UsersService {
         [roleId],
       );
       assertHolds(ctx, ['user.manage', ...granted.map((g) => g.permission)], branchId);
-      if (limit && !granted.some((g) => (LIMITS[limit.kind] as readonly Permission[]).includes(g.permission)))
+      const kinds = limitKinds(limit);
+      if (
+        kinds.length &&
+        !granted.some((g) => kinds.every((k) => (LIMITS[k] as readonly Permission[]).includes(g.permission)))
+      )
         throw new AppError('VALIDATION_FAILED', { title: 'That role cannot be limited that way.' });
     }
     const limits = await Promise.all(roles.map((r) => limitColumns(q, r.limit, r.branchId)));
@@ -125,7 +129,8 @@ export class UsersService {
       throw new AppError('VALIDATION_FAILED', {
         fields: { permission: 'Choose a permission from the list.' },
       });
-    if (body.limit && !(LIMITS[body.limit.kind] as readonly Permission[]).includes(permission))
+    const kinds = limitKinds(body.limit);
+    if (kinds.length && !kinds.every((k) => (LIMITS[k] as readonly Permission[]).includes(permission)))
       throw new AppError('VALIDATION_FAILED', { title: 'That permission cannot be limited that way.' });
     assertHolds(ctx, ['user.manage', permission], body.branchId);
     return this.db.tx(async (q) => {
@@ -240,7 +245,7 @@ export class UsersService {
       await audit(q, ctx, 'user.reset_link_issued', 'user', id);
       return { email: target.email, fullName: target.fullName, token: await this.auth.createLink(q, id) };
     });
-    const emailed = await sendLink(email, fullName, token);
+    const emailed = await sendLink(email, fullName, token, '3 days', true);
     if (emailed) await this.db.tx((q) => audit(q, ctx, 'user.link_emailed', 'user', id));
     return { id, token, emailed };
   }

@@ -73,6 +73,22 @@ export class AttendanceController {
     return this.attendance.list(id);
   }
 
+  @Route('listHeadcounts')
+  headcounts(@Param('id') id: string) {
+    return this.attendance.headcounts(id);
+  }
+
+  @Route('saveHeadcount')
+  async saveHeadcount(
+    @Context() ctx: Ctx,
+    @Param('id') id: string,
+    @Param('sessionId') sessionId: string,
+    @Body() body: Parsed<'headcount'>,
+  ) {
+    await this.attendance.saveHeadcount(ctx, id, sessionId, body);
+    return {};
+  }
+
   @Route('phoneCheckInCode')
   phoneCode(@Param('id') id: string) {
     return this.attendance.phoneLink(id);

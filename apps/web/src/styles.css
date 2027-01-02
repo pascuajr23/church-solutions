@@ -718,7 +718,8 @@ dd {
 .popover > p {
   padding: 0.5rem 1rem;
 }
-.account > button {
+.account > button,
+.actions-menu > button {
   width: 46px;
   height: 46px;
   min-height: 0;
@@ -726,11 +727,13 @@ dd {
   background: var(--stone);
   border-color: transparent;
 }
-.account > button[aria-expanded='true'] {
+.account > button[aria-expanded='true'],
+.actions-menu > button[aria-expanded='true'] {
   color: var(--on-ink);
   background: var(--ink);
 }
-.account .popover {
+.account .popover,
+.actions-menu .popover {
   left: auto;
   right: 0;
 }
@@ -750,9 +753,19 @@ dd {
   right: 0;
   width: min(24rem, calc(100vw - 2rem));
 }
+.debug-menu > button svg {
+  display: none;
+}
+/* On a phone only the icon, like the rest of the bar; the button's label still says Debug menu. */
 @media (max-width: 767px) {
   .debug-menu > button {
     padding: 0 0.5rem;
+  }
+  .debug-menu > button svg {
+    display: block;
+  }
+  .debug-menu .debug-label {
+    display: none;
   }
 }
 .debug-body {
@@ -2843,6 +2856,10 @@ button.link.quiet {
   width: 100%;
   max-width: 32rem;
 }
+/* Wide enough for the new ID and its QR code side by side. */
+.self-welcome {
+  max-width: 60rem;
+}
 .self-start {
   padding: clamp(2rem, 5vw, 3rem) clamp(1.5rem, 4vw, 2.5rem);
   background: var(--card);
@@ -2948,11 +2965,6 @@ button.link.quiet {
 .self-new select {
   min-height: 56px;
   font-size: 1.1rem;
-}
-.self-new fieldset:not(.choices) {
-  border: 0;
-  padding: 0;
-  margin: 0;
 }
 .self-new button.primary.big {
   width: 100%;
@@ -3444,4 +3456,57 @@ dialog.phone-qr img {
 /* Once the ID is shown, it takes the page's full width so the card and the phone box sit side by side. */
 .public .public-grid:has(.new-id) {
   grid-template-columns: 1fr;
+}
+
+.streak {
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+.self-streak {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 16px 24px;
+}
+.self-streak-count {
+  font-family: var(--display);
+  font-size: clamp(4rem, 16vw, 8rem);
+  line-height: 1;
+  font-weight: 800;
+  animation: streak-pop 600ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.self-streak strong {
+  font-size: 1.6rem;
+}
+@keyframes streak-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+.self-streak.tier-2 .self-streak-count {
+  font-size: clamp(5rem, 20vw, 10rem);
+}
+.self-streak.tier-3 .self-streak-count {
+  font-size: clamp(6rem, 24vw, 12rem);
+  animation:
+    streak-pop 600ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    streak-glow 1.6s ease-in-out 600ms infinite alternate;
+}
+@keyframes streak-glow {
+  to {
+    transform: scale(1.08);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .self-streak .self-streak-count {
+    animation: none;
+  }
+}
+
+.new-id-digital .share-card {
+  justify-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
 }

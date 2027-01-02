@@ -172,6 +172,8 @@ export class VolunteersService {
     return this.db.query<Volunteer>(
       `SELECT v.session_id, v.attendee_id, a.church_id, a.first_name || ' ' || a.last_name AS display_name, v.role, v.answer,
          EXISTS (SELECT 1 FROM users u WHERE u.attendee_id = a.id AND u.status = 'active') AS has_account,
+         CASE WHEN e.checkin THEN EXISTS (SELECT 1 FROM attendance_records r
+           WHERE r.session_id = v.session_id AND r.attendee_id = v.attendee_id AND r.status = 'valid') END AS checked_in,
          ${lastDgroup('a')} AS last_dgroup_at, ${dgroupLate('a')} AS dgroup_late,
          (SELECT b.name FROM branches b WHERE b.id = a.branch_id AND NOT EXISTS (
            SELECT 1 FROM branch_tree t WHERE t.ancestor_id = e.branch_id AND t.descendant_id = b.id)) AS other_satellite

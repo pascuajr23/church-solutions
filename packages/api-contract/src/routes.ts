@@ -1256,6 +1256,22 @@ export const routes = {
     access: ['event.manage', 'report.export'],
     eventScoped: true,
   },
+  listHeadcounts: {
+    method: 'GET',
+    path: '/events/:id/headcounts',
+    summary: 'Head counts written down by hand, for events without check-in',
+    access: ['event.manage', 'checkin.perform', 'report.view'],
+    eventScoped: true,
+  },
+  saveHeadcount: {
+    method: 'PUT',
+    path: '/events/:id/sessions/:sessionId/headcount',
+    summary: 'Write down how many came to one date: men, women, first-timers and new believers',
+    access: ['event.manage', 'checkin.perform'],
+    eventScoped: true,
+    body: 'headcount',
+    errors: ['NOT_FOUND', 'VALIDATION_FAILED', 'INVALID_TRANSITION'],
+  },
   voidAttendance: {
     method: 'POST',
     path: '/events/:id/attendance/:attendanceId/void',
@@ -1276,7 +1292,7 @@ export const routes = {
   reportDates: {
     method: 'GET',
     path: '/events/:id/reports/dates',
-    summary: 'The dates that have anyone checked in or serving, newest first',
+    summary: 'The dates with anyone checked in, counted by hand or serving, newest first',
     access: 'report.view',
     eventScoped: true,
   },

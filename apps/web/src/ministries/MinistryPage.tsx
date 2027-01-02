@@ -40,7 +40,7 @@ function Details({ ministry }: { ministry: Ministry }) {
         <h1>{ministry.name}</h1>
         <div className="actions">
           <button onClick={() => setMode('edit')}>Edit name and roles</button>
-          {can('ministry.manage') && <button onClick={() => setMode('delete')}>Delete</button>}
+          {ministry.deletable && <button onClick={() => setMode('delete')}>Delete</button>}
         </div>
       </div>
       <Loaded of={schedule}>

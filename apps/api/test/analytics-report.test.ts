@@ -38,6 +38,21 @@ before(async () => {
   await came(service.id, people[3]!, daysAgo(8));
   await came(service.id, people[4]!, daysAgo(15));
   await came(youth.id, people[2]!, daysAgo(35));
+  // Hand counts: a service nobody checked in to, two days ago, and a count lower than the check-ins, which adds nothing.
+  const counted = await w.event(w.admin, { name: 'Counted Service', branchId: delta });
+  await w.owner.query(`UPDATE events SET kind = 'service' WHERE id = $1`, [counted.id]);
+  await w.owner.query(
+    `UPDATE event_sessions SET starts_at = $2, ends_at = $2::timestamptz + interval '2 hours' WHERE event_id = $1`,
+    [counted.id, daysAgo(2)],
+  );
+  const handCount = (event: string, male: number, female: number, firstMale: number, firstFemale: number) =>
+    w.owner.query(
+      `INSERT INTO session_headcounts (session_id, event_id, male, female, first_timers_male, first_timers_female)
+       SELECT s.id, $1, $2, $3, $4, $5 FROM event_sessions s WHERE s.event_id = $1`,
+      [event, male, female, firstMale, firstFemale],
+    );
+  await handCount(counted.id, 50, 60, 3, 2);
+  await handCount(service.id, 1, 1, 0, 0);
 });
 after(() => w.close());
 
@@ -49,8 +64,9 @@ test('the report has Sunday services and every life stage, each with its latest 
   const services = data.groups.find((g) => g.name === 'Sunday services')!;
   assert.deepEqual(
     services.gatherings.map((g) => g.count),
-    [1, 1, 3],
+    [1, 1, 110, 3],
   );
+  assert.equal(services.gatherings[2]!.firstTimers, 5);
   // Elevate does not meet weekly here: its one gathering still shows, with its date.
   const elevate = data.groups.find((g) => g.name === 'Elevate')!;
   assert.equal(elevate.gatherings.length, 1);
@@ -59,6 +75,17 @@ test('the report has Sunday services and every life stage, each with its latest 
     daysAgo(35).toLocaleDateString('sv-SE', { timeZone: 'Asia/Manila' }),
   );
   assert.deepEqual(data.groups.find((g) => g.name === 'B1G')!.gatherings, []);
+});
+
+test('the Analytics page counts a hand count where it is higher than the check-ins', async () => {
+  const a = ok(await pastor.client.get('/analytics?months=1'));
+  // Five service check-ins, plus 110 counted by hand; the low count on the checked-in service adds nothing.
+  assert.equal(a.satellites[0].attendance, 115);
+  assert.equal(
+    a.weekly.reduce((n: number, x: { attendance: number }) => n + x.attendance, 0),
+    115,
+  );
+  assert.ok(a.satellites[0].firstTimers >= 5);
 });
 
 test('a pastor lists, downloads and emails only their own satellite’s report', async () => {

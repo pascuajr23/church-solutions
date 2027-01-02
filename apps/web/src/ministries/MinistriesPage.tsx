@@ -4,13 +4,13 @@ import { Link, useNavigate } from 'react-router';
 import { useAction, useApi } from '../api';
 import { CardBones, Dialog, Field, Loaded } from '../components/ui';
 import { fieldText } from '../lib';
-import { useCan } from '../session';
+import { useMe } from '../session';
 
 const members = (n: number) => `${n} ${n === 1 ? 'member' : 'members'}`;
 
 /** The ministries of one satellite. */
 export function Ministries({ placeId }: { placeId: string }) {
-  const can = useCan();
+  const makes = useMe().places.some((p) => p.id === placeId && p.makesMinistries);
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
   return (
@@ -23,7 +23,7 @@ export function Ministries({ placeId }: { placeId: string }) {
             heads.
           </p>
         </div>
-        {can('ministry.manage') && (
+        {makes && (
           <button className="primary" onClick={() => setAdding(true)}>
             New ministry
           </button>

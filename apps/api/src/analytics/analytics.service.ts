@@ -14,14 +14,33 @@ const LOCAL = (col: string) => `(${col} AT TIME ZONE 'Asia/Manila')`;
 /** Events of the chosen life stage ($3), or every event. */
 const STAGE = `($3::uuid IS NULL OR e.life_stage_id = $3)`;
 /** Everyone's first check-in ever. A first-timer said so when signing up, and this was it. */
-const FIRSTS = `firsts AS (SELECT DISTINCT ON (t.attendee_id) t.attendee_id, t.checked_in_at, t.event_id
+const FIRSTS = `firsts AS (SELECT DISTINCT ON (t.attendee_id) t.attendee_id, t.checked_in_at, t.event_id, t.session_id
   FROM attendance_records t WHERE t.status = 'valid' ORDER BY t.attendee_id, t.checked_in_at)`;
+/**
+ * Hand counts, for services where not everyone checks in: what each counted session adds on top of its check-ins.
+ * A session counts the larger of the two, the way its event report does. Needs FIRSTS before it.
+ */
+const HAND = `hand AS (SELECT s.starts_at, e.branch_id, e.life_stage_id, e.kind,
+    GREATEST(0, h.male + h.female - (SELECT count(*) FROM attendance_records t
+      WHERE t.session_id = h.session_id AND t.status = 'valid'))::int AS extra,
+    GREATEST(0, h.first_timers_male + h.first_timers_female - (SELECT count(*) FROM firsts f JOIN attendees a ON a.id = f.attendee_id
+      WHERE f.session_id = h.session_id AND a.first_visit))::int AS extra_first
+  FROM session_headcounts h JOIN event_sessions s ON s.id = h.session_id JOIN events e ON e.id = h.event_id)`;
+const HANDS = (col: 'extra' | 'extra_first', where: string) =>
+  `(SELECT COALESCE(sum(${col}), 0)::int FROM hand e WHERE ${where})`;
 const FIRST_TIMER = `a.first_visit AND e.branch_id = ANY($1) AND ${STAGE}`;
 
-/** Who a satellite's report goes to: its pastors and administrators with an account. */
+/**
+ * Who a satellite's report goes to: its pastors and administrators with an account. A role limited to a ministry, life
+ * stage or location does not get the whole satellite's figures, nor does someone whose Analytics was taken away.
+ */
 const RECIPIENTS = `SELECT DISTINCT u.full_name AS name, u.email FROM users u
   JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
-  WHERE u.status = 'active' AND ur.branch_id = b.id AND r.name IN ('Pastor', 'Satellite Administrator')`;
+  WHERE u.status = 'active' AND ur.branch_id = b.id AND r.name IN ('Pastor', 'Satellite Administrator')
+    AND num_nonnulls(ur.ministry_id, ur.life_stage_id, ur.location_id) = 0
+    AND EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission = 'analytics.view')
+    AND NOT EXISTS (SELECT 1 FROM user_exceptions x JOIN branch_tree t ON t.ancestor_id = x.branch_id AND t.descendant_id = b.id
+      WHERE x.user_id = u.id AND x.permission = 'analytics.view' AND NOT x.allow)`;
 /** The Monday report goes out from this hour, Manila time. */
 const WEEKLY_HOUR = 8;
 
@@ -76,14 +95,16 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
       ),
       q<Analytics['weekly'][number]>(
         `WITH weeks AS (SELECT generate_series(date_trunc('week', ${LOCAL('$2::timestamptz')}), date_trunc('week', ${LOCAL('now()')}), interval '1 week')::date AS week),
-              ${FIRSTS}
+              ${FIRSTS}, ${HAND}
          SELECT to_char(w.week, 'YYYY-MM-DD') AS week,
            (SELECT count(*)::int FROM attendance_records t JOIN events e ON e.id = t.event_id WHERE t.status = 'valid'
-              AND e.branch_id = ANY($1) AND ${STAGE} AND date_trunc('week', ${LOCAL('t.checked_in_at')})::date = w.week) AS attendance,
+              AND e.branch_id = ANY($1) AND ${STAGE} AND date_trunc('week', ${LOCAL('t.checked_in_at')})::date = w.week)
+             + ${HANDS('extra', `e.branch_id = ANY($1) AND ${STAGE} AND date_trunc('week', ${LOCAL('e.starts_at')})::date = w.week`)} AS attendance,
            (SELECT count(*)::int FROM kid_checkins k JOIN events e ON e.id = k.event_id
               WHERE e.branch_id = ANY($1) AND ${STAGE} AND date_trunc('week', ${LOCAL('k.dropped_at')})::date = w.week) AS kids,
            (SELECT count(*)::int FROM firsts f JOIN attendees a ON a.id = f.attendee_id JOIN events e ON e.id = f.event_id
-              WHERE ${FIRST_TIMER} AND date_trunc('week', ${LOCAL('f.checked_in_at')})::date = w.week) AS first_timers,
+              WHERE ${FIRST_TIMER} AND date_trunc('week', ${LOCAL('f.checked_in_at')})::date = w.week)
+             + ${HANDS('extra_first', `e.branch_id = ANY($1) AND ${STAGE} AND date_trunc('week', ${LOCAL('e.starts_at')})::date = w.week`)} AS first_timers,
            (SELECT count(DISTINCT v.attendee_id)::int FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id
               JOIN events e ON e.id = s.event_id WHERE e.branch_id = ANY($1) AND ${STAGE} AND s.starts_at <= now()
               AND date_trunc('week', ${LOCAL('s.starts_at')})::date = w.week) AS volunteers
@@ -103,14 +124,16 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
         p,
       ),
       q<Analytics['satellites'][number]>(
-        `WITH ${FIRSTS}
+        `WITH ${FIRSTS}, ${HAND}
          SELECT b.name,
            (SELECT count(*)::int FROM attendees WHERE status = 'active' AND branch_id = b.id) AS people,
            (SELECT count(*)::int FROM attendees WHERE status = 'active' AND branch_id = b.id AND created_at >= $2) AS new_people,
            (SELECT count(*)::int FROM attendance_records t JOIN events e ON e.id = t.event_id
-              WHERE t.status = 'valid' AND e.branch_id = b.id AND ${STAGE} AND t.checked_in_at >= $2) AS attendance,
+              WHERE t.status = 'valid' AND e.branch_id = b.id AND ${STAGE} AND t.checked_in_at >= $2)
+             + ${HANDS('extra', `e.branch_id = b.id AND ${STAGE} AND e.starts_at >= $2`)} AS attendance,
            (SELECT count(*)::int FROM firsts f JOIN attendees a ON a.id = f.attendee_id JOIN events e ON e.id = f.event_id
-              WHERE a.first_visit AND e.branch_id = b.id AND ${STAGE} AND f.checked_in_at >= $2) AS first_timers,
+              WHERE a.first_visit AND e.branch_id = b.id AND ${STAGE} AND f.checked_in_at >= $2)
+             + ${HANDS('extra_first', `e.branch_id = b.id AND ${STAGE} AND e.starts_at >= $2`)} AS first_timers,
            (SELECT count(*)::int FROM dgroup_members m JOIN dgroups d ON d.id = m.dgroup_id WHERE d.branch_id = b.id) AS dgroup_members,
            (SELECT count(*)::int FROM glc_enrollments g JOIN glc_classes c ON c.id = g.class_id
               WHERE c.branch_id = b.id AND g.status = 'completed' AND g.completed_at >= $2) AS glc_completed
@@ -174,18 +197,21 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
       this.db.query<{ name: string }>('SELECT name FROM life_stages ORDER BY position, lower(name)'),
       // Adults check in, children are dropped off: both are attendance. A service with no life stage is a Sunday service.
       this.db.query<Gathering & { grp: string | null }>(
-        `WITH ${FIRSTS},
+        `WITH ${FIRSTS}, ${HAND},
          came AS (
-           SELECT e.life_stage_id, ${LOCAL('t.checked_in_at')}::date AS day,
-             (a.first_visit AND f.attendee_id IS NOT NULL) AS first_time
+           SELECT e.life_stage_id, ${LOCAL('t.checked_in_at')}::date AS day, 1 AS n,
+             (a.first_visit AND f.attendee_id IS NOT NULL)::int AS first_time
            FROM attendance_records t JOIN events e ON e.id = t.event_id JOIN attendees a ON a.id = t.attendee_id
            LEFT JOIN firsts f ON f.attendee_id = t.attendee_id AND f.event_id = t.event_id AND f.checked_in_at = t.checked_in_at
            WHERE t.status = 'valid' AND e.branch_id = $1 AND (e.life_stage_id IS NOT NULL OR e.kind = 'service')
            UNION ALL
-           SELECT e.life_stage_id, ${LOCAL('k.dropped_at')}::date, false
+           SELECT e.life_stage_id, ${LOCAL('k.dropped_at')}::date, 1, 0
            FROM kid_checkins k JOIN events e ON e.id = k.event_id
-           WHERE e.branch_id = $1 AND (e.life_stage_id IS NOT NULL OR e.kind = 'service')),
-         g AS (SELECT life_stage_id, day, count(*)::int AS count, count(*) FILTER (WHERE first_time)::int AS first_timers,
+           WHERE e.branch_id = $1 AND (e.life_stage_id IS NOT NULL OR e.kind = 'service')
+           UNION ALL
+           SELECT h.life_stage_id, ${LOCAL('h.starts_at')}::date, h.extra, h.extra_first
+           FROM hand h WHERE h.branch_id = $1 AND (h.life_stage_id IS NOT NULL OR h.kind = 'service') AND h.extra + h.extra_first > 0),
+         g AS (SELECT life_stage_id, day, sum(n)::int AS count, sum(first_time)::int AS first_timers,
                  row_number() OVER (PARTITION BY life_stage_id ORDER BY day DESC) AS n
                FROM came WHERE day <= ${LOCAL('$2::timestamptz')}::date GROUP BY 1, 2)
          SELECT l.name AS grp, to_char(g.day, 'YYYY-MM-DD') AS day, g.count, g.first_timers

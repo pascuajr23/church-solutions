@@ -739,18 +739,21 @@ form:has(> .event-form) {
   }
 }
 
+/* A panel on the overview; the legend sits inside it like any panel's heading. */
 .event-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-  margin: 0 0 16px;
-  padding: 0;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
   border: 0;
 }
 .event-options legend {
+  float: left;
   width: 100%;
-  margin-bottom: 8px;
-  font-weight: 600;
+  padding: 0;
+}
+.event-options legend h2 {
+  margin: 0;
 }
 .event-options label .hint {
   display: block;

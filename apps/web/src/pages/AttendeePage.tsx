@@ -8,15 +8,26 @@ import {
   BookIcon,
   CalendarIcon,
   CardIcon,
+  DownloadIcon,
+  EditIcon,
   GroupIcon,
   HeartIcon,
-  KeyIcon,
-  NoteIcon,
   HomeIcon,
+  KeyIcon,
+  MergeIcon,
+  MoreIcon,
+  MoveIcon,
+  NoteIcon,
+  PhoneIcon,
+  PrintIcon,
+  ScanIcon,
+  TagIcon,
+  TrashIcon,
 } from '../components/icons';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { type ApiError, call, queryClient, useAction, useApi } from '../api';
-import { CardButtons, CardWithActions, Window } from '../components/IdCard';
+import { CardWithActions, savePicture, ShareCard, Window } from '../components/IdCard';
+import { t } from '../strings';
 import { PersonFields } from '../components/PersonFields';
 import { PersonPicker } from '../components/PersonPicker';
 import { Banner, Bone, Dialog, ErrorBanner, Field, Loaded, Status, useShown } from '../components/ui';
@@ -27,20 +38,12 @@ import { AccountPanel } from './person/AccountPanel';
 import { DgroupPanel, useDgroupOf } from './person/DgroupPanel';
 import { EventsPanel } from './person/EventsPanel';
 import { GlcPanel } from './person/GlcPanel';
+import { Insights } from './person/Insights';
 import { CarePanel } from './person/CarePanel';
 import { MinistriesPanel } from './person/MinistriesPanel';
 import '../people.css';
 
 const nameOf = (p: AttendeeDetail) => `${p.firstName} ${p.lastName}`;
-
-/** The same three card buttons the overview shows, as shapes until the card arrives. */
-const CardButtonBones = () => (
-  <>
-    <Bone as="button">Save picture</Bone>
-    <Bone as="button">Print</Bone>
-    <Bone as="button">Send to phone</Bone>
-  </>
-);
 
 /** A person as it will look: name, tag row, tabs, then the card, the details and the buttons in their own places. */
 function ProfileSkeleton() {
@@ -57,6 +60,7 @@ function ProfileSkeleton() {
             <Bone>CH-XXXXX-XXXXX-X</Bone>
           </p>
         </div>
+        {(card || can('attendee.write', 'attendee.erase')) && <Bone as="div" className="menu-bone" />}
       </div>
       <p className="badges" />
       <div className="tabs icon-tabs">
@@ -81,18 +85,6 @@ function ProfileSkeleton() {
             </div>
           ))}
         </dl>
-        <div className="actions record-actions">
-          {card && <CardButtonBones />}
-          {can('attendee.write', 'attendee.erase') && (
-            <span className="wide-actions">
-              {can('attendee.write') && <Bone as="button">Edit details</Bone>}
-              <Bone as="button">Print label</Bone>
-              {can('attendee.write') && <Bone as="button">Issue new QR code</Bone>}
-              {can('attendee.erase') && <Bone as="button">Merge a duplicate</Bone>}
-              {can('attendee.erase') && <Bone as="button">Delete person</Bone>}
-            </span>
-          )}
-        </div>
       </section>
     </>
   );
@@ -133,9 +125,7 @@ function Profile({
   const erased = person.status === 'erased';
   if (editing) return <Edit person={person} onClose={() => setEditing(false)} />;
 
-  const panels: [string, ReactNode][] = [
-    ['Overview', <Overview person={person} onEdit={() => setEditing(true)} />],
-  ];
+  const panels: [string, ReactNode][] = [['Overview', <Overview person={person} />]];
   if (!erased) {
     panels.push(['Family', <Family person={person} />]);
     panels.push(['D-group', <DgroupPanel person={person} />]);
@@ -161,6 +151,9 @@ function Profile({
             {(several || person.otherSatellite) && `, ${person.branchName}`}
           </p>
         </div>
+        {!erased && !person.otherSatellite && (
+          <RecordActions person={person} onEdit={() => setEditing(true)} />
+        )}
       </div>
       <p className="badges no-print">
         {person.status !== 'active' && <Status value={person.status} />}
@@ -306,7 +299,7 @@ const TAB_ICONS: Record<string, typeof CardIcon> = {
   Care: NoteIcon,
 };
 
-function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => void }) {
+function Overview({ person }: { person: AttendeeDetail }) {
   const can = useCan();
   const erased = person.status === 'erased';
   const { data: group } = useDgroupOf(person);
@@ -387,8 +380,8 @@ function Overview({ person, onEdit }: { person: AttendeeDetail; onEdit: () => vo
             <dd>{person.consentRecordedAt ? shortDate(person.consentRecordedAt) : 'Not recorded'}</dd>
           </div>
         </dl>
-        {!erased && !person.otherSatellite && <RecordActions person={person} onEdit={onEdit} />}
       </section>
+      {!erased && <Insights person={person} />}
     </>
   );
 }
@@ -510,12 +503,14 @@ function GuardianConsent({ person }: { person: AttendeeDetail }) {
   );
 }
 
-/** What can be done with the record itself, beside the details. */
+/** Every action on the record, in one menu at the top right of the page. */
 function RecordActions({ person, onEdit }: { person: AttendeeDetail; onEdit: () => void }) {
   const params = { id: person.id };
   const can = useCan();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<'view' | 'rotate' | 'erase' | 'merge' | 'label' | 'move'>('view');
+  const [mode, setMode] = useState<'view' | 'rotate' | 'erase' | 'merge' | 'label' | 'move' | 'share'>(
+    'view',
+  );
   const { churchName } = useSettings();
   const branches = useApi<Branch[]>('listBranches');
   const otherSatellites =
@@ -528,62 +523,99 @@ function RecordActions({ person, onEdit }: { person: AttendeeDetail; onEdit: () 
     setMode('view');
   });
   const erase = useAction('eraseAttendee', () => void navigate('/attendees'));
-  // The same card the overview shows, from the same query, so its buttons sit here with the others.
+  // The same card the overview shows, from the same query, so its actions sit here with the others.
   const cardQuery = useQuery<IssuedId, ApiError>({
     queryKey: cardKey(person),
     queryFn: () => call('showCard', { params }),
     staleTime: 'static',
     enabled: can('attendee.reprint') && person.status === 'active',
   });
-  // Waits for the page like every other loader, so the buttons appear with the card, not after it.
   const shown = useShown(cardQuery) ? cardQuery.data : undefined;
-  // Shapes only while the card is on its way; a card that cannot be shown leaves no gap.
-  const cardComing = can('attendee.reprint') && person.status === 'active' && !shown && !cardQuery.error;
-  if (!can('attendee.write', 'attendee.erase') && !shown && !cardComing) return null;
-  /** In the menu each is a list item, and picking one closes the menu. */
-  const secondary = (close?: () => void) => {
-    const item = (label: string, act: () => void) => {
-      const button = (
-        <button
-          onClick={() => {
-            close?.();
-            act();
-          }}
-        >
-          {label}
-        </button>
-      );
-      return close ? <li key={label}>{button}</li> : <Fragment key={label}>{button}</Fragment>;
-    };
-    return [
-      can('attendee.write') && item('Edit details', onEdit),
-      canMove && item('Move satellite', () => setMode('move')),
-      person.status === 'active' && item('Print label', () => setMode('label')),
-      can('attendee.write') && item('Issue new QR code', () => setMode('rotate')),
+  interface Item {
+    label: string;
+    icon: typeof EditIcon;
+    act: () => void;
+    danger?: boolean;
+  }
+  const groups: Item[][] = [
+    shown
+      ? [
+          { label: 'Save picture', icon: DownloadIcon, act: () => void savePicture(shown, churchName) },
+          { label: t.print, icon: PrintIcon, act: () => print() },
+          { label: 'Send to phone', icon: PhoneIcon, act: () => setMode('share') },
+        ]
+      : [],
+    [
+      can('attendee.write') && { label: 'Edit details', icon: EditIcon, act: onEdit },
+      canMove && { label: 'Move satellite', icon: MoveIcon, act: () => setMode('move') },
+      person.status === 'active' && { label: 'Print label', icon: TagIcon, act: () => setMode('label') },
+      can('attendee.write') && { label: 'Issue new QR code', icon: ScanIcon, act: () => setMode('rotate') },
+    ].filter((i) => !!i),
+    [
       can('attendee.erase') &&
-        person.status === 'active' &&
-        item('Merge a duplicate', () => setMode('merge')),
-      can('attendee.erase') && item('Delete person', () => setMode('erase')),
-    ];
-  };
+        person.status === 'active' && {
+          label: 'Merge a duplicate',
+          icon: MergeIcon,
+          act: () => setMode('merge'),
+        },
+      can('attendee.erase') && {
+        label: 'Delete person',
+        icon: TrashIcon,
+        act: () => setMode('erase'),
+        danger: true,
+      },
+    ].filter((i) => !!i),
+  ].filter((g) => g.length > 0);
   return (
     <>
-      <div className="actions record-actions no-print">
-        {shown ? <CardButtons card={shown} churchName={churchName} /> : cardComing && <CardButtonBones />}
-        {/* Side by side with the card on a wide screen; on a phone, one More menu keeps the page short. */}
-        <div className="wide-actions">{secondary()}</div>
-        {(can('attendee.write') || can('attendee.erase')) && (
-          <Popover className="phone-actions" label="More actions" button="More">
-            {(close) => <ul>{secondary(close)}</ul>}
-          </Popover>
-        )}
-      </div>
+      {groups.length > 0 && (
+        <Popover className="actions-menu no-print" label="Actions" button={<MoreIcon size={22} />}>
+          {(close) => (
+            <ul>
+              {groups.map((items, g) => (
+                <Fragment key={g}>
+                  {g > 0 && <li className="menu-rule" role="separator" />}
+                  {items.map(({ label, icon: Icon, act, danger }) => (
+                    <li key={label}>
+                      <button
+                        className={danger ? 'danger-item' : undefined}
+                        onClick={() => {
+                          close();
+                          act();
+                        }}
+                      >
+                        <span className="item">
+                          <Icon size={18} />
+                          {label}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </Fragment>
+              ))}
+            </ul>
+          )}
+        </Popover>
+      )}
+      {mode === 'share' && shown && (
+        <Dialog
+          title="Scan to get the card"
+          confirm="Done"
+          onConfirm={() => setMode('view')}
+          onClose={() => setMode('view')}
+        >
+          <ShareCard card={shown} />
+        </Dialog>
+      )}
       {card && (
-        <div className="person-id">
-          <CardWithActions card={card} churchName={churchName}>
-            <button onClick={() => setCard(null)}>Done</button>
-          </CardWithActions>
-        </div>
+        <Dialog
+          title="The new ID card"
+          confirm="Done"
+          onConfirm={() => setCard(null)}
+          onClose={() => setCard(null)}
+        >
+          <CardWithActions card={card} churchName={churchName} />
+        </Dialog>
       )}
       {mode === 'move' && (
         <MoveSatellite person={person} satellites={otherSatellites} onClose={() => setMode('view')} />

@@ -1,8 +1,15 @@
 import { ErrorBanner, Settle } from '../components/ui';
-import type { AppVersion, LimitKind, MyVolunteering, PortalNotice } from '@church/api-contract';
+import {
+  LIMITS,
+  type AppVersion,
+  type LimitKind,
+  type MyVolunteering,
+  type Permission,
+  type PortalNotice,
+} from '@church/api-contract';
 import { dateTime } from '../lib';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router';
-import { CalendarIcon, GroupIcon } from '../components/icons';
+import { BugIcon, CalendarIcon, GroupIcon } from '../components/icons';
 import { choosePlace, chosenPlace, queryClient, useAction, useApi } from '../api';
 import { Footer } from '../components/Footer';
 import { UserIcon } from '../components/icons';
@@ -164,18 +171,50 @@ const restart = async () => {
 function DebugMenu() {
   const { debug, viewingAs } = useMe();
   const [place, setPlace] = useState('');
-  const [only, setOnly] = useState('');
+  const [lifeStageId, setLifeStageId] = useState('');
+  const [ministryId, setMinistryId] = useState('');
+  const [locationId, setLocationId] = useState('');
   const view = useAction('viewAs', restart);
   const stop = useAction('stopViewAs', restart);
   if (!debug) return null;
   const at = place || debug.places[0]?.id || '';
-  const [kind, id] = only.split(':') as [LimitKind, string];
-  const limit = only ? { kind, id } : null;
-  const ministry = kind === 'ministry' ? debug.ministries.find((m) => m.id === id) : undefined;
+  const placeMinistries = debug.ministries.filter(
+    (m) => m.branchId === at && (!m.lifeStageId || !lifeStageId || m.lifeStageId === lifeStageId),
+  );
+  const placeLocations = debug.locations.filter((l) => l.branchId === at);
+  const ministry = placeMinistries.find((m) => m.id === ministryId);
+  const stage = debug.lifeStages.find((l) => l.id === lifeStageId);
+  const limit =
+    ministryId || lifeStageId || locationId
+      ? {
+          ministryId: ministryId || null,
+          lifeStageId: lifeStageId || null,
+          locationId: locationId || null,
+        }
+      : null;
+  const activeKinds: LimitKind[] = [
+    ...(ministryId ? (['ministry'] as const) : []),
+    ...(lifeStageId ? (['lifeStage'] as const) : []),
+    ...(locationId ? (['location'] as const) : []),
+  ];
+  const offeredRoles = activeKinds.length
+    ? debug.roles.filter((r) =>
+        r.permissions.some((p) => activeKinds.every((k) => (LIMITS[k] as readonly Permission[]).includes(p))),
+      )
+    : debug.roles;
   const testing =
     viewingAs && [viewingAs.role, viewingAs.limit && `for ${viewingAs.limit}`].filter(Boolean).join(' ');
   return (
-    <Popover className="debug-menu" label="Debug menu" button={<span className="debug-label">Debug</span>}>
+    <Popover
+      className="debug-menu"
+      label="Debug menu"
+      button={
+        <>
+          <BugIcon />
+          <span className="debug-label">Debug</span>
+        </>
+      }
+    >
       {() => (
         <div className="debug-body">
           <p className="hint">
@@ -188,7 +227,8 @@ function DebugMenu() {
               value={at}
               onChange={(e) => {
                 setPlace(e.target.value);
-                setOnly('');
+                setMinistryId('');
+                setLocationId('');
               }}
             >
               {debug.places.map((p) => (
@@ -199,37 +239,53 @@ function DebugMenu() {
             </select>
           </label>
           <label>
-            Only for
-            <select value={only} onChange={(e) => setOnly(e.target.value)}>
-              <option value="">The whole place</option>
-              <optgroup label="Ministry">
-                {debug.ministries
-                  .filter((m) => m.branchId === at)
-                  .map((m) => (
-                    <option key={m.id} value={`ministry:${m.id}`}>
-                      {m.name}
-                      {m.lifeStage && ` (${m.lifeStage})`}
-                    </option>
-                  ))}
-              </optgroup>
-              <optgroup label="Life stage">
-                {debug.lifeStages.map((l) => (
-                  <option key={l.id} value={`lifeStage:${l.id}`}>
-                    {l.name}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Location">
-                {debug.locations
-                  .filter((l) => l.branchId === at)
-                  .map((l) => (
-                    <option key={l.id} value={`location:${l.id}`}>
-                      {l.name}
-                    </option>
-                  ))}
-              </optgroup>
+            Life stage
+            <select
+              value={lifeStageId}
+              onChange={(e) => {
+                const next = e.target.value;
+                setLifeStageId(next);
+                if (ministry?.lifeStageId && next && ministry.lifeStageId !== next) setMinistryId('');
+              }}
+            >
+              <option value="">All life stages (whole place)</option>
+              {debug.lifeStages.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
             </select>
           </label>
+          <label>
+            Ministry
+            <select value={ministryId} onChange={(e) => setMinistryId(e.target.value)}>
+              <option value="">Any ministry</option>
+              {placeMinistries.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                  {m.lifeStage && ` (${m.lifeStage})`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Location
+            <select value={locationId} onChange={(e) => setLocationId(e.target.value)}>
+              <option value="">Any location</option>
+              {placeLocations.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {ministry && (
+            <p className="hint">
+              {stage || ministry.lifeStage
+                ? `Scoped to ${ministry.name} for ${stage?.name ?? ministry.lifeStage}.`
+                : `${ministry.name} with no life stage applies to the whole satellite.`}
+            </p>
+          )}
           <ul>
             {ministry && (
               <li>
@@ -239,10 +295,11 @@ function DebugMenu() {
                   onClick={() => view.mutate({ body: { roleId: null, branchId: at, limit } })}
                 >
                   Head of {ministry.name}
+                  {stage && ` (${stage.name})`}
                 </button>
               </li>
             )}
-            {debug.roles.map((r) => (
+            {offeredRoles.map((r) => (
               <li key={r.id}>
                 <button
                   disabled={view.isPending}

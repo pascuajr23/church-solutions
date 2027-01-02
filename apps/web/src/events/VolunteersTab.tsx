@@ -244,6 +244,11 @@ function Serving({
                     {v.otherSatellite && <span className="status plain info tag">{v.otherSatellite}</span>}
                     {v.dgroupLate && <span className="late">{dgroupNote(v)}</span>}
                     {!v.hasAccount && <span className="hint">No account, tell them yourself</span>}
+                    {v.checkedIn != null && (
+                      <span className={`status plain tag ${v.checkedIn ? 'good' : 'warn'}`}>
+                        {v.checkedIn ? 'Checked in' : 'Not checked in'}
+                      </span>
+                    )}
                     {v.answer === 'pending' && (
                       <span className="status plain tag">Waiting for their yes</span>
                     )}

@@ -13,6 +13,7 @@ import { BannerPhoto, bannerUrl } from './BannerPhoto';
 import { EventGuide } from './EventGuide';
 import { weeklyParts } from './dates';
 import { EventActions } from './EventActions';
+import { EventOptions } from './CheckoutPage';
 import { ServiceDates } from './ServiceDates';
 import { EventNotice } from '../components/LifeStageLogo';
 import { mayAt } from './shared';
@@ -48,6 +49,7 @@ export function OverviewTab({ event }: { event: ChurchEvent }) {
           <About event={event} manages={manages} />
         </div>
         <div>
+          {manages && !over && <EventOptions event={event} />}
           {event.status === 'draft' ? (
             <Banner tone="info">
               Only people who manage this event see it now. Publish it to get its registration QR code.
@@ -211,6 +213,7 @@ function Weekly({ event, manages }: { event: ChurchEvent; manages: boolean }) {
               Volunteers are assigned to each date.
             </p>
           </section>
+          {manages && !['archived', 'cancelled'].includes(event.status) && <EventOptions event={event} />}
           <About event={event} manages={manages} />
         </div>
         {event.status === 'published' && <ServiceDates event={event} editable={manages} />}

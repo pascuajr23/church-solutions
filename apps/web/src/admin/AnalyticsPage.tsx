@@ -209,8 +209,8 @@ function Report({ a }: { a: Analytics }) {
       <div className="dash-grid">
         <Chart
           wide
-          title="Event check-ins"
-          unit="per week"
+          title="Attendance"
+          unit="per week, check-ins or the hand count"
           points={weekly('attendance')}
           kind="line"
           delta={<Delta values={w('attendance')} n={4} unit="weeks" />}

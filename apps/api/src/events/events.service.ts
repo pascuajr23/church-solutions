@@ -12,7 +12,7 @@ import type {
   EventReminders,
 } from '@church/api-contract';
 import { notify } from '../lib/notify.js';
-import { eventAccess, limitedEvents } from '../lib/access.js';
+import { type EventPlace, eventAccess, limitedEvents } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { Db, PAGE_SIZE, type Query, toPage, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -889,18 +889,19 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
    * head's: their ministry's, or none), and their location when it has none. Another location is refused.
    */
   private async keepInLimit(q: Query, ctx: Ctx, id: string) {
-    const [event] = await q<{ branchId: string; locationId: string | null }>(
-      'SELECT branch_id, location_id FROM events WHERE id = $1',
+    const [event] = await q<EventPlace>(
+      'SELECT branch_id, life_stage_id, location_id FROM events WHERE id = $1',
       [id],
     );
     const limit = event && ctx.actor.access.eventLimitAt('event.manage', event.branchId);
-    if (!limit) return;
+    // Already inside one of their limits (someone heading ministries of two life stages): leave it there.
+    if (!limit || ctx.actor.access.atEvent(event!).has('event.manage')) return;
     if (limit.locationId && event!.locationId && event!.locationId !== limit.locationId)
       throw new AppError('VALIDATION_FAILED', {
         fields: { locationId: 'You may only make events at your own location.' },
       });
     if (limit.locationId && !event!.locationId) await this.setLocation(q, id, limit.locationId);
-    if (!limit.locationId)
+    if (limit.lifeStageId)
       await q('UPDATE events SET life_stage_id = $2 WHERE id = $1', [id, limit.lifeStageId]);
   }
 

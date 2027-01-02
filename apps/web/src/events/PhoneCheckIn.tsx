@@ -1,4 +1,5 @@
 import QRCode from 'qrcode';
+import { servingAs, StreakHype } from '../components/Streak';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiError, call, useApi } from '../api';
@@ -42,6 +43,7 @@ export function HerePage() {
     tone: 'good' | 'warn' | 'bad';
     title: string;
     detail?: string;
+    streak?: number;
   } | null>(null);
   const sentFor = useRef('');
   const code = query.get('c') ?? '';
@@ -50,12 +52,20 @@ export function HerePage() {
     if (sentFor.current === key) return;
     sentFor.current = key;
     setState(null);
-    call<{ displayName: string; checkedInAt: string }, 'phoneCheckIn'>('phoneCheckIn', {
+    call<
+      { displayName: string; checkedInAt: string; volunteerRole: string | null; streak: number },
+      'phoneCheckIn'
+    >('phoneCheckIn', {
       params: { id },
       body: { code },
     })
       .then((r) =>
-        setState({ tone: 'good', title: `Welcome, ${r.displayName}!`, detail: 'You are checked in.' }),
+        setState({
+          tone: 'good',
+          title: `Welcome, ${r.displayName}!`,
+          detail: ['You are checked in.', servingAs(r.volunteerRole)].filter(Boolean).join(' '),
+          streak: r.streak,
+        }),
       )
       .catch((e: unknown) => {
         const error = e instanceof ApiError ? e : new ApiError({});
@@ -64,6 +74,7 @@ export function HerePage() {
             tone: 'warn',
             title: 'You are already checked in',
             detail: error.problem.checkedInAt && `Since ${dateTime(error.problem.checkedInAt)}`,
+            streak: error.problem.streak,
           });
         else if (error.code === 'NOT_FOUND')
           setState({ tone: 'bad', title: 'This code is old', detail: 'Scan the QR code at the door again.' });
@@ -80,6 +91,7 @@ export function HerePage() {
           </span>
           <p className="result-title">{state.title}</p>
           {state.detail && <p>{state.detail}</p>}
+          <StreakHype streak={state.streak} />
         </div>
       ) : (
         <p role="status">Checking you in…</p>

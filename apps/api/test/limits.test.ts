@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { createWorld, expectError, guardian, ok, PASSWORD, person, type World } from './harness.js';
+import { createWorld, expectError, guardian, inHours, ok, PASSWORD, person, type World } from './harness.js';
 
 let w: World;
 before(async () => void (w = await createWorld()));
@@ -12,7 +12,10 @@ const roleId = async (name: string) =>
   (ok(await w.admin.get('/roles')) as { id: string; name: string }[]).find((r) => r.name === name)!.id;
 
 /** Someone with one role at the main satellite, limited as given. */
-async function limited(role: string, limit: { kind: string; id: string }) {
+async function limited(
+  role: string,
+  limit: { ministryId?: string | null; lifeStageId?: string | null; locationId?: string | null },
+) {
   const email = `limited${Math.random().toString(36).slice(2)}@example.test`;
   const record = ok(await w.admin.post('/attendees', person({ branchId: w.main.id })));
   const link = ok(
@@ -33,7 +36,7 @@ test('a role limited to a life stage counts only at events of that life stage', 
   const youth = await stage('Elevate');
   const theirs = await w.event(w.admin, { name: 'Kids Day', lifeStageId: kids.id });
   const other = await w.event(w.admin, { name: 'Youth Day', lifeStageId: youth.id });
-  const { client } = await limited('Check-in Personnel', { kind: 'lifeStage', id: kids.id });
+  const { client } = await limited('Check-in Personnel', { lifeStageId: kids.id });
 
   assert.ok(ok(await client.get(`/events/${theirs.id}`)).may.includes('checkin.perform'));
   assert.ok(!ok(await client.get(`/events/${other.id}`)).may.includes('checkin.perform'));
@@ -42,7 +45,7 @@ test('a role limited to a life stage counts only at events of that life stage', 
   assert.notEqual(listed.find((e) => e.id === other.id)?.assigned, true);
 
   // What a limit cannot narrow does not count at all.
-  const records = await limited('Registration Personnel', { kind: 'lifeStage', id: kids.id });
+  const records = await limited('Registration Personnel', { lifeStageId: kids.id });
   expectError(await records.client.get('/attendees'), 'FORBIDDEN');
 
   // A limit is checked against the place.
@@ -54,7 +57,7 @@ test('a role limited to a life stage counts only at events of that life stage', 
         {
           roleId: await roleId('Check-in Personnel'),
           branchId: w.main.id,
-          limit: { kind: 'ministry', id: '00000000-0000-4000-8000-000000000000' },
+          limit: { ministryId: '00000000-0000-4000-8000-000000000000' },
         },
       ],
     }),
@@ -64,7 +67,7 @@ test('a role limited to a life stage counts only at events of that life stage', 
 
 test('someone who makes events only through a limit makes them inside it', async () => {
   const kids = await stage('NXTGEN');
-  const { client } = await limited('Ministry Head', { kind: 'lifeStage', id: kids.id });
+  const { client } = await limited('Ministry Head', { lifeStageId: kids.id });
   const made = await w.event(client, { name: 'Their own', lifeStageId: null }, false);
   assert.equal(ok(await w.admin.get(`/events/${made.id}`)).lifeStage?.name, 'NXTGEN');
 });
@@ -106,7 +109,7 @@ test('one person can be given a permission, or have one taken away, on top of th
       permission: 'checkin.perform',
       branchId: w.main.id,
       allow: false,
-      limit: { kind: 'lifeStage', id: (await stage('NXTGEN')).id },
+      limit: { lifeStageId: (await stage('NXTGEN')).id },
     }),
     'VALIDATION_FAILED',
   );
@@ -167,7 +170,7 @@ test('the head of a children’s ministry looks after children, and only childre
     await w.admin.post('/auth/view-as', {
       roleId: null,
       branchId: w.main.id,
-      limit: { kind: 'ministry', id: kids.id },
+      limit: { ministryId: kids.id },
     }),
   );
   const testing = ok(await w.admin.get('/auth/me'));
@@ -184,7 +187,7 @@ test('Life Stage Head oversees every event of their life stage, and NxtGen Lead 
   const adminAcross = await w.event(w.admin, { name: 'Across Conference', lifeStageId: across.id });
   const adminElevate = await w.event(w.admin, { name: 'Elevate Night', lifeStageId: elevate.id });
 
-  const { client: acrossHead } = await limited('Life Stage Head', { kind: 'lifeStage', id: across.id });
+  const { client: acrossHead } = await limited('Life Stage Head', { lifeStageId: across.id });
   assert.ok(ok(await acrossHead.get(`/events/${adminAcross.id}`)).may.includes('event.manage'));
   assert.ok(!ok(await acrossHead.get(`/events/${adminElevate.id}`)).may.includes('event.manage'));
   const made = await w.event(acrossHead, { name: 'Across Workshop', lifeStageId: null }, false);
@@ -204,9 +207,9 @@ test('Life Stage Head oversees every event of their life stage, and NxtGen Lead 
   // Limiting a role in a way that leaves it with no permissions is refused.
   const fresh = ok(await w.admin.post('/attendees', person({ branchId: w.main.id }))).id;
   for (const [role, limit] of [
-    ['Care Team', { kind: 'lifeStage', id: across.id }],
-    ['Facilities Manager', { kind: 'lifeStage', id: across.id }],
-    ['GLC Head', { kind: 'lifeStage', id: across.id }],
+    ['Care Team', { lifeStageId: across.id }],
+    ['Facilities Manager', { lifeStageId: across.id }],
+    ['GLC Head', { lifeStageId: across.id }],
   ] as const) {
     expectError(
       await w.admin.post('/users', {
@@ -227,7 +230,7 @@ test('a Life Stage Head manages ministries in their life stage, and Core Team me
   const generalUshers = ministries.find((m) => m.name === 'Ushers' && m.branchId === w.main.id)!;
 
   // 1. Life Stage Head (Elevate) creates two Elevate ministries; both auto-tag to Elevate.
-  const { client: elvHead } = await limited('Life Stage Head', { kind: 'lifeStage', id: elevate.id });
+  const { client: elvHead } = await limited('Life Stage Head', { lifeStageId: elevate.id });
   const elvMusic = ok(
     await elvHead.post('/ministries', {
       name: 'Elevate Music',
@@ -263,7 +266,7 @@ test('a Life Stage Head manages ministries in their life stage, and Core Team me
   );
 
   // 2. Core Team member assigned to Elevate Music manages Elevate Music and works on Elevate events, not others.
-  const { client: musicCore } = await limited('Core Team', { kind: 'ministry', id: elvMusic.id });
+  const { client: musicCore } = await limited('Core Team', { ministryId: elvMusic.id });
   const elvEvent = await w.event(elvHead, { name: 'Elevate Friday' });
   const b1gEvent = await w.event(w.admin, { name: 'B1G Night', lifeStageId: b1g.id });
 
@@ -298,4 +301,306 @@ test('a Life Stage Head manages ministries in their life stage, and Core Team me
       (m) => m.attendeeId === applicant.attendeeId,
     ),
   );
+});
+
+test('ministry head with a life stage is scoped to that life stage, and with no life stage applies to the whole satellite', async () => {
+  const nxtgen = await stage('NXTGEN');
+  const elevate = await stage('Elevate');
+  const ministries = ok(await w.admin.get('/ministries')) as {
+    id: string;
+    name: string;
+    branchId: string;
+  }[];
+  const music = ministries.find((m) => m.name === 'Music' && m.branchId === w.main.id)!;
+  const ushers = ministries.find((m) => m.name === 'Ushers' && m.branchId === w.main.id)!;
+  const nxtgenMin = ministries.find((m) => m.name === 'NXTGEN' && m.branchId === w.main.id)!;
+
+  const nxtEvent = await w.event(w.admin, { name: 'NXTGEN Music Night', lifeStageId: nxtgen.id });
+  const elvEvent = await w.event(w.admin, { name: 'Elevate Music Night', lifeStageId: elevate.id });
+  const sundayEvent = await w.event(w.admin, { name: 'Sunday Service', lifeStageId: null });
+  const month = new Date(Date.now() + 2 * 3600_000).toISOString().slice(0, 7);
+
+  // 1. Ministry Head for Music + NXTGEN: manages Music, events & schedule scoped to NXTGEN only.
+  const { client: nxtMusicHead } = await limited('Ministry Head', {
+    ministryId: music.id,
+    lifeStageId: nxtgen.id,
+  });
+  ok(await nxtMusicHead.get(`/ministries/${music.id}`));
+  expectError(await nxtMusicHead.get(`/ministries/${ushers.id}`), 'FORBIDDEN');
+  // Cannot delete a ministry they do not have satellite/life-stage creation rights for.
+  expectError(await nxtMusicHead.post(`/ministries/${music.id}/delete`), 'FORBIDDEN');
+  // New events are forced to NXTGEN, and they can search attendees by name (supporting permission kept).
+  const made = await w.event(nxtMusicHead, { name: 'Kids Choir', lifeStageId: null }, false);
+  assert.equal(ok(await w.admin.get(`/events/${made.id}`)).lifeStage?.name, 'NXTGEN');
+  const schedNxt = ok(await nxtMusicHead.get(`/ministries/${music.id}/schedule?month=${month}`)) as {
+    sessions: { eventId: string }[];
+  };
+  assert.ok(schedNxt.sessions.some((s) => s.eventId === nxtEvent.id));
+  assert.ok(!schedNxt.sessions.some((s) => s.eventId === elvEvent.id));
+  assert.ok(!schedNxt.sessions.some((s) => s.eventId === sundayEvent.id));
+
+  // 2. Ministry Head for Music with NO life stage: manages Music, events & schedule cover the whole satellite.
+  const { client: satMusicHead } = await limited('Ministry Head', { ministryId: music.id });
+  ok(await satMusicHead.get(`/ministries/${music.id}`));
+  expectError(await satMusicHead.get(`/ministries/${ushers.id}`), 'FORBIDDEN');
+  // Can create events for any life stage (e.g. Elevate) without being forced to null.
+  const madeSat = await w.event(satMusicHead, { name: 'Worship Night', lifeStageId: elevate.id }, false);
+  assert.equal(ok(await w.admin.get(`/events/${madeSat.id}`)).lifeStage?.name, 'Elevate');
+  const schedSat = ok(await satMusicHead.get(`/ministries/${music.id}/schedule?month=${month}`)) as {
+    sessions: { eventId: string }[];
+  };
+  assert.ok(schedSat.sessions.some((s) => s.eventId === nxtEvent.id));
+  assert.ok(schedSat.sessions.some((s) => s.eventId === elvEvent.id));
+  assert.ok(schedSat.sessions.some((s) => s.eventId === sundayEvent.id));
+
+  // 3. Debug mode: Head of Music for NXTGEN gets children's permissions and NXTGEN scope; Head of Music alone gets whole satellite.
+  ok(
+    await w.admin.post('/auth/view-as', {
+      roleId: null,
+      branchId: w.main.id,
+      limit: { ministryId: music.id, lifeStageId: nxtgen.id },
+    }),
+  );
+  const asNxtMusic = ok(await w.admin.get('/auth/me'));
+  assert.deepEqual(asNxtMusic.viewingAs, { role: 'Head of Music', place: w.main.name, limit: 'NXTGEN' });
+  assert.ok(asNxtMusic.permissions.includes('attendee.minors'));
+  assert.ok(asNxtMusic.permissions.includes('nxtgen.checkin'));
+  assert.ok(asNxtMusic.permissions.includes('ministry.manage'));
+  ok(await w.admin.post('/auth/view-as/stop'));
+
+  // 4. Conflicting ministry (NXTGEN) + life stage (Elevate) is refused.
+  expectError(
+    await w.admin.post('/auth/view-as', {
+      roleId: null,
+      branchId: w.main.id,
+      limit: { ministryId: nxtgenMin.id, lifeStageId: elevate.id },
+    }),
+    'VALIDATION_FAILED',
+  );
+
+  // 5. Supporting permissions: limited roles can search by name and NxtGen Lead limited to NXTGEN keeps attendee.minors.
+  const target = ok(await w.admin.post('/attendees', person({ firstName: 'Zephaniah', lastName: 'Lim' })));
+  const foundByHead = ok(await nxtMusicHead.get('/attendee-lookup?q=Zephaniah')) as { id: string }[];
+  assert.ok(foundByHead.some((p) => p.id === target.id));
+  const { client: limitedNxtLead } = await limited('NxtGen Lead', { lifeStageId: nxtgen.id });
+  const child = ok(await w.admin.post('/attendees', person({ birthDate: '2019-06-06', guardian })));
+  ok(await limitedNxtLead.get(`/attendees/${child.id}`));
+
+  // 6. Satellite Administrator can assign NxtGen Lead (holds attendee.minors).
+  const satAdmin = await w.staff('Satellite Administrator');
+  const freshPerson = ok(await w.admin.post('/attendees', person({ branchId: w.main.id })));
+  ok(
+    await satAdmin.client.post('/users', {
+      email: 'nxtlead-by-sat@example.test',
+      attendeeId: freshPerson.id,
+      roles: [
+        { roleId: await roleId('NxtGen Lead'), branchId: w.main.id, limit: { lifeStageId: nxtgen.id } },
+      ],
+    }),
+  );
+});
+
+test('heading a ministry of a life stage puts someone on the core team of that life stage only', async () => {
+  const elevate = await stage('Elevate');
+  const b1g = await stage('B1G');
+  const band = ok(
+    await w.admin.post('/ministries', {
+      name: 'Elevate Band',
+      roles: ['Elevate Band Vocals'],
+      branchId: w.main.id,
+      lifeStageId: elevate.id,
+    }),
+  );
+  const head = await w.staff('Volunteer');
+  ok(
+    await w.admin.send('PUT', `/ministries/${band.id}/members`, {
+      attendeeId: head.attendeeId,
+      roles: [],
+      isHead: true,
+    }),
+  );
+  const elevateEvent = await w.event(w.admin, { name: 'Elevate Core', lifeStageId: elevate.id });
+  const b1gEvent = await w.event(w.admin, { name: 'B1G Core', lifeStageId: b1g.id });
+  const mine = ok(await head.client.get(`/events/${elevateEvent.id}`)).may as string[];
+  assert.ok(mine.includes('event.all'));
+  assert.ok(mine.includes('volunteer.manage'));
+  assert.deepEqual(ok(await head.client.get(`/events/${b1gEvent.id}`)).may, []);
+});
+
+test('an event without check-in gets a head count by hand, for dates that have started', async () => {
+  const service = await w.event(w.admin, {
+    name: 'Sunday Service',
+    sessions: [{ startsAt: inHours(-1), endsAt: inHours(2) }],
+    regClosesAt: inHours(1),
+  });
+  const options = { registration: false, checkin: false, checkout: false };
+  const session = ok(await w.admin.get(`/events/${service.id}`)).sessions[0].id as string;
+  const path = `/events/${service.id}/sessions/${session}/headcount`;
+  const counted = {
+    male: 40,
+    female: 55,
+    firstTimersMale: 3,
+    firstTimersFemale: 5,
+    newBelievers: 2,
+    notes: 'Rainy morning',
+  };
+  // With check-in on, people are counted by it.
+  expectError(await w.admin.send('PUT', path, counted), 'VALIDATION_FAILED');
+  ok(await w.admin.send('PUT', `/events/${service.id}/options`, options));
+
+  const desk = await w.staff('Check-in Personnel');
+  ok(await desk.client.send('PUT', path, counted));
+  // First-timers are among the people counted.
+  expectError(await desk.client.send('PUT', path, { ...counted, firstTimersMale: 41 }), 'VALIDATION_FAILED');
+  const [saved] = ok(await w.admin.get(`/events/${service.id}/headcounts`));
+  assert.deepEqual(
+    [saved.male, saved.female, saved.firstTimersMale, saved.firstTimersFemale],
+    [40, 55, 3, 5],
+  );
+  assert.equal(saved.notes, 'Rainy morning');
+  // Counting again corrects it.
+  ok(await desk.client.send('PUT', path, { ...counted, male: 42 }));
+  assert.equal(ok(await w.admin.get(`/events/${service.id}/headcounts`))[0].male, 42);
+
+  // It shows in the reports.
+  const summary = ok(await w.admin.get(`/events/${service.id}/reports/summary?session=${session}`));
+  assert.deepEqual([summary.attended.total, summary.attended.male, summary.firstTimers.total], [97, 42, 8]);
+  assert.equal(ok(await w.admin.get(`/events/${service.id}/reports/dates`))[0].attended, 97);
+
+  // Someone with no part in the event cannot count, and a date that has not started cannot be counted.
+  const plain = await w.staff('Volunteer');
+  assert.ok([403, 404].includes((await plain.client.send('PUT', path, counted)).status));
+  const later = await w.event(w.admin, { name: 'Next week' });
+  await w.admin.send('PUT', `/events/${later.id}/options`, options);
+  const next = ok(await w.admin.get(`/events/${later.id}`)).sessions[0].id as string;
+  expectError(
+    await w.admin.send('PUT', `/events/${later.id}/sessions/${next}/headcount`, counted),
+    'VALIDATION_FAILED',
+  );
+});
+
+/** Like {@link limited}, at any place, and with the person's record. */
+async function limitedAt(role: string, branchId: string, limit?: object, home = branchId) {
+  const email = `scoped${Math.random().toString(36).slice(2)}@example.test`;
+  const record = ok(await w.admin.post('/attendees', person({ branchId: home })));
+  const link = ok(
+    await w.admin.post('/users', {
+      email,
+      attendeeId: record.id,
+      roles: [{ roleId: await roleId(role), branchId, limit }],
+    }),
+  );
+  const client = w.anon();
+  ok(await client.post('/auth/password/set', { token: link.token, password: PASSWORD }));
+  ok(await client.login(email));
+  const [{ full_name: name }] = (await w.owner.query('SELECT full_name FROM users WHERE id = $1', [link.id]))
+    .rows;
+  return { client, id: link.id as string, attendeeId: record.id as string, name: name as string };
+}
+
+test('the satellite report goes only to pastors who see the whole satellite', async () => {
+  const { id: music } = ok(
+    await w.admin.post('/ministries', {
+      name: 'Report Music',
+      roles: ['Report Singer'],
+      branchId: w.main.id,
+    }),
+  );
+  const scoped = await limitedAt('Pastor', w.main.id, { ministryId: music });
+  expectError(await scoped.client.get('/analytics/reports'), 'FORBIDDEN');
+  const removed = await limitedAt('Pastor', w.main.id);
+  ok(
+    await w.admin.post(`/users/${removed.id}/exceptions`, {
+      permission: 'analytics.view',
+      branchId: w.main.id,
+      allow: false,
+    }),
+  );
+  const whole = await limitedAt('Pastor', w.main.id);
+  const reports = ok(await w.admin.get('/analytics/reports')) as { id: string; recipients: string[] }[];
+  const to = reports.find((r) => r.id === w.main.id)!.recipients;
+  assert.ok(to.includes(whole.name));
+  assert.ok(!to.includes(scoped.name));
+  assert.ok(!to.includes(removed.name));
+});
+
+test('a Core Team member cannot make themselves, or anyone, head of a life stage ministry', async () => {
+  const elevate = await stage('Elevate');
+  const { id: band } = ok(
+    await w.admin.post('/ministries', {
+      name: 'Core Band',
+      roles: ['Core Singer'],
+      branchId: w.main.id,
+      lifeStageId: elevate.id,
+    }),
+  );
+  const core = await limitedAt('Core Team', w.main.id, { ministryId: band });
+  const friend = await w.staff('Volunteer');
+  for (const attendeeId of [core.attendeeId, friend.attendeeId])
+    expectError(
+      await core.client.send('PUT', `/ministries/${band}/members`, { attendeeId, roles: [], isHead: true }),
+      'FORBIDDEN',
+    );
+  // The page offers neither choosing heads nor deleting it, nor a new ministry.
+  const shown = ok(await core.client.get(`/ministries/${band}`));
+  assert.deepEqual([shown.manages, shown.deletable], [false, false]);
+  const me = ok(await core.client.get('/auth/me'));
+  assert.equal(me.places.find((p: { id: string }) => p.id === w.main.id)?.makesMinistries, false);
+  assert.ok(ok(await w.admin.get(`/ministries/${band}`)).deletable);
+  // Adding members stays theirs.
+  ok(
+    await core.client.send('PUT', `/ministries/${band}/members`, {
+      attendeeId: friend.attendeeId,
+      roles: ['Core Singer'],
+    }),
+  );
+});
+
+test('a role given at a hub for one ministry reaches only that ministry’s satellite', async () => {
+  const elevate = await stage('Elevate');
+  const hub = await w.place('Scoped Hub', 'SHB', 'hub');
+  const one = await w.place('Scoped One', 'SCO', 'satellite', hub);
+  const two = await w.place('Scoped Two', 'SCT', 'satellite', hub);
+  const { id: youth } = ok(
+    await w.admin.post('/ministries', {
+      name: 'One Youth',
+      roles: ['One Usher'],
+      branchId: one,
+      lifeStageId: elevate.id,
+    }),
+  );
+  const here = await w.event(w.admin, { name: 'One Elevate', lifeStageId: elevate.id, branchId: one });
+  const there = await w.event(w.admin, { name: 'Two Elevate', lifeStageId: elevate.id, branchId: two });
+  const { client } = await limitedAt('Check-in Personnel', hub, { ministryId: youth }, one);
+  assert.ok((ok(await client.get(`/events/${here.id}`)).may as string[]).includes('checkin.perform'));
+  const elsewhere = await client.get(`/events/${there.id}`);
+  assert.ok(elsewhere.status === 404 || !(elsewhere.body.may as string[]).includes('checkin.perform'));
+});
+
+test('editing an event keeps its life stage for someone heading ministries of two life stages', async () => {
+  const elevate = await stage('Elevate');
+  const kids = await stage('NXTGEN');
+  const head = await w.staff('Volunteer');
+  for (const [name, lifeStageId] of [
+    ['Two Stage Youth', elevate.id],
+    ['Two Stage Kids', kids.id],
+  ]) {
+    const { id } = ok(
+      await w.admin.post('/ministries', { name, roles: [`${name} Usher`], branchId: w.main.id, lifeStageId }),
+    );
+    ok(
+      await w.admin.send('PUT', `/ministries/${id}/members`, {
+        attendeeId: head.attendeeId,
+        roles: [],
+        isHead: true,
+      }),
+    );
+  }
+  for (const lifeStageId of [elevate.id, kids.id]) {
+    const event = await w.event(head.client, { name: 'Their Night', lifeStageId });
+    const saved = ok(await head.client.get(`/events/${event.id}`));
+    ok(await head.client.send('PATCH', `/events/${event.id}`, { ...saved, name: 'Their Night, renamed' }));
+    const [row] = (await w.owner.query('SELECT life_stage_id FROM events WHERE id = $1', [event.id])).rows;
+    assert.equal(row.life_stage_id, lifeStageId);
+  }
 });

@@ -85,8 +85,8 @@ function ForgotPassword() {
   if (send.isSuccess)
     return (
       <Banner tone="good">
-        If that email has an account, a link to choose a new password is on its way. It works once, for 3
-        days. Nothing came? Check spam, or ask the administrator of your satellite for a new sign-in link.
+        If that email has an account, a link to choose a new password is on its way. It works once, for 1
+        hour. Nothing came? Check spam, or ask the administrator of your satellite for a new sign-in link.
       </Banner>
     );
   return (

@@ -125,3 +125,45 @@ export const UserPlusIcon = icon(
     <path d="M3 20.5a7 7 0 0 1 14 0M19 8v6M16 11h6" />
   </>,
 );
+
+/** The actions menu and what is in it. */
+export const MoreIcon = icon(
+  <>
+    <circle cx="5.5" cy="12" r="1.3" />
+    <circle cx="12" cy="12" r="1.3" />
+    <circle cx="18.5" cy="12" r="1.3" />
+  </>,
+);
+export const DownloadIcon = icon(<path d="M12 4v11m0 0-4-4m4 4 4-4M5 19.5h14" />);
+export const PrintIcon = icon(
+  <>
+    <path d="M7 9V4.5h10V9M7 17H5a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 5 9h14a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 19 17h-2" />
+    <rect x="7" y="14" width="10" height="6" rx="1" />
+  </>,
+);
+export const PhoneIcon = icon(
+  <>
+    <rect x="7" y="3" width="10" height="18" rx="2.5" />
+    <path d="M11 17.5h2" />
+  </>,
+);
+export const EditIcon = icon(<path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17v3ZM14 8l3 3" />);
+export const MoveIcon = icon(<path d="M4 8h13m0 0-3.5-3.5M17 8l-3.5 3.5M20 16H7m0 0 3.5-3.5M7 16l3.5 3.5" />);
+export const TagIcon = icon(
+  <>
+    <path d="M3.5 12.2V4.5h7.7l9 9a1.5 1.5 0 0 1 0 2.1l-5.6 5.6a1.5 1.5 0 0 1-2.1 0l-9-9Z" />
+    <circle cx="8" cy="9" r="1.3" />
+  </>,
+);
+export const MergeIcon = icon(
+  <path d="M6 4v4a4 4 0 0 0 4 4h4a4 4 0 0 1 4 4v4M18 4v4a4 4 0 0 1-4 4M15 17l3 3 3-3" />,
+);
+export const TrashIcon = icon(
+  <path d="M4.5 7h15M10 7V4.5h4V7M6.5 7l.8 12.5a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4L17.5 7M10 11v5.5M14 11v5.5" />,
+);
+export const BugIcon = icon(
+  <>
+    <rect x="7.5" y="7" width="9" height="12" rx="4.5" />
+    <path d="M9.5 7.5a2.5 2.5 0 0 1 5 0M12 12v7M3.5 13h4M16.5 13h4M4.5 8l3 2M19.5 8l-3 2M4.5 19l3-2.5M19.5 19l-3-2.5" />
+  </>,
+);

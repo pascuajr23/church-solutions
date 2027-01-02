@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { recordFor } from './lib/account-record.js';
 import { audit } from './lib/audit.js';
 import { hashToken, newToken } from './lib/crypto.js';
+import { sendLink } from './lib/email.js';
 import { Db, uuidv7 } from './lib/db.js';
 import { SYSTEM_ADMIN } from './seed.js';
 import { createTestAccounts, removeTestAccounts } from './test-accounts.js';
@@ -44,6 +45,7 @@ async function createAdmin(email: string, fullName: string) {
     );
     await audit(q, {}, 'user.admin_created_from_cli', 'user', user!.id);
   });
+  if (await sendLink(email, fullName, token)) console.log(`Emailed the link to ${email}.`);
   console.log(
     `Open this one-time link within 3 days to choose a password:\n${process.env.APP_ORIGIN ?? ''}/set-password#${token}`,
   );

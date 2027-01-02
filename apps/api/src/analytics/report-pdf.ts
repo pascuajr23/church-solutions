@@ -134,7 +134,7 @@ export function reportPdf(data: ReportData): Promise<Buffer> {
     .fontSize(10)
     .fillColor(C.muted)
     .text(
-      `Attendance at services and every life stage. New people and first-timers count the last 3 months. Made ${made}, Manila time.`,
+      `Attendance at services and every life stage. Hand counts are included where they are higher than check-ins. New people and first-timers count the last 3 months. Made ${made}, Manila time.`,
       M,
       y,
       { width: INNER },

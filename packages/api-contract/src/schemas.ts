@@ -13,6 +13,7 @@ const password = z.string().min(12, 'Use at least 12 characters').max(200);
 const email = z.email('Enter a valid email').trim().toLowerCase().max(200);
 const reason = text(500);
 const permission = z.enum(Object.keys(PERMISSIONS) as [Permission, ...Permission[]]);
+const count = z.number().int().min(0, 'Enter 0 or more').max(100_000, 'Too many');
 const code6 = z.string().regex(/^\d{6}$/, 'Enter the 6 digits');
 
 export const phoneSchema = z
@@ -81,8 +82,19 @@ const weeklyTime = z
 const serviceDate = { weeklyTimeId: z.uuid(), serviceDate: z.iso.date() };
 
 /** A role counts at one place and everywhere under it. */
-/** Only one ministry's, life stage's or location's events (and that ministry or location). See LIMITS. */
-const limit = z.object({ kind: z.enum(['ministry', 'lifeStage', 'location']), id: z.uuid() });
+/** Only one ministry's, life stage's and/or location's events (and that ministry or location). See LIMITS. */
+const limit = z
+  .object({
+    ministryId: z.uuid().nullish(),
+    lifeStageId: z.uuid().nullish(),
+    locationId: z.uuid().nullish(),
+  })
+  .transform((l) => ({
+    ministryId: l.ministryId ?? null,
+    lifeStageId: l.lifeStageId ?? null,
+    locationId: l.locationId ?? null,
+  }))
+  .refine((l) => !!(l.ministryId || l.lifeStageId || l.locationId), 'Choose at least one limit.');
 const grant = z.object({ roleId: z.uuid(), branchId: z.uuid(), limit: limit.nullish() });
 const optionalId = z.uuid().nullish();
 
@@ -96,7 +108,7 @@ export const schemas = {
   // No role: testing as the head of the ministry in limit, with what heading it brings.
   viewAs: z
     .object({ roleId: z.uuid().nullable(), branchId: z.uuid(), limit: limit.nullish() })
-    .refine((v) => v.roleId || v.limit?.kind === 'ministry', 'Choose a role, or a ministry to head.'),
+    .refine((v) => v.roleId || v.limit?.ministryId, 'Choose a role, or a ministry to head.'),
   // A permission given to one person, or taken away from them (allow false, never with a limit), at one place.
   saveException: z
     .object({
@@ -108,6 +120,24 @@ export const schemas = {
     })
     .refine((v) => v.allow || !v.limit, 'Taking a permission away is for the whole place.'),
   passwordOnly: z.object({ password: z.string().min(1).max(200) }),
+  // Counted by hand at an event without check-in. First-timers are among the men and women counted.
+  headcount: z
+    .object({
+      male: count,
+      female: count,
+      firstTimersMale: count,
+      firstTimersFemale: count,
+      newBelievers: count,
+      notes: optionalText(500),
+    })
+    .refine((h) => h.firstTimersMale <= h.male, {
+      path: ['firstTimersMale'],
+      error: 'Cannot be more than the men counted',
+    })
+    .refine((h) => h.firstTimersFemale <= h.female, {
+      path: ['firstTimersFemale'],
+      error: 'Cannot be more than the women counted',
+    }),
 
   createUser: z.object({ email, attendeeId: z.uuid(), roles: z.array(grant).max(50) }),
   updateUser: z.object({

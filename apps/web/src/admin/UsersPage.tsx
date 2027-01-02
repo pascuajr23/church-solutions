@@ -9,6 +9,7 @@ import {
   PERMISSIONS,
   type Permission,
   type Role,
+  type ScopeLimit,
   type User,
 } from '@church/api-contract';
 import { useState } from 'react';
@@ -183,11 +184,14 @@ export function Accounts({
   );
 }
 
+const formatLimit = (limit?: ScopeLimit | null) =>
+  limit ? [limit.ministry?.name, limit.lifeStage?.name, limit.location?.name].filter(Boolean).join(', ') : '';
+
 /** The place is only worth saying to someone who works with several. */
 const roleNames = (u: User, withPlace: boolean) =>
   u.roles
     .map((r) => {
-      const where = [withPlace && r.branchName, r.limit?.name].filter(Boolean).join(', ');
+      const where = [withPlace && r.branchName, formatLimit(r.limit)].filter(Boolean).join(', ');
       return where ? `${r.name} (${where})` : r.name;
     })
     .join(', ');
@@ -219,7 +223,11 @@ function EditUser({
         .map((r) => ({
           roleId: r.id,
           branchId: r.branchId,
-          limit: r.limit && { kind: r.limit.kind, id: r.limit.id },
+          limit: r.limit && {
+            ministryId: r.limit.ministry?.id ?? null,
+            lifeStageId: r.limit.lifeStage?.id ?? null,
+            locationId: r.limit.location?.id ?? null,
+          },
         })) ?? [],
   );
   // The server refuses roles with more access than the person giving them has.
@@ -334,6 +342,7 @@ function EditUser({
                         <LimitPicker
                           key={g.roleId}
                           label={`Limit ${role?.name ?? 'role'} to`}
+                          branchId={g.branchId}
                           value={g.limit}
                           kinds={kinds}
                           onChange={(limit) => setGrants(grants.map((x) => (x === g ? { ...g, limit } : x)))}
@@ -370,16 +379,24 @@ function EditUser({
 }
 
 interface Limit {
-  kind: LimitKind;
-  id: string;
+  ministryId: string | null;
+  lifeStageId: string | null;
+  locationId: string | null;
 }
 interface Grant {
   roleId: string;
   branchId: string;
   limit?: Limit | null;
 }
-const sameLimit = (a?: Limit | null, b?: Limit | null) => a?.kind === b?.kind && a?.id === b?.id;
-const LIMIT_NOTE = 'Limited, it only counts at matching events, and for that ministry or room.';
+const normalizeLimit = (l: Limit): Limit | null => (l.ministryId || l.lifeStageId || l.locationId ? l : null);
+const sameLimit = (a?: Limit | null, b?: Limit | null) =>
+  (a?.ministryId ?? null) === (b?.ministryId ?? null) &&
+  (a?.lifeStageId ?? null) === (b?.lifeStageId ?? null) &&
+  (a?.locationId ?? null) === (b?.locationId ?? null);
+const limitKey = (l?: Limit | null) =>
+  `${l?.ministryId ?? ''}:${l?.lifeStageId ?? ''}:${l?.locationId ?? ''}`;
+const LIMIT_NOTE =
+  'Leave life stage blank for the whole satellite, or pick one to narrow events to that life stage.';
 /** Which limit kinds keep at least one permission on this role. */
 const limitKindsFor = (role?: Role) =>
   role
@@ -388,62 +405,110 @@ const limitKindsFor = (role?: Role) =>
       )
     : [];
 
-/** Whole place, or one ministry, life stage or location there. `kinds` leaves out what cannot be limited. */
+/** Separate ministry, life stage and location pickers. `kinds` leaves out what cannot be limited. */
 function LimitPicker({
   label,
+  branchId,
   value,
   onChange,
   kinds = ['ministry', 'lifeStage', 'location'],
 }: {
   label: string;
+  branchId?: string;
   value?: Limit | null;
   onChange: (limit: Limit | null) => void;
   kinds?: LimitKind[];
 }) {
+  const { places } = useMe();
   const ministries = useApi<MinistrySummary[]>('listMinistries');
   const stages = useApi<LifeStage[]>('listLifeStages');
   const locations = useApi<Location[]>('listLocations');
-  const id = `limit-${label.replace(/\W+/g, '-')}`;
+  const base = `limit-${label.replace(/\W+/g, '-')}`;
+  const current: Limit = {
+    ministryId: value?.ministryId ?? null,
+    lifeStageId: value?.lifeStageId ?? null,
+    locationId: value?.locationId ?? null,
+  };
+  // Include ministries at branchId or under it, and locations at, under, or above branchId (matching server limitColumns).
+  const isUnder = (id: string, anc: string) => {
+    for (let at: string | null = id; at; at = places.find((p) => p.id === at)?.parentId ?? null)
+      if (at === anc) return true;
+    return false;
+  };
+  const filteredMinistries = (ministries.data ?? []).filter(
+    (m) =>
+      (!branchId || isUnder(m.branchId, branchId)) &&
+      (!m.lifeStageId || !current.lifeStageId || m.lifeStageId === current.lifeStageId),
+  );
+  const filteredLocations = (locations.data ?? []).filter(
+    (l) => !branchId || isUnder(l.branchId, branchId) || isUnder(branchId, l.branchId),
+  );
+  const update = (patch: Partial<Limit>) => onChange(normalizeLimit({ ...current, ...patch }));
   return (
     <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <select
-        id={id}
-        value={value ? `${value.kind}:${value.id}` : ''}
-        onChange={(e) => {
-          const [kind, limitId] = e.target.value.split(':') as [LimitKind, string];
-          onChange(e.target.value ? { kind, id: limitId } : null);
-        }}
-      >
-        <option value="">The whole place</option>
+      <span className="label">{label}</span>
+      <div className="pair">
         {kinds.includes('lifeStage') && (
-          <optgroup label="Life stage">
-            {stages.data?.map((l) => (
-              <option key={l.id} value={`lifeStage:${l.id}`}>
-                {l.name}
-              </option>
-            ))}
-          </optgroup>
+          <div className="field">
+            <label htmlFor={`${base}-stage`}>Life stage</label>
+            <select
+              id={`${base}-stage`}
+              value={current.lifeStageId ?? ''}
+              onChange={(e) => {
+                const nextStage = e.target.value || null;
+                const chosenMin = ministries.data?.find((m) => m.id === current.ministryId);
+                const clearMin = !!(
+                  chosenMin?.lifeStageId &&
+                  nextStage &&
+                  chosenMin.lifeStageId !== nextStage
+                );
+                update({ lifeStageId: nextStage, ...(clearMin && { ministryId: null }) });
+              }}
+            >
+              <option value="">All life stages (whole place)</option>
+              {stages.data?.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
         {kinds.includes('ministry') && (
-          <optgroup label="Ministry">
-            {ministries.data?.map((m) => (
-              <option key={m.id} value={`ministry:${m.id}`}>
-                {m.name}, {m.branchName}
-              </option>
-            ))}
-          </optgroup>
+          <div className="field">
+            <label htmlFor={`${base}-ministry`}>Ministry</label>
+            <select
+              id={`${base}-ministry`}
+              value={current.ministryId ?? ''}
+              onChange={(e) => update({ ministryId: e.target.value || null })}
+            >
+              <option value="">Any ministry</option>
+              {filteredMinistries.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {branchId ? m.name : `${m.name}, ${m.branchName}`}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
         {kinds.includes('location') && (
-          <optgroup label="Location">
-            {locations.data?.map((l) => (
-              <option key={l.id} value={`location:${l.id}`}>
-                {l.name}, {l.branchName}
-              </option>
-            ))}
-          </optgroup>
+          <div className="field">
+            <label htmlFor={`${base}-location`}>Location</label>
+            <select
+              id={`${base}-location`}
+              value={current.locationId ?? ''}
+              onChange={(e) => update({ locationId: e.target.value || null })}
+            >
+              <option value="">Any location</option>
+              {filteredLocations.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {branchId ? l.name : `${l.name}, ${l.branchName}`}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
-      </select>
+      </div>
       {value && <p className="hint">{LIMIT_NOTE}</p>}
     </div>
   );
@@ -484,7 +549,7 @@ function Exceptions({ user }: { user: User }) {
                   {x.allow ? 'Given' : 'Taken away'}: {PERMISSIONS[x.permission] ?? x.permission}
                 </strong>
                 <small>
-                  {[x.branchName, x.limit?.name, x.note, x.grantedBy && `by ${x.grantedBy}`]
+                  {[x.branchName, formatLimit(x.limit), x.note, x.grantedBy && `by ${x.grantedBy}`]
                     .filter(Boolean)
                     .join(', ')}
                 </small>
@@ -541,7 +606,14 @@ function Exceptions({ user }: { user: User }) {
         {places.length > 1 && (
           <div className="field">
             <label htmlFor="exception-place">Where</label>
-            <select id="exception-place" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+            <select
+              id="exception-place"
+              value={branchId}
+              onChange={(e) => {
+                setBranchId(e.target.value);
+                setLimit(null);
+              }}
+            >
               {places.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -551,7 +623,7 @@ function Exceptions({ user }: { user: User }) {
           </div>
         )}
         {allow && kinds.length > 0 && (
-          <LimitPicker label="Only for" value={limit} onChange={setLimit} kinds={kinds} />
+          <LimitPicker label="Only for" branchId={branchId} value={limit} onChange={setLimit} kinds={kinds} />
         )}
       </div>
       <Field
@@ -634,7 +706,7 @@ function GrantList({
           const place = places.find((p) => p.id === g.branchId)?.name;
           const kinds = limitKindsFor(role);
           return (
-            <li key={g.roleId + g.branchId + (g.limit?.id ?? '')}>
+            <li key={g.roleId + g.branchId + limitKey(g.limit)}>
               <span>
                 <strong>
                   {role?.name}, {place}
@@ -643,6 +715,7 @@ function GrantList({
                 {kinds.length > 0 && (
                   <LimitPicker
                     label={`Limit ${role?.name ?? 'role'} at ${place ?? 'this place'} to`}
+                    branchId={g.branchId}
                     value={g.limit}
                     kinds={kinds}
                     onChange={(limit) =>

@@ -226,6 +226,7 @@ test('volunteers are assigned per session, with one role each', async () => {
   assert.deepEqual(Object.keys(list[0]).sort(), [
     'answer',
     'attendeeId',
+    'checkedIn',
     'churchId',
     'dgroupLate',
     'displayName',

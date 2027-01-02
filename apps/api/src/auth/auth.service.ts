@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Me, Parsed, Permission, Place } from '@church/api-contract';
+import { LIMITS, type Me, type Parsed, type Permission, type Place } from '@church/api-contract';
 import { hash, verify } from '@node-rs/argon2';
 import {
   Access,
@@ -7,6 +7,7 @@ import {
   type Grant,
   grantsOf,
   limitColumns,
+  limitKinds,
   type Tree,
   treeOf,
 } from '../lib/access.js';
@@ -146,8 +147,9 @@ export class AuthService {
        viewing AS (SELECT s.view_as_role_id AS role_id, COALESCE(r.name, 'Head of ' || m.name) AS role, b.id AS branch_id, b.name AS place,
            s.view_as_ministry_id AS ministry_id, s.view_as_life_stage_id AS life_stage_id, s.view_as_location_id AS location_id,
            m.life_stage_id AS ministry_stage, m.branch_id AS ministry_branch,
-           COALESCE((SELECT for_children FROM life_stages WHERE id = m.life_stage_id), false) AS children,
-           CASE WHEN r.id IS NULL THEN NULL ELSE COALESCE(m.name, ls.name, l.name) END AS limit_name
+           COALESCE((SELECT for_children FROM life_stages WHERE id = COALESCE(s.view_as_life_stage_id, m.life_stage_id)), false) AS children,
+           CASE WHEN r.id IS NULL THEN NULLIF(concat_ws(', ', ls.name, l.name), '')
+                ELSE NULLIF(concat_ws(', ', m.name, ls.name, l.name), '') END AS limit_name
          FROM sessions s JOIN branches b ON b.id = s.view_as_branch_id LEFT JOIN roles r ON r.id = s.view_as_role_id
          LEFT JOIN ministries m ON m.id = s.view_as_ministry_id LEFT JOIN life_stages ls ON ls.id = s.view_as_life_stage_id
          LEFT JOIN locations l ON l.id = s.view_as_location_id, admin
@@ -158,24 +160,28 @@ export class AuthService {
          CASE WHEN EXISTS (SELECT 1 FROM viewing)
            THEN COALESCE((SELECT json_agg(g) FROM (
                   SELECT rp.permission, v.branch_id AS "branchId", v.ministry_id AS "ministryId", v.life_stage_id AS "lifeStageId",
-                    v.location_id AS "locationId", v.ministry_stage AS "ministryStage"
+                    v.location_id AS "locationId", v.ministry_stage AS "ministryStage", v.ministry_branch AS "ministryBranch"
                   FROM viewing v JOIN role_permissions rp ON rp.role_id = v.role_id
                   UNION ALL
                   -- What heading a ministry brings, as in the user_permissions view, and changing that ministry.
-                  SELECT p, v.ministry_branch, NULL, NULL, NULL, NULL FROM viewing v
+                  SELECT p, v.ministry_branch, NULL, NULL, NULL, NULL, v.ministry_branch FROM viewing v
                     CROSS JOIN unnest(ARRAY['attendee.search_limited', 'attendee.create']) p WHERE v.role_id IS NULL
                   UNION ALL
-                  -- Their own events of the ministry's life stage, like a real head.
-                  SELECT p, v.ministry_branch, v.ministry_id, NULL, NULL, v.ministry_stage FROM viewing v
+                  -- Their own events of the chosen/ministry life stage (or whole satellite when neither has one).
+                  SELECT p, v.ministry_branch, v.ministry_id, v.life_stage_id, v.location_id, v.ministry_stage, v.ministry_branch FROM viewing v
                     CROSS JOIN unnest(ARRAY['event.read', 'event.manage', 'volunteer.manage', 'registration.manage', 'registration.override',
                       'checkin.perform', 'attendance.override', 'checkin.by_name', 'report.view', 'report.export']) p
                     WHERE v.role_id IS NULL
                   UNION ALL
-                  SELECT 'attendee.minors', v.ministry_branch, NULL, NULL, NULL, NULL FROM viewing v WHERE v.role_id IS NULL AND v.children
+                  -- Heading a ministry of a life stage puts them on its core team: all of its events.
+                  SELECT 'event.all', v.ministry_branch, v.ministry_id, v.life_stage_id, v.location_id, v.ministry_stage, v.ministry_branch FROM viewing v
+                    WHERE v.role_id IS NULL AND COALESCE(v.life_stage_id, v.ministry_stage) IS NOT NULL
                   UNION ALL
-                  SELECT 'nxtgen.checkin', v.ministry_branch, v.ministry_id, NULL, NULL, v.ministry_stage FROM viewing v WHERE v.role_id IS NULL AND v.children
+                  SELECT 'attendee.minors', v.ministry_branch, NULL, NULL, NULL, NULL, v.ministry_branch FROM viewing v WHERE v.role_id IS NULL AND v.children
                   UNION ALL
-                  SELECT 'ministry.manage', v.ministry_branch, v.ministry_id, NULL, NULL, v.ministry_stage FROM viewing v WHERE v.role_id IS NULL
+                  SELECT 'nxtgen.checkin', v.ministry_branch, v.ministry_id, v.life_stage_id, v.location_id, v.ministry_stage, v.ministry_branch FROM viewing v WHERE v.role_id IS NULL AND v.children
+                  UNION ALL
+                  SELECT 'ministry.manage', v.ministry_branch, v.ministry_id, v.life_stage_id, NULL, v.ministry_stage, v.ministry_branch FROM viewing v WHERE v.role_id IS NULL
                 ) g), '[]')
            ELSE ${grantsOf('u.id')} END AS grants,
          CASE WHEN EXISTS (SELECT 1 FROM viewing) THEN '{}'::text[]
@@ -203,7 +209,7 @@ export class AuthService {
        FROM users u WHERE id = $1`,
       [actor.id, actor.homeBranchId],
     );
-    const places = await this.db.query<Omit<Place, 'makesEvents' | 'managesAccounts'>>(
+    const places = await this.db.query<Omit<Place, 'makesEvents' | 'managesAccounts' | 'makesMinistries'>>(
       `SELECT id, name, kind, parent_id FROM branches WHERE id = ANY($1)
        ORDER BY (SELECT count(*) FROM branch_tree t WHERE t.descendant_id = branches.id), lower(name)`,
       [[...actor.access.places()]],
@@ -220,17 +226,21 @@ export class AuthService {
         ...p,
         makesEvents: actor.access.eventLimitAt('event.manage', p.id) !== undefined,
         managesAccounts: actor.access.can('user.manage', p.id),
+        makesMinistries: actor.access.ministryLimitAt('ministry.manage', p.id) !== undefined,
       })),
       ...row!,
       viewingAs: actor.viewingAs ?? null,
       debug: actor.isSystemAdmin
         ? {
-            roles: await this.db.query('SELECT id, name FROM roles ORDER BY is_system DESC, lower(name)'),
+            roles: await this.db.query(
+              `SELECT r.id, r.name, ARRAY(SELECT permission FROM role_permissions WHERE role_id = r.id ORDER BY 1) AS permissions
+               FROM roles r ORDER BY r.is_system DESC, lower(r.name)`,
+            ),
             places: await this.db.query(
               `SELECT id, name FROM branches WHERE is_active ORDER BY kind <> 'church', kind <> 'hub', lower(name)`,
             ),
             ministries: await this.db.query(
-              `SELECT m.id, m.name, m.branch_id, l.name AS life_stage FROM ministries m LEFT JOIN life_stages l ON l.id = m.life_stage_id
+              `SELECT m.id, m.name, m.branch_id, m.life_stage_id, l.name AS life_stage FROM ministries m LEFT JOIN life_stages l ON l.id = m.life_stage_id
                ORDER BY lower(m.name)`,
             ),
             lifeStages: await this.db.query('SELECT id, name FROM life_stages ORDER BY position'),
@@ -254,6 +264,19 @@ export class AuthService {
       );
       if (!found) throw new AppError('NOT_FOUND');
       const [ministry, stage, location] = await limitColumns(q, limit, branchId);
+      const kinds = limitKinds(limit);
+      if (roleId && kinds.length) {
+        const granted = await q<{ permission: Permission }>(
+          'SELECT permission FROM role_permissions WHERE role_id = $1',
+          [roleId],
+        );
+        if (
+          !granted.some((g) =>
+            kinds.every((k) => (LIMITS[k] as readonly Permission[]).includes(g.permission)),
+          )
+        )
+          throw new AppError('VALIDATION_FAILED', { title: 'That role cannot be limited that way.' });
+      }
       await q(
         `UPDATE sessions SET view_as_role_id = $2, view_as_branch_id = $3, view_as_ministry_id = $4,
            view_as_life_stage_id = $5, view_as_location_id = $6 WHERE token_hash = $1`,
@@ -304,7 +327,7 @@ export class AuthService {
       return { name: user.fullName, token: await this.createLink(q, user.id, '1 hour') };
     });
     // Not awaited, so the reply takes the same time whether or not the account exists.
-    if (token) void sendLink(email, token.name, token.token, '1 hour');
+    if (token) void sendLink(email, token.name, token.token, '1 hour', true);
   }
 
   async setPassword(token: string, password: string, ip: string) {

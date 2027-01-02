@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Ministry, MinistrySchedule, MinistrySummary, Parsed, Permission } from '@church/api-contract';
 import { assertHolds } from '../admin/users.service.js';
-import { limitedMinistriesByStage } from '../lib/access.js';
+import { limitedMinistriesByStage, matchesMinistryEvents } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { Db, type Query, uuidv7 } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
@@ -50,11 +50,24 @@ export class MinistriesService {
     ];
   }
 
-  list(ctx: Ctx) {
-    return this.db.query<MinistrySummary>(
-      `${SELECT} WHERE m.branch_id = ANY($5) OR m.id = ANY($1) OR ${limitedMinistriesByStage('m', '$4')} OR ${THEIRS} ORDER BY lower(m.name), lower(b.name)`,
-      [...this.scope(ctx), ctx.actor.access.units('ministry.manage')],
-    );
+  /** What the signed-in user may do beyond editing it, so the page shows only buttons that work. */
+  private flags = (ctx: Ctx, m: MinistrySummary): MinistrySummary => {
+    const manages = this.manages(ctx, m);
+    return {
+      ...m,
+      // As setMember checks: heading a life stage's ministry also needs managing its events.
+      manages: manages && (!m.lifeStageId || ctx.actor.access.canMinistry('event.manage', m)),
+      deletable: manages && ctx.actor.access.ministryLimitAt('ministry.manage', m.branchId) !== undefined,
+    };
+  };
+
+  async list(ctx: Ctx) {
+    return (
+      await this.db.query<MinistrySummary>(
+        `${SELECT} WHERE m.branch_id = ANY($5) OR m.id = ANY($1) OR ${limitedMinistriesByStage('m', '$4')} OR ${THEIRS} ORDER BY lower(m.name), lower(b.name)`,
+        [...this.scope(ctx), ctx.actor.access.units('ministry.manage')],
+      )
+    ).map((m) => this.flags(ctx, m));
   }
 
   /** The ministry, for someone who may change it. */
@@ -78,7 +91,7 @@ export class MinistriesService {
        WHERE mm.ministry_id = $1 ORDER BY mm.is_head DESC, lower(a.last_name), lower(a.first_name)`,
       [id],
     );
-    return { ...ministry, members };
+    return { ...this.flags(ctx, ministry), members };
   }
 
   private async lock(q: Query, id: string) {
@@ -181,6 +194,8 @@ export class MinistriesService {
     return this.db.tx(async (q) => {
       await this.lock(q, id);
       const { name, roles, branchId } = await this.own(q, ctx, id);
+      if (ctx.actor.access.ministryLimitAt('ministry.manage', branchId) === undefined)
+        throw new AppError('FORBIDDEN');
       await this.assertUnused(q, branchId, roles);
       // Before it is gone, so the log still finds its satellite.
       await audit(q, ctx, 'ministry.deleted', 'ministry', id, { before: { name, roles } });
@@ -223,14 +238,18 @@ export class MinistriesService {
       );
       if (head && !before?.isHead) {
         // Leading adds event rights. With "every event" they reach other people's events, so only someone who holds them may do that.
+        // Limited grants count too: a Core Team member must not make themselves a head.
         const held = await q<{ permission: Permission; branchId: string }>(
-          `SELECT DISTINCT p.permission, t.descendant_id AS branch_id FROM user_permissions p JOIN users u ON u.id = p.user_id
+          `SELECT DISTINCT p.permission, t.descendant_id AS branch_id FROM user_grants p JOIN users u ON u.id = p.user_id
            JOIN branch_tree t ON (t.ancestor_id = p.branch_id AND t.descendant_id = $2) OR (t.ancestor_id = $2 AND t.descendant_id = p.branch_id)
-           WHERE u.attendee_id = $1`,
+           WHERE u.attendee_id = $1 AND p.allow`,
           [attendeeId, ministry.branchId],
         );
         if (held.some((h) => h.permission === 'event.all'))
           for (const h of held) assertHolds(ctx, [h.permission], h.branchId);
+        // Heading a ministry of a life stage manages every event of it, so only someone who manages those events may give that.
+        if (ministry.lifeStageId && !ctx.actor.access.canMinistry('event.manage', ministry))
+          throw new AppError('FORBIDDEN');
       }
       await audit(q, ctx, 'ministry.member_saved', 'ministry', id, {
         before,
@@ -255,7 +274,8 @@ export class MinistriesService {
 
   async schedule(ctx: Ctx, id: string, month = ''): Promise<MinistrySchedule> {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new AppError('VALIDATION_FAILED');
-    const { branchId } = await this.own(this.db.query, ctx, id);
+    const ministry = await this.own(this.db.query, ctx, id);
+    const eventScope = ctx.actor.access.ministryEventLimits(ministry);
     const its = (role: string) =>
       `EXISTS (SELECT 1 FROM ministry_roles mr WHERE mr.ministry_id = $1 AND lower(mr.name) = lower(${role}))`;
     const sessions = await this.db.query<MinistrySchedule['sessions'][number]>(
@@ -274,18 +294,19 @@ export class MinistriesService {
        FROM event_sessions s JOIN events e ON e.id = s.event_id
        WHERE e.branch_id = $3 AND e.status IN ('published', 'closed') AND s.ends_at > now()
          AND to_char(s.starts_at AT TIME ZONE e.timezone, 'YYYY-MM') = $2
+         AND ${matchesMinistryEvents('e', '$4')}
        ORDER BY s.starts_at, lower(e.name), s.id`,
-      [id, month, branchId],
+      [id, month, ministry.branchId, eventScope],
     );
     const requests = await this.db.query<MinistrySchedule['requests'][number]>(
       `SELECT x.*, a.first_name || ' ' || a.last_name AS display_name, t.starts_at AS to_starts_at
        FROM ministries m CROSS JOIN LATERAL (
          SELECT r.id, r.attendee_id, r.session_id, v.role, r.signup, r.to_session_id, r.to_role, r.reason, r.requested_at,
            e.name AS event_name, s.starts_at
-         FROM ${ITS_REQUESTS}) x
+         FROM ${ITS_REQUESTS} AND ${matchesMinistryEvents('e', '$2')}) x
        JOIN attendees a ON a.id = x.attendee_id LEFT JOIN event_sessions t ON t.id = x.to_session_id
        WHERE m.id = $1 ORDER BY x.starts_at, x.id`,
-      [id],
+      [id, eventScope],
     );
     return { sessions, requests };
   }
@@ -299,6 +320,7 @@ export class MinistriesService {
   assign(ctx: Ctx, id: string, body: Parsed<'assignVolunteer'>) {
     return this.db.tx(async (q) => {
       const ministry = await this.own(q, ctx, id);
+      const eventScope = ctx.actor.access.ministryEventLimits(ministry);
       const role = this.assertRole(ministry, body.role);
       const [member] = await q<{ roles: string[] }>(
         'SELECT roles FROM ministry_members WHERE ministry_id = $1 AND attendee_id = $2',
@@ -310,8 +332,9 @@ export class MinistriesService {
       const sessions = await q<{ id: string; eventId: string; role: string | null }>(
         `SELECT s.id, s.event_id, v.role FROM event_sessions s JOIN events e ON e.id = s.event_id
          LEFT JOIN session_volunteers v ON v.session_id = s.id AND v.attendee_id = $2
-         WHERE s.id = ANY($1) AND e.branch_id = $3 AND s.ends_at > now() AND e.status IN ('published', 'closed')`,
-        [body.sessionIds, body.attendeeId, ministry.branchId],
+         WHERE s.id = ANY($1) AND e.branch_id = $3 AND s.ends_at > now() AND e.status IN ('published', 'closed')
+           AND ${matchesMinistryEvents('e', '$4')}`,
+        [body.sessionIds, body.attendeeId, ministry.branchId, eventScope],
       );
       if (sessions.length !== new Set(body.sessionIds).size) throw new AppError('NOT_FOUND');
       // A head may not take someone away from another ministry.
@@ -332,10 +355,11 @@ export class MinistriesService {
   unassign(ctx: Ctx, id: string, body: Parsed<'removeVolunteer'>) {
     return this.db.tx(async (q) => {
       const ministry = await this.own(q, ctx, id);
+      const eventScope = ctx.actor.access.ministryEventLimits(ministry);
       const [slot] = await q<{ eventId: string; role: string }>(
         `SELECT s.event_id, v.role FROM session_volunteers v JOIN event_sessions s ON s.id = v.session_id JOIN events e ON e.id = s.event_id
-         WHERE v.session_id = $1 AND v.attendee_id = $2 AND e.branch_id = $3`,
-        [body.sessionId, body.attendeeId, ministry.branchId],
+         WHERE v.session_id = $1 AND v.attendee_id = $2 AND e.branch_id = $3 AND ${matchesMinistryEvents('e', '$4')}`,
+        [body.sessionId, body.attendeeId, ministry.branchId, eventScope],
       );
       if (!slot) throw new AppError('NOT_FOUND');
       this.assertRole(ministry, slot.role);
@@ -345,11 +369,12 @@ export class MinistriesService {
 
   decide(ctx: Ctx, id: string, requestId: string, approve: boolean) {
     return this.db.tx(async (q) => {
-      await this.own(q, ctx, id);
+      const ministry = await this.own(q, ctx, id);
+      const eventScope = ctx.actor.access.ministryEventLimits(ministry);
       const [request] = await q<{ eventId: string }>(
-        `SELECT x.event_id FROM ministries m CROSS JOIN LATERAL (SELECT r.id, r.event_id FROM ${ITS_REQUESTS}) x
+        `SELECT x.event_id FROM ministries m CROSS JOIN LATERAL (SELECT r.id, r.event_id FROM ${ITS_REQUESTS} AND ${matchesMinistryEvents('e', '$3')}) x
          WHERE m.id = $1 AND x.id = $2`,
-        [id, requestId],
+        [id, requestId, eventScope],
       );
       if (!request) throw new AppError('NOT_FOUND');
       await this.volunteers.decideIn(q, ctx, request.eventId, requestId, approve);

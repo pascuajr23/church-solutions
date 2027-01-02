@@ -7,6 +7,7 @@ import { CameraIcon, SearchIcon } from '../components/icons';
 import { Scanner } from '../components/Scanner';
 import { Banner, Dialog, Loaded, Reason } from '../components/ui';
 import { dateOf, dateTime, fieldText, time } from '../lib';
+import { StreakNote } from '../components/Streak';
 import { readQueue, saveScan, useSendSaved } from './offline';
 import { useStation } from './station';
 import { Countdown } from '../components/Countdown';
@@ -24,6 +25,8 @@ interface Result {
   retry?: { scan: Scan; key: string };
   /** Just checked in here: the attendance to take back if it was a slip. */
   undo?: string;
+  /** Sessions in a row, shown from 3 so staff can congratulate them. */
+  streak?: number;
   /** Still in: they leave only with an adult allowed to take them. */
   leave?: { childId: string; name: string };
   /** Scanned again at the same event: they may be leaving, or coming back. */
@@ -42,7 +45,16 @@ const readStation = () => localStorage.getItem(STATION) ?? '';
 const waitFor = (r: Result) => (r.leaveEvent ? 6000 : r.undo ? 6000 : r.tone === 'good' ? 1500 : 2500);
 
 function refusal(e: ApiError, scan: Scan, key: string): Result {
-  const { displayName: name, checkedInAt, checkedOutAt, attendeeId, inRoom } = e.problem;
+  const {
+    displayName: name,
+    checkedInAt,
+    checkedOutAt,
+    attendeeId,
+    inRoom,
+    volunteerRole,
+    streak,
+  } = e.problem;
+  const serving = volunteerRole ? ` · serving as ${volunteerRole}` : '';
   // A child scanned again while still inside is leaving: the next scan is the adult taking them.
   if (e.code === 'DUPLICATE_CHECKIN' && inRoom && attendeeId)
     return {
@@ -58,11 +70,17 @@ function refusal(e: ApiError, scan: Scan, key: string): Result {
     !checkedOutAt &&
     Date.now() - Date.parse(checkedInAt) < 120_000
   )
-    return { tone: 'warn', title: 'Already checked in', name, detail: `Checked in ${dateTime(checkedInAt)}` };
+    return {
+      tone: 'warn',
+      title: `Already checked in${serving}`,
+      name,
+      detail: `Checked in ${dateTime(checkedInAt)}`,
+      streak,
+    };
   if (e.code === 'DUPLICATE_CHECKIN')
     return {
       tone: 'warn',
-      title: checkedOutAt ? 'Already checked out' : 'Already checked in',
+      title: checkedOutAt ? 'Already checked out' : `Already checked in${serving}`,
       name,
       detail: checkedOutAt
         ? `Left ${dateTime(checkedOutAt)}`
@@ -190,7 +208,13 @@ function Kiosk({ event }: { event: ChurchEvent }) {
       setBusy(true);
       try {
         const done = await call<
-          { attendanceId: string; displayName: string; checkedInAt: string },
+          {
+            attendanceId: string;
+            displayName: string;
+            checkedInAt: string;
+            volunteerRole: string | null;
+            streak: number;
+          },
           'checkIn'
         >('checkIn', {
           params: { id: event.id },
@@ -199,9 +223,10 @@ function Kiosk({ event }: { event: ChurchEvent }) {
         });
         setResult({
           tone: 'good',
-          title: 'Checked in',
+          title: done.volunteerRole ? `Checked in · serving as ${done.volunteerRole}` : 'Checked in',
           name: done.displayName,
           detail: time(done.checkedInAt),
+          streak: done.streak,
           undo: done.attendanceId,
         });
 
@@ -508,6 +533,7 @@ function Kiosk({ event }: { event: ChurchEvent }) {
             <p className="result-title">{result.title}</p>
             {result.name && <p className="result-name">{result.name}</p>}
             {result.detail && <p>{result.detail}</p>}
+            <StreakNote streak={result.streak} />
             {result.tone !== 'bad' && !result.leave && (
               <Countdown key={result.undo ?? result.title} ms={waitFor(result)} />
             )}

@@ -1,4 +1,10 @@
-import type { LimitKind, Permission, Repeats } from './codes.js';
+import type { Permission, Repeats } from './codes.js';
+
+export interface ScopeLimit {
+  ministry: { id: string; name: string } | null;
+  lifeStage: { id: string; name: string } | null;
+  location: { id: string; name: string } | null;
+}
 
 export type EventStatus = 'draft' | 'published' | 'closed' | 'cancelled' | 'archived';
 export interface Page<T> {
@@ -22,10 +28,16 @@ export interface Me {
   viewingAs: { role: string; place: string; limit: string | null } | null;
   /** The debug menu's choices: only for system administrators, and there while they test as another role. */
   debug: {
-    roles: { id: string; name: string }[];
+    roles: { id: string; name: string; permissions: Permission[] }[];
     places: { id: string; name: string }[];
     /** For limiting the role, or heading a ministry. branchId says where each is. */
-    ministries: { id: string; name: string; branchId: string; lifeStage: string | null }[];
+    ministries: {
+      id: string;
+      name: string;
+      branchId: string;
+      lifeStageId: string | null;
+      lifeStage: string | null;
+    }[];
     lifeStages: { id: string; name: string }[];
     locations: { id: string; name: string; branchId: string }[];
     version: AppVersion;
@@ -49,6 +61,8 @@ export interface Place {
   makesEvents: boolean;
   /** They may give accounts and roles here. */
   managesAccounts: boolean;
+  /** They may make ministries here. */
+  makesMinistries: boolean;
 }
 export interface Role {
   id: string;
@@ -74,7 +88,7 @@ export interface User {
     branchId: string;
     branchName: string;
     /** What the role is limited to, if anything. */
-    limit: { kind: LimitKind; id: string; name: string } | null;
+    limit: ScopeLimit | null;
   }[];
   exceptions: UserException[];
 }
@@ -85,7 +99,7 @@ export interface UserException {
   branchId: string;
   branchName: string;
   allow: boolean;
-  limit: { kind: LimitKind; id: string; name: string } | null;
+  limit: ScopeLimit | null;
   note: string | null;
   grantedBy: string | null;
   grantedAt: string;
@@ -371,6 +385,8 @@ export interface Volunteer {
   otherSatellite?: string | null;
   /** Picked by a rotation and not yet said yes. */
   answer: 'pending' | 'accepted';
+  /** Scanned in at this session. Null when the event has no check-in. */
+  checkedIn?: boolean | null;
 }
 /** What filling a month did. */
 export interface ReportTemplate {
@@ -544,6 +560,10 @@ export interface MinistrySummary {
   /** Requests waiting for an answer. Always 0 without canEdit. */
   pending: number;
   lifeStageId: string | null;
+  /** The signed-in user may choose its heads. */
+  manages: boolean;
+  /** The signed-in user may delete it. */
+  deletable: boolean;
 }
 export interface Ministry extends MinistrySummary {
   members: {
@@ -891,6 +911,18 @@ export interface SelfCheckInNew extends CheckInResult {
   /** Their new Church ID and QR code, to save on their phone or print. */
   issued: IssuedId;
 }
+/** What was counted by hand at one date of an event without check-in. First-timers are among the men and women. */
+export interface SessionHeadcount {
+  sessionId: string;
+  male: number;
+  female: number;
+  firstTimersMale: number;
+  firstTimersFemale: number;
+  newBelievers: number;
+  notes: string | null;
+  recordedBy: string | null;
+  updatedAt: string;
+}
 export interface ReportDate {
   sessionId: string;
   name: string | null;
@@ -927,6 +959,10 @@ export interface CheckInResult {
   attendanceId: string;
   displayName: string;
   checkedInAt: string;
+  /** What they serve as at this session, for greeting them. Null when not assigned. */
+  volunteerRole: string | null;
+  /** Sessions of a recurring event attended in a row, this one included. 0 when the event is not recurring. */
+  streak: number;
 }
 export interface CheckInMatch {
   attendeeId: string;
@@ -1113,6 +1149,9 @@ export interface Problem {
   checkedOutAt?: string;
   /** DUPLICATE_CHECKIN at an event with check-out: still in, so scanning an authorized adult checks them out. */
   inRoom?: boolean;
+  /** DUPLICATE_CHECKIN: as in CheckInResult, for greeting them anyway. */
+  volunteerRole?: string | null;
+  streak?: number;
   /** DUPLICATE_ATTENDEE_CANDIDATES. When canCreate is false, staff must help. */
   candidates?: Candidate[];
   canCreate?: boolean;

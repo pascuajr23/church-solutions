@@ -34,7 +34,14 @@ test('register once, reuse the ID, check in, and get an accurate report', async 
     await minister.client.post(`/events/${second.id}/check-ins`, { method: 'qr', credential: issued.token }),
   );
   assert.equal(done.status, 'CHECKED_IN');
-  assert.deepEqual(Object.keys(done).sort(), ['attendanceId', 'checkedInAt', 'displayName', 'status']);
+  assert.deepEqual(Object.keys(done).sort(), [
+    'attendanceId',
+    'checkedInAt',
+    'displayName',
+    'status',
+    'streak',
+    'volunteerRole',
+  ]);
   const again = await minister.client.post(`/events/${second.id}/check-ins`, {
     method: 'barcode',
     credential: issued.churchId,
@@ -437,4 +444,29 @@ test('erasing a person removes their details everywhere but keeps event totals',
   // Their place at the full upcoming event is free, and they can start again as a new person.
   const again = ok(await anon.post(`/public/events/${next.code}/registrations/new`, p));
   assert.notEqual(again.issued.churchId, issued.churchId);
+});
+
+test('an assigned volunteer is admitted without registering, and shows as checked in', async () => {
+  const minister = await w.staff('Ministry Head');
+  const usher = await w.staff('Volunteer');
+  const { id } = await w.event(minister.client);
+  const [session] = ok(await minister.client.get(`/events/${id}`)).sessions;
+  ok(
+    await minister.client.post(`/events/${id}/volunteers`, {
+      attendeeId: usher.attendeeId,
+      role: 'Usher',
+      sessionIds: [session.id],
+    }),
+  );
+  const mine = async () =>
+    (
+      ok(await w.admin.get(`/events/${id}/volunteers`)) as { attendeeId: string; checkedIn: boolean | null }[]
+    ).find((v) => v.attendeeId === usher.attendeeId)!;
+  assert.equal((await mine()).checkedIn, false);
+  const done = ok(
+    await w.admin.post(`/events/${id}/check-ins`, { method: 'manual', attendeeId: usher.attendeeId }),
+  );
+  assert.equal(done.volunteerRole, 'Usher');
+  assert.equal(done.streak, 0); // not a recurring event
+  assert.equal((await mine()).checkedIn, true);
 });

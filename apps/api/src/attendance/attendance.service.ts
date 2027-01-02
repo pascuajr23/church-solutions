@@ -14,6 +14,7 @@ import type {
   CheckInResult,
   EventStatus,
   Parsed,
+  SessionHeadcount,
 } from '@church/api-contract';
 import { AttendeesService } from '../attendees/attendees.service.js';
 import { eventAccess } from '../lib/access.js';
@@ -110,6 +111,23 @@ export class AttendanceService {
     if (!anySession) throw new AppError('NOT_FOUND');
     if (another) throw new AppError('SESSION_REQUIRED');
     throw new AppError('CHECKIN_NOT_OPEN');
+  }
+
+  /** For greeting whoever was just scanned: what they serve as here, and sessions of a recurring event attended in a row. */
+  private async greeting(q: Query, eventId: string, sessionId: string, attendeeId: string) {
+    const [row] = await q<{ volunteerRole: string | null; streak: number }>(
+      `SELECT (SELECT role FROM session_volunteers WHERE session_id = $2 AND attendee_id = $3 AND answer = 'accepted') AS volunteer_role,
+         -- Everything after the last session they missed, ending with this one.
+         (SELECT count(*)::int FROM event_sessions s
+          JOIN events e ON e.id = s.event_id JOIN event_sessions cur ON cur.id = $2
+          WHERE e.recurring AND s.event_id = $1 AND s.starts_at <= cur.starts_at
+            AND s.starts_at > COALESCE((SELECT max(m.starts_at) FROM event_sessions m
+              WHERE m.event_id = $1 AND m.starts_at < cur.starts_at AND NOT EXISTS (
+                SELECT 1 FROM attendance_records r WHERE r.session_id = m.id AND r.attendee_id = $3 AND r.status = 'valid')),
+              '-infinity')) AS streak`,
+      [eventId, sessionId, attendeeId],
+    );
+    return { volunteerRole: row?.volunteerRole ?? null, streak: row?.streak ?? 0 };
   }
 
   private async person(q: Query, id: string) {
@@ -276,8 +294,16 @@ export class AttendanceService {
         `SELECT id FROM event_registrations WHERE event_id = $1 AND attendee_id = $2 AND status = 'registered' FOR UPDATE`,
         [eventId, attendeeId],
       );
+      // Assigned volunteers serve without registering; their scan confirms they came.
+      const [serving] =
+        registration || !needsRegistration
+          ? []
+          : await q(
+              `SELECT 1 FROM session_volunteers WHERE session_id = $1 AND attendee_id = $2 AND answer = 'accepted'`,
+              [sessionId, attendeeId],
+            );
       // Without registration, whoever comes is checked in.
-      const admits = !!registration || !needsRegistration;
+      const admits = !!registration || !needsRegistration || !!serving;
       if (!admits && !body.overrideReason) {
         const [admitted] = await q<{ checkedInAt: string }>(
           `SELECT checked_in_at FROM attendance_records WHERE session_id = $1 AND attendee_id = $2 AND status = 'valid'`,
@@ -290,6 +316,7 @@ export class AttendanceService {
             checkedOutAt: await this.outAt(q, eventId, attendeeId, sessionId),
             attendeeId,
             inRoom: await this.inRoom(q, eventId, attendeeId),
+            ...(await this.greeting(q, eventId, sessionId, attendeeId)),
           });
         throw new AppError('NOT_REGISTERED', { displayName, attendeeId });
       }
@@ -310,6 +337,7 @@ export class AttendanceService {
           checkedOutAt: await this.outAt(q, eventId, attendeeId, sessionId),
           attendeeId,
           inRoom: await this.inRoom(q, eventId, attendeeId),
+          ...(await this.greeting(q, eventId, sessionId, attendeeId)),
         });
       // At an event with check-out, a child checked in here can only leave with an adult allowed to take them.
       await q(
@@ -337,7 +365,13 @@ export class AttendanceService {
         await audit(q, ctx, 'attendance.by_name_allowed', 'attendance', record.id, {
           after: { approvedBy: approved.userId, approver: approved.name },
         });
-      return { status: 'CHECKED_IN', attendanceId: record.id, displayName, checkedInAt };
+      return {
+        status: 'CHECKED_IN',
+        attendanceId: record.id,
+        displayName,
+        checkedInAt,
+        ...(await this.greeting(q, eventId, sessionId, attendeeId)),
+      };
     });
   }
 
@@ -549,6 +583,65 @@ export class AttendanceService {
        WHERE t.event_id = $1 ORDER BY t.checked_in_at DESC LIMIT 5000`,
       [eventId],
     );
+  }
+
+  headcounts(eventId: string) {
+    return this.db.query<SessionHeadcount>(
+      `SELECT h.session_id, h.male, h.female, h.first_timers_male, h.first_timers_female, h.new_believers, h.notes,
+         u.full_name AS recorded_by, h.updated_at
+       FROM session_headcounts h LEFT JOIN users u ON u.id = h.recorded_by
+       WHERE h.event_id = $1 ORDER BY h.updated_at DESC`,
+      [eventId],
+    );
+  }
+
+  /** For an event that does not check people in: one date's head count, written or corrected by hand. */
+  saveHeadcount(ctx: Ctx, eventId: string, sessionId: string, body: Parsed<'headcount'>) {
+    return this.db.tx(async (q) => {
+      const [event] = await q<{ checkin: boolean; status: string }>(
+        'SELECT checkin, status FROM events WHERE id = $1 FOR UPDATE',
+        [eventId],
+      );
+      if (!event) throw new AppError('NOT_FOUND');
+      if (event.checkin)
+        throw new AppError('VALIDATION_FAILED', {
+          title: 'This event counts people by check-in. Turn check-in off to count by hand.',
+        });
+      if (!['published', 'closed'].includes(event.status)) throw new AppError('INVALID_TRANSITION');
+      const [session] = await q<{ started: boolean }>(
+        'SELECT starts_at <= now() AS started FROM event_sessions WHERE id = $1 AND event_id = $2',
+        [sessionId, eventId],
+      );
+      if (!session) throw new AppError('NOT_FOUND');
+      if (!session.started)
+        throw new AppError('VALIDATION_FAILED', { title: 'This date has not started yet.' });
+      const [before] = await q<Omit<SessionHeadcount, 'sessionId' | 'recordedBy' | 'updatedAt'>>(
+        `SELECT male, female, first_timers_male, first_timers_female, new_believers, notes
+         FROM session_headcounts WHERE session_id = $1`,
+        [sessionId],
+      );
+      await q(
+        `INSERT INTO session_headcounts (session_id, event_id, male, female, first_timers_male, first_timers_female, new_believers, notes, recorded_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (session_id) DO UPDATE SET male = $3, female = $4, first_timers_male = $5, first_timers_female = $6,
+           new_believers = $7, notes = $8, recorded_by = $9, updated_at = now()`,
+        [
+          sessionId,
+          eventId,
+          body.male,
+          body.female,
+          body.firstTimersMale,
+          body.firstTimersFemale,
+          body.newBelievers,
+          body.notes,
+          ctx.actor.id,
+        ],
+      );
+      await audit(q, ctx, 'event.headcount_saved', 'event', eventId, {
+        before: before && { sessionId, ...before },
+        after: { sessionId, ...body },
+      });
+    });
   }
 
   /** A slip at the scanner: whoever checked them in may take it back for 2 minutes. */

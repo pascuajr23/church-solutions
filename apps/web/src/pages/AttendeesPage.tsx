@@ -13,7 +13,7 @@ import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { type ApiError, call, queryClient, useAction, useApi } from '../api';
-import { CardWithActions } from '../components/IdCard';
+import { CardWithActions, IssuedCard } from '../components/IdCard';
 import { NewAttendeeForm } from '../components/NewAttendeeForm';
 import { Split } from '../components/Split';
 import { Bone, Dialog, ErrorBanner, Field, Headline, Placeholder, useShown } from '../components/ui';
@@ -367,9 +367,9 @@ function NewPerson() {
         <p className="no-print">
           Print or save this card now. Later, only staff who may reprint ID cards can show it again.
         </p>
-        <CardWithActions card={issued} churchName={churchName}>
+        <IssuedCard card={issued} churchName={churchName}>
           <button onClick={() => void navigate(`/attendees/${issued.id}`)}>Open their record</button>
-        </CardWithActions>
+        </IssuedCard>
         {child.data?.isMinor && parent === 'no' && (
           <section className="panel no-print">
             <h2>Register their parent too?</h2>

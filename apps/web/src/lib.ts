@@ -111,3 +111,6 @@ export const addDays = (date: string, days: number) =>
   new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
 export const addMonths = (month: string, months: number) =>
   new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1 + months)).toISOString().slice(0, 7);
+
+/** 1 from 3 in a row, 2 from 5, 3 from 10: how big the celebration gets. */
+export const streakTier = (n: number) => (n >= 10 ? 3 : n >= 5 ? 2 : 1);

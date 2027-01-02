@@ -199,10 +199,12 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   reportDates(eventId: string) {
     return this.db.query<ReportDate>(
       `SELECT s.id AS session_id, s.name, s.starts_at,
-         (SELECT count(DISTINCT t.attendee_id)::int FROM attendance_records t WHERE t.session_id = s.id AND t.status = 'valid') AS attended,
+         GREATEST((SELECT count(DISTINCT t.attendee_id)::int FROM attendance_records t WHERE t.session_id = s.id AND t.status = 'valid'),
+           COALESCE((SELECT h.male + h.female FROM session_headcounts h WHERE h.session_id = s.id), 0)) AS attended,
          (SELECT count(*)::int FROM session_volunteers v WHERE v.session_id = s.id) AS volunteers
        FROM event_sessions s WHERE s.event_id = $1 AND (
          EXISTS (SELECT 1 FROM attendance_records t WHERE t.session_id = s.id AND t.status = 'valid')
+         OR EXISTS (SELECT 1 FROM session_headcounts h WHERE h.session_id = s.id)
          OR EXISTS (SELECT 1 FROM session_volunteers v WHERE v.session_id = s.id))
        ORDER BY s.starts_at DESC`,
       [eventId],
@@ -240,6 +242,19 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
        FROM c`,
       [eventId, sessionId ?? null],
     );
+    // Events without check-in are counted by hand. Check-ins, where there are any, win.
+    if (row && !row.attended.total) {
+      const [hand] = await this.db.query<{ male: number; female: number; fm: number; ff: number }>(
+        `SELECT COALESCE(sum(male), 0)::int AS male, COALESCE(sum(female), 0)::int AS female,
+           COALESCE(sum(first_timers_male), 0)::int AS fm, COALESCE(sum(first_timers_female), 0)::int AS ff
+         FROM session_headcounts WHERE event_id = $1 AND ($2::uuid IS NULL OR session_id = $2)`,
+        [eventId, sessionId ?? null],
+      );
+      if (hand && hand.male + hand.female > 0) {
+        row.attended = { total: hand.male + hand.female, male: hand.male, female: hand.female, unknown: 0 };
+        row.firstTimers = { total: hand.fm + hand.ff, male: hand.fm, female: hand.ff, unknown: 0 };
+      }
+    }
     const groups = await this.db.query<HeadCount & { g: number }>(
       `WITH p AS (SELECT attendee_id, min(checked_in_at) AS first_in FROM attendance_records
                   WHERE event_id = $1 AND status = 'valid' AND ($2::uuid IS NULL OR session_id = $2) GROUP BY 1)

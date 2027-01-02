@@ -2,7 +2,7 @@ import type { AttendeeSummary, Body, ChurchEvent, IssuedId } from '@church/api-c
 import { useDeferredValue, useState } from 'react';
 import { useAction, useApi } from '../api';
 import { CameraIcon, SearchIcon, UserPlusIcon } from '../components/icons';
-import { CardWithActions } from '../components/IdCard';
+import { IssuedCard } from '../components/IdCard';
 import { NewAttendeeForm } from '../components/NewAttendeeForm';
 import { Scanner } from '../components/Scanner';
 import { Banner, Dialog, ErrorBanner, Reason } from '../components/ui';
@@ -127,9 +127,9 @@ export function RegisterPanel({ event }: { event: ChurchEvent }) {
               ? 'They now have a Church ID, but are not registered for this event.'
               : 'Print or save this card now. Later, only people who can reprint ID cards can show it again.'}
           </p>
-          <CardWithActions card={chosen.card} churchName={churchName}>
+          <IssuedCard card={chosen.card} churchName={churchName}>
             <button onClick={() => open('search')}>Next person</button>
-          </CardWithActions>
+          </IssuedCard>
         </>
       ) : mode === 'new' ? (
         <NewAttendeeForm

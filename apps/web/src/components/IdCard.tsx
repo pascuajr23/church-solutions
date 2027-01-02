@@ -248,10 +248,13 @@ export function CardWithActions({
   children,
   share = true,
   actions = true,
+  phoneOnlyShare = false,
 }: {
   card: Card;
   churchName: string;
   children?: React.ReactNode;
+  /** Beside an IssuedCard's own QR code, the button is only needed where that QR is hidden. */
+  phoneOnlyShare?: boolean;
   /** Staff can hand the card to someone's phone. Off on the page that phone opens. */
   share?: boolean;
   /** Off where the page puts the card's buttons with its other buttons, using CardButtons. */
@@ -262,7 +265,7 @@ export function CardWithActions({
       <IdCard card={card} churchName={churchName} />
       {actions && (
         <div className="actions no-print">
-          <CardButtons card={card} churchName={churchName} share={share} />
+          <CardButtons card={card} churchName={churchName} share={share} phoneOnly={phoneOnlyShare} />
           {children}
         </div>
       )}
@@ -275,10 +278,12 @@ export function CardButtons({
   card,
   churchName,
   share = true,
+  phoneOnly = false,
 }: {
   card: Card;
   churchName: string;
   share?: boolean;
+  phoneOnly?: boolean;
 }) {
   const [sharing, setSharing] = useState(false);
   return (
@@ -288,7 +293,11 @@ export function CardButtons({
         {share ? 'Save picture' : t.saveId}
       </button>
       <button onClick={() => print()}>{t.print}</button>
-      {share && <button onClick={() => setSharing(true)}>Send to phone</button>}
+      {share && (
+        <button className={phoneOnly ? 'new-id-phone-only' : undefined} onClick={() => setSharing(true)}>
+          Send to phone
+        </button>
+      )}
       {sharing && (
         <Dialog
           title="Scan to get the card"
@@ -307,7 +316,7 @@ export function CardButtons({
  * A QR code they scan with their phone camera, or a link to send them, that opens their card without signing in,
  * with a button to save it, for anyone. The link holds their card, so send it only to them.
  */
-function ShareCard({ card }: { card: Card }) {
+export function ShareCard({ card }: { card: Card }) {
   const link = `${location.origin}/id#${card.token}`;
   const [picture, setPicture] = useState('');
   const [copied, setCopied] = useState(false);
@@ -347,6 +356,33 @@ function ShareCard({ card }: { card: Card }) {
  * that opens the digital ID on their phone, so the two QR codes are not mixed up. On a phone: the card, with a button
  * that shows that code for passing the ID to another phone.
  */
+/** A card staff just issued: the ID on the left, the QR code for their phone on the right. */
+export function IssuedCard({
+  card,
+  churchName,
+  children,
+}: {
+  card: Card;
+  churchName: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="new-id-wrap">
+      <div className="new-id">
+        <div className="new-id-card">
+          <CardWithActions card={card} churchName={churchName} phoneOnlyShare>
+            {children}
+          </CardWithActions>
+        </div>
+        <aside className="new-id-digital no-print" aria-label="Get the card on their phone">
+          <h2>Get it on their phone</h2>
+          <ShareCard card={card} />
+        </aside>
+      </div>
+    </div>
+  );
+}
+
 export function NewIdPanels({ card, churchName }: { card: Card; churchName: string }) {
   const [sharing, setSharing] = useState(false);
   const link = `${location.origin}/id#${card.token}`;

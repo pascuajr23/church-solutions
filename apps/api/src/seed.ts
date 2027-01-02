@@ -31,6 +31,7 @@ const ROLES: Record<string, Permission[]> = {
     'branch.settings',
     'glc.manage',
     'attendee.erase',
+    'attendee.minors',
     'nxtgen.checkin',
     'analytics.view',
     'volunteer.cross',
@@ -39,6 +40,7 @@ const ROLES: Record<string, Permission[]> = {
   'Ministry Head': [
     'attendee.search_limited',
     'attendee.create',
+    'ministry.manage',
     'event.read',
     'event.manage',
     'volunteer.manage',

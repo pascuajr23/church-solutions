@@ -64,7 +64,7 @@ function Downloads({ event }: { event: ChurchEvent }) {
       </p>
       <Loaded
         of={dates}
-        skeleton={<TableBones cols={['Date', 'Checked in', 'Volunteers', 'Download']} rows={3} />}
+        skeleton={<TableBones cols={['Date', 'Attended', 'Volunteers', 'Download']} rows={3} />}
       >
         {(list) =>
           list.length ? (
@@ -72,7 +72,7 @@ function Downloads({ event }: { event: ChurchEvent }) {
               <thead>
                 <tr>
                   <th>Date</th>
-                  <th>Checked in</th>
+                  <th>Attended</th>
                   <th>Volunteers</th>
                   <th>Download</th>
                 </tr>
@@ -83,7 +83,7 @@ function Downloads({ event }: { event: ChurchEvent }) {
                     <td data-label="Date">
                       <strong>Every date</strong>
                     </td>
-                    <td data-label="Checked in">{list.reduce((n, d) => n + d.attended, 0)}</td>
+                    <td data-label="Attended">{list.reduce((n, d) => n + d.attended, 0)}</td>
                     <td data-label="Volunteers">{list.reduce((n, d) => n + d.volunteers, 0)}</td>
                     <td data-label="Download">{files()}</td>
                   </tr>
@@ -94,7 +94,7 @@ function Downloads({ event }: { event: ChurchEvent }) {
                       {longDate(d.startsAt)}
                       {d.name && <span className="hint"> · {d.name}</span>}
                     </td>
-                    <td data-label="Checked in">{d.attended}</td>
+                    <td data-label="Attended">{d.attended}</td>
                     <td data-label="Volunteers">{d.volunteers}</td>
                     <td data-label="Download">{files(d.sessionId)}</td>
                   </tr>
@@ -102,7 +102,10 @@ function Downloads({ event }: { event: ChurchEvent }) {
               </tbody>
             </table>
           ) : (
-            <p>Nothing yet: dates appear here once someone checks in or is assigned to serve.</p>
+            <p>
+              Nothing yet: dates appear here once someone checks in, a head count is written down, or someone
+              is assigned to serve.
+            </p>
           )
         }
       </Loaded>

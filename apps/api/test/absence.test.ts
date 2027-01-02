@@ -49,3 +49,25 @@ test('leaders and staff see who has been away from services and from their D-gro
   // Someone who leads nothing sees nobody.
   assert.deepEqual(ok(await (await w.staff('Volunteer')).client.get('/my/missing')), []);
 });
+
+test('checking in at a recurring event tells the streak of sessions in a row', async () => {
+  const regular = await someone();
+  const { id: eventId } = await w.event(w.admin);
+  await w.owner.query(
+    'UPDATE events SET recurring = true, registration = false, checkin = true, reg_opens_at = NULL, reg_closes_at = NULL WHERE id = $1',
+    [eventId],
+  );
+  // Sessions 1 to 3 weeks ago; they came the last two weeks but missed the third.
+  await w.owner.query(
+    `WITH s AS (INSERT INTO event_sessions (id, event_id, starts_at, ends_at)
+                SELECT gen_random_uuid(), $1, now() - n * interval '7 days', now() - n * interval '7 days' + interval '1 hour'
+                FROM generate_series(1, 3) n RETURNING id, starts_at)
+     INSERT INTO attendance_records (id, event_id, session_id, attendee_id, checked_in_at, method)
+     SELECT gen_random_uuid(), $1, s.id, $2, s.starts_at, 'qr' FROM s WHERE s.starts_at > now() - interval '15 days'`,
+    [eventId, regular],
+  );
+  const done = ok(
+    await w.admin.post(`/events/${eventId}/check-ins`, { method: 'manual', attendeeId: regular }),
+  );
+  assert.equal(done.streak, 3);
+});

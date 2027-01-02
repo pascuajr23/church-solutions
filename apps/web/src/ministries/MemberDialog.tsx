@@ -2,7 +2,6 @@ import type { MinistrySummary, MyMinistry } from '@church/api-contract';
 import { useState } from 'react';
 import { useAction } from '../api';
 import { Banner, Dialog } from '../components/ui';
-import { useCan } from '../session';
 
 /** Sets what one person does in a ministry. With several ministries, it also lets you choose one. */
 export function MemberDialog({
@@ -12,18 +11,17 @@ export function MemberDialog({
   onClose,
 }: {
   person: { id: string; name: string; dgroupLate?: boolean };
-  ministries: Pick<MinistrySummary, 'id' | 'name' | 'roles'>[];
+  ministries: Pick<MinistrySummary, 'id' | 'name' | 'roles' | 'manages'>[];
   memberOf: Pick<MyMinistry, 'id' | 'roles' | 'isHead'>[];
   onClose: () => void;
 }) {
-  const can = useCan();
   const [id, setId] = useState(ministries[0]?.id);
   const save = useAction('setMinistryMember', onClose);
   const remove = useAction('removeMinistryMember', onClose);
   const ministry = ministries.find((m) => m.id === id);
   const current = memberOf.find((m) => m.id === id);
-  const manages = can('ministry.manage');
   if (!ministry) return null;
+  const manages = ministry.manages;
   return (
     <Dialog
       title={`${person.name} in ${ministries.length > 1 ? 'a ministry' : ministry.name}`}

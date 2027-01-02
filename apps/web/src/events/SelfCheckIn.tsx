@@ -8,6 +8,7 @@ import { CameraIcon, UserPlusIcon } from '../components/icons';
 import { Scanner } from '../components/Scanner';
 import { Banner, Dialog, Loaded } from '../components/ui';
 import { dateTime, time } from '../lib';
+import { servingAs, StreakHype } from '../components/Streak';
 import { timeRange } from '../components/When';
 import { EventNotice, StageLogo } from '../components/LifeStageLogo';
 import { Countdown } from '../components/Countdown';
@@ -30,6 +31,8 @@ type Step =
       leave?: Leave;
       /** Just checked in: the attendance to take back if it was the wrong card. */
       undo?: string;
+      /** Sessions in a row; from 3 it gets the hype screen, bigger as it grows. */
+      streak?: number;
     }
   | { kind: 'welcome'; card: Card };
 interface Leave {
@@ -78,7 +81,10 @@ function Station({ event }: { event: ChurchEvent }) {
     const scan = { method: isQr ? ('qr' as const) : ('barcode' as const), credential, sessionId: session.id };
     const key = crypto.randomUUID();
     try {
-      const done = await call<{ attendanceId: string; displayName: string }, 'checkIn'>('checkIn', {
+      const done = await call<
+        { attendanceId: string; displayName: string; volunteerRole: string | null; streak: number },
+        'checkIn'
+      >('checkIn', {
         params: { id: event.id },
         body: scan,
         idempotencyKey: key,
@@ -88,6 +94,8 @@ function Station({ event }: { event: ChurchEvent }) {
         tone: 'good',
         title: 'Welcome! You are checked in',
         name: done.displayName,
+        detail: servingAs(done.volunteerRole),
+        streak: done.streak,
         undo: done.attendanceId,
       });
     } catch (e) {
@@ -305,6 +313,7 @@ function Station({ event }: { event: ChurchEvent }) {
           <p className="result-title">{step.title}</p>
           {step.name && <p className="result-name">{step.name}</p>}
           {step.detail && <p>{step.detail}</p>}
+          <StreakHype streak={step.streak} />
           <div className="actions">
             {step.undo && (
               <button className="big" disabled={busy} onClick={() => void undo(step.undo!, step.name)}>
@@ -389,7 +398,15 @@ function Station({ event }: { event: ChurchEvent }) {
 const saidFor = (step: Step) => (step.kind === 'said' && (step.leave || step.undo) ? 8000 : 4000);
 
 function refused(e: ApiError): Step {
-  const { displayName: name, checkedInAt, checkedOutAt, attendeeId, inRoom } = e.problem;
+  const {
+    displayName: name,
+    checkedInAt,
+    checkedOutAt,
+    attendeeId,
+    inRoom,
+    volunteerRole,
+    streak,
+  } = e.problem;
   // The same card twice in a row is a double scan, not someone leaving.
   if (
     e.code === 'DUPLICATE_CHECKIN' &&
@@ -402,7 +419,8 @@ function refused(e: ApiError): Step {
       tone: 'warn',
       title: 'You are already checked in',
       name,
-      detail: `Since ${dateTime(checkedInAt)}`,
+      detail: [`Since ${dateTime(checkedInAt)}.`, servingAs(volunteerRole)].filter(Boolean).join(' '),
+      streak,
     };
   if (e.code === 'DUPLICATE_CHECKIN' && inRoom)
     return {

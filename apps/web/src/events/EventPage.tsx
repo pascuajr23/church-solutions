@@ -9,8 +9,8 @@ import { Bone, Loaded, Status } from '../components/ui';
 import { useCan } from '../session';
 import { AttendanceTab } from './AttendanceTab';
 import { EventActions } from './EventActions';
+import { HeadcountTab } from './HeadcountTab';
 import { EventList, EventSearch, type When } from './EventList';
-import { EventOptions } from './CheckoutPage';
 import { OverviewTab } from './OverviewTab';
 import { RegistrationsTab } from './RegistrationsTab';
 import { ReportsTab } from './ReportsTab';
@@ -63,6 +63,7 @@ const SECTION_ICONS: Record<string, typeof InfoIcon> = {
   registrations: ClipboardIcon,
   volunteers: GroupIcon,
   attendance: CheckCircleIcon,
+  headcount: CheckCircleIcon,
   reports: ChartIcon,
 };
 
@@ -95,6 +96,13 @@ function Details({ event }: { event: ChurchEvent }) {
         (event.checkin && may('event.manage', 'report.export', 'attendance.override')) ||
         (event.checkout && may('checkin.by_name')),
       view: AttendanceTab,
+    },
+    {
+      key: 'headcount',
+      label: 'Head count',
+      // Without check-in, somebody counts by hand.
+      show: !event.checkin && live && may('checkin.perform', 'event.manage'),
+      view: HeadcountTab,
     },
     { key: 'reports', label: 'Reports', show: may('report.export', 'report.view'), view: ReportsTab },
   ].filter((t) => t.show);
@@ -131,9 +139,6 @@ function Details({ event }: { event: ChurchEvent }) {
           )}
         </div>
       </div>
-      {may('event.manage') && !['archived', 'cancelled'].includes(event.status) && (
-        <EventOptions event={event} />
-      )}
       {tabs.length > 1 && (
         <nav className="tabs icon-tabs no-print" aria-label="Event sections" ref={row}>
           {tabs.map((t) => {
@@ -184,26 +189,6 @@ function DetailsSkeleton() {
           <Bone as="button">Open scanner</Bone>
         </div>
       </div>
-      {can('event.manage') && (
-        <fieldset className="event-options">
-          <legend>This event needs</legend>
-          {[
-            ['Registration', 'People sign up first'],
-            ['Check-in', 'Record who came to each session'],
-            [
-              'Guardian check-out',
-              'For any event with children: they leave only after the scanner reads their guardian or an adult they authorized',
-            ],
-          ].map(([label, hint]) => (
-            <div key={label} className="field check">
-              <input type="checkbox" className="bone" disabled tabIndex={-1} />
-              <label>
-                <Bone>{label}</Bone> <span className="hint">{hint}</span>
-              </label>
-            </div>
-          ))}
-        </fieldset>
-      )}
       <nav className="tabs icon-tabs">
         <Bone className="tab-bone">Overview</Bone>
         {[1, 2, 3].map((i) => (
